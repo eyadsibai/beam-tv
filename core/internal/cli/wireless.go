@@ -497,17 +497,20 @@ func (t androidScreen) Open(ctx context.Context, host string, app int) (open, in
 		r = opened{why: "the TV didn't answer in time", away: true}
 	}
 	t.adbFailed(r.noAdb)
+	target := t.b.screenTarget(t.cfg.Name)
+	pair := screensetup.Command(target, "screen pair")
 	switch {
 	case r.away:
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:]}
 	case r.why != "":
 		return false, false, []string{r.why[strings.LastIndexByte(r.why, '\n')+1:],
-			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: rimokon screen pair"}
+			"Install Moonlight on the TV from Google Play (Moonlight Game Streaming), then pair once: " + pair}
 	case r.into:
 		return true, true, nil
-	case r.noAdb != nil:
-		return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair)."}
 	}
-	return true, false, []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: rimokon screen pair).",
-		"With network debugging (rimokon tv adb setup) it goes straight into the stream."}
+	lines = []string{"Moonlight opened on the TV: pick this computer, then Desktop (the first time: " + pair + ")."}
+	if r.noAdb == nil {
+		lines = append(lines, "With network debugging ("+screensetup.Command(target, "tv adb setup")+") it goes straight into the stream.")
+	}
+	return true, false, lines
 }
