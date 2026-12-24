@@ -89,7 +89,7 @@ func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string
 		return "", device.Errorf(device.ErrCantDo, err.Error())
 	}
 	at := *d
-	at.name, at.host = name, addr
+	at.name, at.host, at.at = name, addr, &spot{}
 	at.tighten()
 	tmp, paired, err := at.pairTemp(ctx, at.mainToken(), out)
 	if err != nil {

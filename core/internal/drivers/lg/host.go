@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/previous"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -105,7 +106,7 @@ var errNoTV = device.Wrap(device.ErrUnreachable, "can't find the TV ("+mdnsName+
 
 // Only a mismatch before registration permits trying another address.
 // A failure after sending a key or command must never replay it.
-var errOtherLG = device.Errorf(device.ErrRefused, "another device answers at the TV's address. Run rimokon setup to confirm the TV")
+var errOtherLG = follow.ErrAnother
 
 func (c tvConf) mismatch(mac string) bool {
 	saved, seen := config.NormMAC(c.mac), config.NormMAC(mac)
@@ -119,15 +120,8 @@ func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
 	if host := override(); host != "" {
 		return use(host)
 	}
-	var mismatch error
-	if c.host != "" && knock(c.host) {
-		mismatch = use(c.host)
-		if !errors.Is(mismatch, errOtherLG) || discover.Off() || ctx.Err() != nil {
-			return mismatch
-		}
-	}
-	found := lookUp(mdnsName)
 	if c.host == "" {
+		found := lookUp(mdnsName)
 		switch {
 		case found == "":
 			return errNoTV
@@ -136,16 +130,13 @@ func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
 		}
 		return use(found)
 	}
-	if found != "" && found != c.host && config.NormMAC(c.mac) != "" && sameTV(found, c.mac) {
-		if err := ctx.Err(); err != nil {
-			return err
+	return follow.Way{Saved: c.host, Answers: func() bool { return knock(c.host) }, Find: func(context.Context) string {
+		found := lookUp(mdnsName)
+		if found == "" || found == c.host || config.NormMAC(c.mac) == "" || !sameTV(found, c.mac) {
+			return ""
 		}
-		return use(found)
-	}
-	if mismatch != nil {
-		return mismatch
-	}
-	return use(c.host) // possibly in standby
+		return found
+	}}.Use(ctx, use)
 }
 
 // A caller that needs only the host doesn't open an SSAP socket. Check the
@@ -188,6 +179,10 @@ func (c tvConf) remember(host, mac string) {
 		// Keep the saved identity, including its spelling. A routed peer
 		// with no neighbour entry is usable, but cannot establish a move.
 		if !discover.SameMAC(c.mac, mac) || host == c.host {
+			return
+		}
+		if c.host != "" {
+			follow.Remember("lg", c.name, c.host, host)
 			return
 		}
 		mac = c.mac
