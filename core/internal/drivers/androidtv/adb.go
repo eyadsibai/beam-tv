@@ -269,10 +269,14 @@ type adbTV struct {
 
 // newAdbTV is this TV over adb on port.
 func (d *Driver) newAdbTV(port int, timeout time.Duration) (*adbTV, error) {
-	if err := checkAdbHost(d.host); err != nil {
+	h, err := d.now()
+	if err != nil {
 		return nil, err
 	}
-	return &adbTV{d.host, port, timeout, d.info.Name}, nil
+	if err := checkAdbHost(h); err != nil {
+		return nil, err
+	}
+	return &adbTV{h, port, timeout, d.info.Name}, nil
 }
 
 // beam is beam tv adb <sub> on this TV, as a message names it.

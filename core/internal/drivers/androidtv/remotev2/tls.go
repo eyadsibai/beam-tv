@@ -29,9 +29,18 @@ var cipherSuites = []uint16{
 // sent whatever the TV asks for. (With Certificates, Go sends a certificate only when it
 // was issued by one of the CAs the TV's request names, and a self-signed one never is;
 // OpenSSL sends it regardless, and so must this.)
+//
+// Check is asked first: the client's certificate goes out only once it, and the TV's proof that it has
+// its certificate's key, are fine.
 func (c *Client) tlsConfig() *tls.Config {
 	id := c.Identity
 	return &tls.Config{
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if c.Check == nil {
+				return nil
+			}
+			return c.Check(peerOf(cs.PeerCertificates))
+		},
 		MinVersion:         tls.VersionTLS12,
 		CipherSuites:       cipherSuites,
 		InsecureSkipVerify: true, //nolint:gosec // TVs' certificates are self-signed, and the library doesn't check them
@@ -44,12 +53,16 @@ func (c *Client) tlsConfig() *tls.Config {
 // dial opens a TLS connection to addr (host:port) with the client's certificate. When ctx
 // has no deadline, the connection and its handshake get StepTimeout.
 func (c *Client) dial(ctx context.Context, addr string) (*tls.Conn, error) {
+	return c.dialWith(ctx, addr, c.tlsConfig())
+}
+
+func (c *Client) dialWith(ctx context.Context, addr string, cfg *tls.Config) (*tls.Conn, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.stepTimeout())
 		defer cancel()
 	}
-	conn, err := netdial.DialTLS(ctx, "tcp", addr, c.tlsConfig())
+	conn, err := netdial.Dialer{Timeout: c.DialWait}.DialTLS(ctx, "tcp", addr, cfg)
 	if err != nil {
 		return nil, err
 	}
