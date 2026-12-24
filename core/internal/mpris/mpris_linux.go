@@ -24,6 +24,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/omarchy"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
@@ -514,6 +515,7 @@ func (b *bridge) command(wait time.Duration, stdout, stderr io.Writer, argv ...s
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.Env = append(os.Environ(), pair.NoAsking)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error {
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil { // all gone, or not its group

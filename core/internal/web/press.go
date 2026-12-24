@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 // What the page is told of a press, or of text, that didn't go.
@@ -151,15 +152,12 @@ func (b *Beam) endQueues() {
 
 // pressCommand runs a beam command for a press, made times times, which does nothing once it's too late.
 func (b *Beam) pressCommand(t turn, times int, args ...string) answer {
-	ok, msg := b.runWith([]string{keypress.Command(t.made, times), keypress.NoPairing}, b.argv(b.TV, args...), usual, "")
+	ok, msg := b.runWith([]string{keypress.Command(t.made, times)}, b.argv(b.TV, args...), usual, "")
 	t.queue.mu.Lock()
 	t.queue.ran = time.Now()
 	t.queue.mu.Unlock()
-	switch {
-	case !ok && strings.HasSuffix(msg, keypress.ErrLate.Error()):
+	if !ok && strings.HasSuffix(msg, keypress.ErrLate.Error()) {
 		msg = silent
-	case !ok && strings.HasSuffix(msg, keypress.ErrNotPaired.Error()):
-		msg = keypress.ErrNotPaired.Error()
 	}
 	return answer{ok: ok, msg: msg}
 }
@@ -244,6 +242,9 @@ func (b *Beam) sendPipe(text string, t turn) (how outcome, why string) {
 		}
 		if t.queue.isOver() {
 			return notSent, switched
+		}
+		if strings.Contains(p.said.kept.String(), pair.ErrDidntAsk.Error()) {
+			return notSent, pair.ErrDidntAsk.Error()
 		}
 	case <-enough.C:
 		b.endPipe(p) // or it could still send it

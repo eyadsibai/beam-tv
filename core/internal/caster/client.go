@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -314,6 +315,7 @@ func (c *client) startService() (*net.UnixConn, error) {
 		return nil, err
 	}
 	cmd := c.start(log)
+	cmd.Env = pair.Asking(cmd.Environ()) // whoever starts it, it stays for what people type
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.Dir = "/"                                        // it holds no disk the user may want to unplug
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // the terminal's Ctrl-C isn't for it
