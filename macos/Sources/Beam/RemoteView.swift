@@ -54,6 +54,7 @@ private struct TVRemoteView: View {
     @State private var typed = ""
     @State private var showHelp = false
     @State private var padOn = false
+    @State private var pressedKey: (code: UInt16, id: UUID)?
     @FocusState private var typing: Bool
 
     /// A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
@@ -90,6 +91,15 @@ private struct TVRemoteView: View {
             if showHelp { HelpOverlay(cec: cec, dpad: session.padKind == "dpad", tvInfo: session.connected && session.tvInfo) { showHelp = false } }
         }
         .background(KeyMonitor(handle: handleKey))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            cancelPress()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            cancelPress()
+        }
+        .onChange(of: typing) { if $0 { cancelPress() } }
+        .onChange(of: showHelp) { if $0 { cancelPress() } }
+        .onChange(of: store.boundTVID) { _ in cancelPress() }
         .onAppear {
             session.store = store
             session.menuStore = menuStore
@@ -289,6 +299,7 @@ private struct TVRemoteView: View {
         HStack {
             VStack {
                 RoundKey(symbol: "arrow.uturn.backward", help: "Back (Delete)", lit: session.lit == "BACK") { session.key("BACK") }
+                    .overlay { HoldSurface(session: session, key: "BACK") }
                 Spacer()
                 RoundKey(symbol: "gearshape", help: "Settings", lit: session.lit == "MENU") { session.key("MENU") }
             }
@@ -298,21 +309,27 @@ private struct TVRemoteView: View {
                 Circle().strokeBorder(Color.primary.opacity(0.15))
                 VStack {
                     RoundKey(symbol: "chevron.up", help: "Up (↑)", size: 50, flat: true, lit: session.lit == "UP") { session.key("UP") }
+                        .overlay { HoldSurface(session: session, key: "UP") }
                     Spacer()
                     RoundKey(symbol: "chevron.down", help: "Down (↓)", size: 50, flat: true, lit: session.lit == "DOWN") { session.key("DOWN") }
+                        .overlay { HoldSurface(session: session, key: "DOWN") }
                 }
                 .padding(4)
                 HStack {
                     RoundKey(symbol: "chevron.left", help: "Left (←)", size: 50, flat: true, lit: session.lit == "LEFT") { session.key("LEFT") }
+                        .overlay { HoldSurface(session: session, key: "LEFT") }
                     Spacer()
                     RoundKey(symbol: "chevron.right", help: "Right (→)", size: 50, flat: true, lit: session.lit == "RIGHT") { session.key("RIGHT") }
+                        .overlay { HoldSurface(session: session, key: "RIGHT") }
                 }
                 .padding(4)
                 RoundKey(label: "OK", help: "OK (Return)", size: 70, emphasized: true, lit: session.lit == "ENTER") { session.key("ENTER") }
+                    .overlay { HoldSurface(session: session, key: "ENTER") }
             }
             .frame(width: 184, height: 184)
             VStack {
                 RoundKey(symbol: "house", help: "Home (h)", lit: session.lit == "HOME") { session.key("HOME") }
+                    .overlay { HoldSurface(session: session, key: "HOME") }
                 Spacer()
                 RoundKey(symbol: "info.circle", help: "Keyboard shortcuts (?)") { toggleHelp() }
             }
@@ -325,8 +342,10 @@ private struct TVRemoteView: View {
         HStack {
             KeyPill {
                 RoundKey(symbol: "speaker.minus", help: "TV volume down", flat: true, lit: session.lit == "VOLUMEDOWN") { session.key("VOLUMEDOWN") }
+                    .overlay { HoldSurface(session: session, key: "VOLUMEDOWN") }
                 RoundKey(symbol: "speaker.slash", help: "Mute the TV", flat: true, lit: session.lit == "MUTE") { session.key("MUTE") }
                 RoundKey(symbol: "speaker.plus", help: "TV volume up", flat: true, lit: session.lit == "VOLUMEUP") { session.key("VOLUMEUP") }
+                    .overlay { HoldSurface(session: session, key: "VOLUMEUP") }
             }
             Spacer()
             KeyPill {
@@ -347,23 +366,41 @@ private struct TVRemoteView: View {
 
     // MARK: keys
 
+    private func cancelPress() {
+        pressedKey = nil
+        session.cancelHold()
+    }
+
     /// Keys while the text box isn't focused work the remote. Returns true when used.
     private func handleKey(_ event: NSEvent) -> Bool {
+        if event.type == .keyUp {
+            guard let press = pressedKey, press.code == event.keyCode else { return false }
+            pressedKey = nil
+            session.release(press.id)
+            return true
+        }
         if typing {
             if event.keyCode == 53 { typing = false; return true }   // Esc leaves the box
             return false
         }
         let chars = event.charactersIgnoringModifiers ?? ""
         if event.modifierFlags.intersection([.command, .control, .option]).isEmpty == false { return false }
+        // Volume shortcuts keep their existing routing through the selected
+        // output. A repeating key must never toggle power, mute or playback.
+        if event.isARepeat && !["+", "=", "-"].contains(chars) { return true }
+        cancelPress()
+        func press(_ key: String) {
+            if let id = session.press(key) { pressedKey = (event.keyCode, id) }
+        }
         if chars == "?" { toggleHelp(); return true }
         if showHelp { showHelp = false; if event.keyCode == 53 { return true } }
         switch event.keyCode {
-        case 126: session.key("UP")
-        case 125: session.key("DOWN")
-        case 123: session.key("LEFT")
-        case 124: session.key("RIGHT")
-        case 36, 76: session.key("ENTER")
-        case 51: session.key("BACK")
+        case 126: press("UP")
+        case 125: press("DOWN")
+        case 123: press("LEFT")
+        case 124: press("RIGHT")
+        case 36, 76: press("ENTER")
+        case 51: press("BACK")
         case 49: session.playPause()
         case 53:
             if padOn { padOn = false } else { NSApp.keyWindow?.close() }
@@ -371,7 +408,7 @@ private struct TVRemoteView: View {
             // No pointer or typing over HDMI-CEC
             if cec && ["c", "/", "t", "[", "]"].contains(chars) { return true }
             switch chars {
-            case "h": session.key("HOME")
+            case "h": press("HOME")
             case "i" where session.connected && session.tvInfo: session.key("INFO")
             case "c": padOn.toggle()
             case "/", "t": typing = true
@@ -389,6 +426,45 @@ private struct TVRemoteView: View {
 }
 
 // MARK: pieces
+
+/// The button underneath retains its normal accessibility action. AppKit
+/// tracks a pointer press through mouse-up even outside the original view.
+private struct HoldSurface: NSViewRepresentable {
+    let session: RemoteSession
+    let key: String
+
+    func makeNSView(context: Context) -> PadButton { PadButton() }
+    func updateNSView(_ view: PadButton, context: Context) {
+        if view.session !== session || view.key != key { view.finish(canceled: true) }
+        view.session = session
+        view.key = key
+    }
+
+    final class PadButton: NSView {
+        weak var session: RemoteSession?
+        var key = ""
+        private var id: UUID?
+
+        override func mouseDown(with event: NSEvent) {
+            id = session?.press(key)
+        }
+        override func mouseDragged(with event: NSEvent) {
+            if !bounds.contains(convert(event.locationInWindow, from: nil)) { finish(canceled: true) }
+        }
+        override func mouseUp(with event: NSEvent) {
+            finish(canceled: !bounds.contains(convert(event.locationInWindow, from: nil)))
+        }
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil { finish(canceled: true) }
+            super.viewWillMove(toWindow: newWindow)
+        }
+        func finish(canceled: Bool) {
+            guard let id else { return }
+            self.id = nil
+            session?.release(id, canceled: canceled)
+        }
+    }
+}
 
 /// A round key: on its own ring, flat inside the D-pad or a pill, or filled (OK, play).
 struct RoundKey: View {
@@ -527,7 +603,7 @@ struct KeyMonitor: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
                 guard let self, event.window === self.window, let handle = self.handle else { return event }
                 return handle(event) ? nil : event
             }

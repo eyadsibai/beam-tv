@@ -62,7 +62,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Change the app buttons on the remotes | The user's favourites are `apps = ["Netflix", "YouTube", "Shahid", "Plex"]` at the root of `~/.config/rimokon/config.toml` before the first table; show them the key to change rather than editing the file |
 | Pause / play / stop | `rimokon pause` / `rimokon play` / `rimokon stop` |
 | Choose a TV input | `rimokon tv input --json` lists the IDs and labels on a TV that reports them. Use `rimokon tv input --exact ID` with an ID from that TV. The phone remote offers **Inputs** on a confirmed LG HDMI source. |
-| Press remote buttons | `rimokon key HOME`, `rimokon key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...). On Samsung, `rimokon key --hold 1s RIGHT` holds one down so the TV repeats it (`ms` or `s`, up to `30s`); Ctrl-C releases it early |
+| Press remote buttons | `rimokon key HOME`, `rimokon key DOWN DOWN ENTER` (`BACK`, `UP`, `LEFT`, `RIGHT`, ...). On Samsung or Android TV, `rimokon key --hold 1s RIGHT` holds the key (`ms` or `s`, up to `30s`). Android TV accepts the arrows, `ENTER`, `HOME` and `BACK`. Ctrl-C releases early. Never replay a hold after a disconnect. |
 | Type into a search box on the TV | `rimokon type --enter "the query"` (LG and Android TV; `--stdin` takes the text on stdin, off the command line) |
 | Type in Plex's, Prime Video's or Shahid's search on LG (their own letter grid, which `rimokon type` can't reach) | `rimokon gridtype "the query"` with the app's search open (`--replace` clears the box first) |
 | Open a web page on the TV | `rimokon open <url>` (the TV's browser; `--stdin` takes the link on stdin) |

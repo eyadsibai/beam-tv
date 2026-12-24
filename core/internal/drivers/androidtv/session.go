@@ -415,20 +415,12 @@ func (s *session) longPress(ctx context.Context, code remotev2.KeyCode) error {
 			}
 		}
 	}()
-	if err := s.r.Link().Send(ctx, func() error {
-		s.pressed.Store(true)
-		if err := s.r.SendKey(code, remotev2.StartLong); err != nil {
-			return s.lost(err)
-		}
-		return nil
-	}); err != nil {
+	end, err := s.beginNativeHold(ctx, code)
+	if err != nil {
 		return err
 	}
 	time.Sleep(infoHold)
-	if err := s.r.SendKey(code, remotev2.EndLong); err != nil {
-		return s.lost(err)
-	}
-	return nil
+	return end()
 }
 
 // holdSignals are those held back while a key is held down.
