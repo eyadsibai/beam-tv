@@ -101,7 +101,7 @@ func Probe(ctx context.Context, path string) (Info, error) {
 		if !demo.AllowsMediaFile(path) {
 			return Info{}, demomode.ErrOutside
 		}
-		// These parameters are fixed by the offline generation recipe
+		// These parameters describe the bundled offline clip documented
 		// in internal/demo/SAMPLE.md. A demo never invokes a probe.
 		return Info{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 20, Streams: []Stream{
 			{Type: "video", Codec: "h264", PixFmt: "yuv420p", Width: 320, Height: 180, FPS: 24, Default: true},

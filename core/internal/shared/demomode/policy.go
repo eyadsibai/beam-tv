@@ -1,4 +1,4 @@
-// Package demomode defines the network boundary of a private Beam demonstration.
+// Package demomode defines the network boundary of a private Rimokon demonstration.
 package demomode
 
 import (

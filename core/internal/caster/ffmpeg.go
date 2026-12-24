@@ -3,7 +3,6 @@ package caster
 import (
 	"context"
 	"errors"
-	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"io"
 	"os/exec"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // converting counts the conversions that run: a service that ends waits for theirs to.

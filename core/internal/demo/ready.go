@@ -8,10 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // casterSocket returns only the socket beneath the session's own private
@@ -58,7 +59,7 @@ func casterAnswers(ctx context.Context, path string) bool {
 	if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
 		deadline = end
 	}
-	dial := net.Dialer{Deadline: deadline}
+	dial := netdial.Dialer{Timeout: time.Until(deadline)}
 	conn, err := dial.DialContext(ctx, "unix", path)
 	if err != nil {
 		return false

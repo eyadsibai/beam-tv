@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"io"
 	"log"
 	"net"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // door is one listener, shared by those that need its address.

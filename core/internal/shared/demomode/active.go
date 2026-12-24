@@ -23,5 +23,5 @@ func Activate(policy *Policy) error {
 	return nil
 }
 
-// Active is nil in ordinary Beam processes. A demo child cannot clear it.
+// Active is nil in ordinary Rimokon processes. A demo child cannot clear it.
 func Active() *Policy { return active.Load() }

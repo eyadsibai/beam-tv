@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"net"
 	"net/url"
 	"os"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // Server hands the TVs their videos, and ffmpeg a link's media.
