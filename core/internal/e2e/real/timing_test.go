@@ -385,7 +385,7 @@ func TestTimingRunsOnlyByName(t *testing.T) {
 	}
 }
 
-// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 9 minutes.
+// A pause, a seek, a prev, and a pause soon after a seek on the simulated LG. The real run takes 12 minutes.
 func TestTimingOnFakeDevices(t *testing.T) {
 	f := setupFake(t)
 	before := f.tv.State()
@@ -414,8 +414,10 @@ func TestTimingOnFakeDevices(t *testing.T) {
 	includes(t, diag.String(), " tv PAUSED_PLAYBACK ")
 	includes(t, out.String(), "PASS timing_starts\n")
 	for i := range 2 {
-		if !regexp.MustCompile(fmt.Sprintf(`e2e: start %d: ok: cast status said playing after \d+\.\d s; the TV's clock moved by \d+\.\d s\n`, i+1)).MatchString(diag.String()) {
-			t.Errorf("start %d isn't timed", i+1)
+		for _, over := range []string{"", ", over the one that plays"} {
+			if !regexp.MustCompile(fmt.Sprintf(`e2e: start %d%s: ok: cast status said playing after \d+\.\d s; the TV's clock moved by \d+\.\d s; the TV answered Play after \d\.\d s; it said .*PLAYING from \d+\.\d s\n`, i+1, over)).MatchString(diag.String()) {
+				t.Errorf("start %d%s isn't timed\n%s", i+1, over, diag.String())
+			}
 		}
 	}
 	// Sampled from the load on: the TV says what it does before Beam says playing.
@@ -425,7 +427,7 @@ func TestTimingOnFakeDevices(t *testing.T) {
 	// The starts give the caster's log each time, to compare with one that hangs; the rest only on a failure.
 	timed, starts, _ := strings.Cut(diag.String(), "seek to 120, then a pause: ok")
 	same(t, strings.Contains(timed, "e2e: cast log: "), false)
-	same(t, strings.Count(starts, " Play: answered after "), 2)
+	same(t, strings.Count(starts, " Play: answered after "), 4) // each start has another over it
 	if strings.Contains(out.String()+diag.String(), f.tv.Host()) {
 		t.Error("the output gives the TV's address")
 	}
@@ -517,7 +519,7 @@ func TestTimingOfAStartThatHangs(t *testing.T) {
 	intent := genericWithoutWake(t, f)
 	intent.run = regexp.MustCompile("^timing_")
 	var out, diag bytes.Buffer
-	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(2)}})
+	err := runJourneys(context.Background(), intent, f.sources, f.parent, &out, &diag, []journey{{"timing_starts", castStarts(2)}}) // neither has another over it
 	if err == nil {
 		t.Fatalf("a cast that never played passed\n%s", diag.String())
 	}

@@ -51,12 +51,17 @@ separately authorized journeys. Each requires its own flag:
 Six more run only when `RIMOKON_E2E_RUN` names them, as `RIMOKON_E2E_RUN=timing`
 does: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`,
 `timing_of_seeks`, `timing_of_seeks_then_pauses` and
-`timing_of_jumps_while_paused`, about 10 minutes in all (1 to 2 each). They check `cast status` against the TV's own
+`timing_of_jumps_while_paused`, about 12 minutes in all (1 to 4 each). They check `cast status` against the TV's own
 clock (#666). Each casts a silent 200-second clip, and asks Beam and the TV's
 DLNA player where it is four times a second as it:
 
-- starts three times in a row, each with a new caster, and gives the seconds
-  until status says playing and until the TV's clock moves.
+- starts five times in a row, each with a new caster, and once more over each as
+  it plays: ten loads. Each line gives the seconds until status says playing and
+  until the TV's clock moves, the TV's answer to Play and when it came, and what the
+  TV said it was doing, in turn (#770). A load is watched until the TV has answered
+  Play, for up to 75 s. For one that never plays, the line also says how long the TV
+  had stood at `STOPPED` or `NO_MEDIA_PRESENT` when Beam gave up, at 60 s: that tells
+  whether sending Play once more could help.
 - pauses ten times in normal play. Status may move on once in a pause, by a
   second and within 2 s; it never goes back, and ends on the TV's second or the
   one after.
@@ -88,7 +93,7 @@ plays; until then `app` lines have the app on screen and the TV's power.
 
 A cast has 75 s to play, as Beam's own error comes at 60 s: without that error, the
 TV didn't answer in time. The casters run with `CAST_DEBUG=1`. If anything fails
-or is `WRONG`, and after each of the three starts, the TV's power and app follow, and what
+or is `WRONG`, and after each of the five starts, the TV's power and app follow, and what
 `daemon.log` and `beam.log` have had since the load, with the TV's answer to Play.
 Keep it all with `2>timing.log`. None of it gives an IPv4 address, a MAC or the
 TV's address.
