@@ -437,6 +437,10 @@ func TestItEndsByItself(t *testing.T) {
 	l := h.connect()
 	defer l.Close()
 	io.WriteString(l, `{"cmd": "watch", "opts": {"listens": true}}`+"\n")
+	hears := bufio.NewReader(l)
+	if first, err := hears.ReadString('\n'); err != nil || !strings.Contains(first, `"state": "playing"`) {
+		t.Errorf("one that only listens heard first %q, %v", first, err)
+	}
 	h.ok("", "stop")
 	time.Sleep(700 * time.Millisecond)
 	if h.pid() == 0 {
@@ -444,8 +448,8 @@ func TestItEndsByItself(t *testing.T) {
 	}
 	c.Close()
 	h.until("its idle end", func() bool { return h.pid() == 0 })
-	if heard, err := io.ReadAll(l); err != nil || !strings.Contains(string(heard), `"state": "playing"`) || !strings.Contains(string(heard), `"state": "stopped"`) {
-		t.Errorf("one that only listens heard %q, %v", heard, err)
+	if heard, err := io.ReadAll(hears); err != nil || !strings.Contains(string(heard), `"state": "stopped"`) {
+		t.Errorf("one that only listens heard then %q, %v", heard, err)
 	}
 
 	// Its socket was taken away (a cleaned-up runtime folder): nobody can reach it again

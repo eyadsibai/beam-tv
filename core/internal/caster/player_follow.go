@@ -26,7 +26,11 @@ func (p *queuePlayer) Poll() {
 		p.group.tick()
 		return
 	}
-	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.asked.waits {
+	if p.asked.waits {
+		p.catchUp()
+		return
+	}
+	if p.state != "starting" && p.state != "playing" && p.state != "paused" {
 		return
 	}
 	now := p.now()

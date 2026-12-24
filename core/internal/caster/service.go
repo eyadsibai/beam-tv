@@ -63,7 +63,7 @@ type status struct {
 	upTo       time.Duration
 	pace       float64 // seconds of it in one (seekPace)
 
-	waits bool // paused, but no TV has anything of it: the queue only waits to go on
+	waits bool // paused, but no TV has anything of it: the queue only waits to go on, and its file has all of it
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look

@@ -149,3 +149,27 @@ func TestStatusWithNoServiceSaysWhatIsQueued(t *testing.T) {
 		h.ok("nothing queued\n", "status")
 	}
 }
+
+// A waiting queue whose file couldn't be written keeps the service, which has the only whole copy, until
+// it can be: the service tries again as it waits, and as it ends.
+func TestAQueueThatWaitsAndIsntKept(t *testing.T) {
+	for _, ends := range []bool{false, true} {
+		k, _ := shortOne(t, "a.mp4", "b.mp4")
+		file := k.queueFile
+		k.queueFile = filepath.Join(k.film("a file"), "queue.json")
+		k.do("add", on("192.0.2.1"), k.film("c.mp4"))
+		k.Poll()
+		if st := k.Status(); st.waits || !py.Truthy(st.State.Get("waiting")) {
+			t.Errorf("not kept, the service may end: %t; clients are told that it waits: %v", st.waits, st.State.Get("waiting"))
+		}
+		k.queueFile = file // the disk has room again
+		if ends {
+			k.End()
+		} else if k.Poll(); !k.Status().waits {
+			t.Error("kept again, it still keeps the service")
+		}
+		if queue, _ := savedQueue(k.dir).Get("queue").([]any); len(queue) != 3 {
+			t.Errorf("its file has %d videos, want 3 (as it ended: %t)", len(queue), ends)
+		}
+	}
+}
