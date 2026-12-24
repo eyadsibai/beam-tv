@@ -35,6 +35,8 @@ func TestNotifyRefusesKnownOffAndRequiresAcknowledgement(t *testing.T) {
 		{"power 404", map[string]any{"returnValue": false, "errorText": "404 unavailable"}, map[string]any{"returnValue": true}, nil, true},
 		{"power silence", nil, map[string]any{"returnValue": true}, nil, true},
 		{"standby", map[string]any{"returnValue": true, "state": "Active Standby"}, nil, device.ErrOff, false},
+		{"suspended", map[string]any{"returnValue": true, "state": "Suspend"}, nil, device.ErrOff, false},
+		{"picture off", map[string]any{"returnValue": true, "state": "Screen Off"}, nil, device.ErrOff, false},
 		{"ack missing", map[string]any{"returnValue": true, "state": "Active"}, map[string]any{}, device.ErrBadReply, true},
 		{"refusal", map[string]any{"returnValue": true, "state": "Active"}, map[string]any{"returnValue": false, "errorText": "private notification text"}, device.ErrRefused, true},
 		{"ack", map[string]any{"returnValue": true, "state": "Active"}, map[string]any{"returnValue": true}, nil, true},
@@ -273,5 +275,39 @@ func TestNotifyArgvCancelledDoesNotResolveHost(t *testing.T) {
 	d := &Driver{conf: tvConf{name: "living", host: "192.0.2.9"}, port: "3001"}
 	if err := d.Notify(ctx, "hello"); !errors.Is(err, context.Canceled) || knocks != 0 || len(*asked) != 0 {
 		t.Errorf("cancelled notification resolved a host or lost cancellation: %v, %d knocks, %v", err, knocks, *asked)
+	}
+}
+
+// A connection lost once the message is sent isn't a TV that couldn't be reached: it may have
+// shown the message.
+func TestNotifyConnectionLostAfterSending(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("LGTV_HOST", "")
+	srv := wstest.NewTLS(t, func(c *wstest.Conn, text string) {
+		var req struct{ Type, ID, URI string }
+		if json.Unmarshal([]byte(text), &req) != nil {
+			return
+		}
+		if req.URI == notifyToastURI {
+			c.Frame(wstest.OpClose, true, nil)
+			return
+		}
+		reply := map[string]any{"type": "response", "id": req.ID, "payload": map[string]any{"returnValue": true, "state": "Active"}}
+		if req.Type == "register" {
+			reply["type"], reply["payload"] = "registered", map[string]any{"client-key": "k"}
+		}
+		data, _ := json.Marshal(reply)
+		c.Text(string(data))
+	})
+	host, port, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := tvConf{name: "living", host: host}
+	freshKey(t, conf, time.Now())
+	err = (&Driver{conf: conf, port: port}).NotifyDirect(t.Context(), "hello")
+	var e *device.Error
+	if !errors.As(err, &e) || e.Kind != device.ErrNoAnswer {
+		t.Errorf("%v (%#v)", err, err)
 	}
 }
