@@ -2,8 +2,12 @@ package device
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
+	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // Factory makes a kind's driver for a TV as set up.
@@ -55,15 +59,81 @@ func (r *registry[F]) forget(kind string) {
 	delete(r.byKind, kind)
 }
 
-var tvs = newRegistry[Factory]("drivers")
+// Kind is what Rimokon knows of a kind of TV without opening one. They're facts, the same for each TV
+// of the kind: what takes the open TV, or its settings, is an interface that its driver has.
+type Kind struct {
+	New       Factory
+	PairWords PairWords // why pairing failed, for the causes it can tell
 
-// Register makes kind's driver known. Each driver registers itself once, from init.
-func Register(kind string, f Factory) { tvs.register(kind, f) }
+	// NoNetwork is a TV reached by a cable (HDMI-CEC): it has no address, takes no cast, and no
+	// firewall or route is in its way. Its host is an adapter.
+	NoNetwork bool
+	// Searched is a TV that its driver looks for when no address is set.
+	Searched bool
+	// WakeOnLAN is a TV that's woken by its MAC address (its driver is a Waker).
+	WakeOnLAN bool
+
+	// Ports are those it's controlled on, the main one first: one that takes a connection is a TV
+	// that's on. With none, whether it answers is only seen when it's cast to.
+	Ports []int
+	// PortFields are the settings that say other ports; the first one's is instead of Ports.
+	PortFields []string
+	// InfoPort is one of Ports that says what the TV is, and answers when the main one doesn't: 0
+	// for a TV without such a port.
+	InfoPort int
+
+	// Cast is how it's sent a video.
+	Cast CastBy
+	// LatePlayer is a TV whose own DLNA player comes up some time after it's asked for, and speaks of
+	// the video before until then (LG).
+	LatePlayer bool
+}
+
+// CastBy is how a kind of TV is sent a video.
+type CastBy int
+
+const (
+	ByDLNA       CastBy = iota
+	ByGoogleCast        // a Google Cast device
+	ByCastField         // over Google Cast when its cast field asks for it, else over DLNA
+)
+
+// UsesGoogleCast says whether a TV of this kind, with this cast field, is sent a video over Google
+// Cast.
+func UsesGoogleCast(kind, castField string) bool {
+	by := About(kind).Cast
+	return by == ByGoogleCast || by == ByCastField && config.CastOn(castField)
+}
+
+var tvs = newRegistry[Kind]("drivers")
+
+// Register makes a kind of TV known. Its driver does, once, from init.
+func Register(kind string, k Kind) { tvs.register(kind, k) }
 
 // Has says whether kind has a driver.
 func Has(kind string) bool {
 	_, ok := tvs.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnKinds)
+	}
 	return ok
+}
+
+// About is what's known of a kind of TV: nothing, for one that has no driver.
+func About(kind string) Kind {
+	k, ok := tvs.lookup(kind)
+	if !ok {
+		notLinked(kind, config.OwnKinds)
+	}
+	return k
+}
+
+// notLinked stops a test that asks about one of Rimokon's own kinds in a package without its driver:
+// it would pass or fail on "can't do anything", which is nothing that Rimokon says of that kind.
+func notLinked(kind string, own []string) {
+	if testing.Testing() && slices.Contains(own, kind) {
+		panic("device: this test needs the " + kind + " driver: import it for its init")
+	}
 }
 
 // Kinds are the kinds that have a driver, sorted.
@@ -71,9 +141,9 @@ func Kinds() []string { return tvs.kinds() }
 
 // Open is the driver for a TV as set up, an Error of kind ErrCantDo when its kind has none.
 func Open(c Config) (Driver, error) {
-	f, ok := tvs.lookup(c.Kind)
+	k, ok := tvs.lookup(c.Kind)
 	if !ok {
 		return nil, Errorf(ErrCantDo, fmt.Sprintf("no driver for %s TVs (%s)", c.Kind, c.Name))
 	}
-	return f(c), nil
+	return k.New(c), nil
 }

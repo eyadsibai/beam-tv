@@ -46,6 +46,12 @@ FloatingWindow {
   property bool helpShown: false  // the ? overlay: every key, and the touchpad
   onTabChanged: helpShown = false
 
+  // A speaker on its own: its level and playback, and none of the TV's controls. Nothing here
+  // goes to the TV then: no key, no pipe, no wake.
+  readonly property bool speakerMode: svc.speakerMode
+  readonly property bool onTv: svc.canControlTV && !speakerMode
+  onSpeakerModeChanged: if (speakerMode) { tab = "remote"; padOn = false; leaveTextBox() }
+
   // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
   // pointer, typing, apps, screenshots or casting, so those are hidden.
   readonly property bool cec: svc.tv.backend === "cec"
@@ -54,7 +60,7 @@ FloatingWindow {
   // Only an LG TV's YouTube app takes a search to show on the TV itself (Shift+Enter in the
   // type box, which its hint line says)
   readonly property bool searchesOnTv: svc.tv.backend === "lg"
-  readonly property var helpKeys: tab !== "remote" ? castKeys
+  readonly property var helpKeys: speakerMode ? speakerKeys : tab !== "remote" ? castKeys
       : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
 
   // [key cap, what it does] for the ? overlay
@@ -65,6 +71,8 @@ FloatingWindow {
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
   ].concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])
+  readonly property var speakerKeys: (svc.canPlayPause ? [["Space", "remote.help.playPause"]] : [])
+    .concat([["+  −", "remote.help.volume"], ["m", "remote.help.mute"], ["Esc", "remote.help.close"]])
   readonly property var castKeys: [
     ["/  t", "remote.help.search"], ["⏎", "remote.help.castFirst"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toRemote"],
@@ -136,7 +144,7 @@ FloatingWindow {
   }
   property bool restarting: false
   function wakeTv() {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     waking = true
     wakeGiveUp.restart()
     run(svc.beam(["tv", "on"]))
@@ -167,7 +175,7 @@ FloatingWindow {
          : "󰌹  " + strings.t("remote.link.other")
   }
 
-  function run(args) { if (svc.canControlTV) Quickshell.execDetached(args) }
+  function run(args) { if (onTv) Quickshell.execDetached(args) }
   // Saves a screenshot of the TV to ~/Pictures, copies it, and says where it went
   // (or why it failed). The title is passed as $1, never pasted into the script.
   function takeShot() {
@@ -244,7 +252,7 @@ FloatingWindow {
   // It waits until the app says the video plays: waking the TV and saying it
   // again past "who's watching?" if need be. What holds it up shows meanwhile.
   function startYouTube(video, status) {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
@@ -268,7 +276,7 @@ FloatingWindow {
     }
   }
   function startProc(proc, job) {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     proc.input = job.input
     proc.command = job.command
     proc.stdinEnabled = true
@@ -422,6 +430,11 @@ FloatingWindow {
     // one before its pipe says it is ready
     if (svc.canControlTV && pipe.running && !rebinding) pipe.write(line + "\n")
   }
+  // With a speaker, the keys that mean something for one; Space plays or pauses it. False: done here
+  function speakerKey(event) {
+    if (event.key === Qt.Key_Space) { if (svc.canPlay) svc.speakerPlay(true); else svc.speakerPlay(false); return false }
+    return event.key === Qt.Key_Escape || event.text !== "" && "?m+=-".indexOf(event.text) >= 0
+  }
   function key(name) { light(name); send("key " + name) }
   // The on-screen key lights up for a moment when its keyboard key is pressed
   property string lit: ""
@@ -564,7 +577,7 @@ FloatingWindow {
       else { win.connected = false; win.invalidateTyping(); svc.clearBarVolume() }
     }
     onExited: function(code) {
-      if (pipe.forTarget !== svc.target) {
+      if (pipe.forTarget !== svc.target || win.speakerMode) {
         win.restarting = false
         if (win.live) pipe.running = true
         return
@@ -611,7 +624,7 @@ FloatingWindow {
   // the TV the app is on. Accepted, the pipe starts on the new TV; declined, on this one; no
   // wake either way.
   property bool held: false
-  readonly property bool live: visible && !held && svc.canControlTV
+  readonly property bool live: visible && !held && onTv
   onLiveChanged: {
     if (!live) { reconnect.stop(); pipe.running = false }
     else if (!restarting) pipe.running = true
@@ -689,6 +702,7 @@ FloatingWindow {
           return
         }
         win.backspaceDeletes = false
+        if (win.speakerMode && !win.speakerKey(event)) { event.accepted = true; return }
         if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
@@ -762,9 +776,9 @@ FloatingWindow {
             spacing: Style.space(12)
             Text {
               textFormat: Text.PlainText
-              text: "󰔂"
+              text: win.speakerMode ? "󰓃" : "󰔂"
               color: win.foreground
-              opacity: win.tvUp ? 1 : Style.iconOpacity(0.5)
+              opacity: (win.speakerMode ? win.svc.sonosReachable : win.tvUp) ? 1 : Style.iconOpacity(0.5)
               font.family: win.fontFamily
               font.pixelSize: Style.font.display
             }
@@ -773,7 +787,7 @@ FloatingWindow {
               spacing: 0
               Text {
                 textFormat: Text.PlainText
-                text: win.svc.targetLabel || strings.t("remote.windowTitle")
+                text: win.speakerMode ? win.svc.speakerLabel(win.svc.pickedSpeaker) : win.svc.targetLabel || strings.t("remote.windowTitle")
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.title
@@ -784,6 +798,7 @@ FloatingWindow {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 text: win.svc.migrationPending ? strings.t("service.migrationRequired")
+                    : win.speakerMode ? win.svc.lastError || win.svc.actionStatus || win.svc.speakerState
                     : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
@@ -796,6 +811,7 @@ FloatingWindow {
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.svc.migrationPending ? win.urgent
+                     : win.speakerMode ? (win.svc.lastError !== "" || win.svc.speakerGone ? win.urgent : win.dim)
                      : win.waking && (win.tvOff || !win.connected) ? win.accent
                      : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
@@ -830,6 +846,7 @@ FloatingWindow {
             }
             ToggleSwitch {
               id: powerSwitch
+              visible: !win.speakerMode
               mainAction: true
               checked: win.tvUp
               busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
@@ -842,9 +859,9 @@ FloatingWindow {
               }
             }
             Button {
-              visible: win.tab === "cast"
+              visible: win.tab === "cast" || win.speakerMode
               iconText: "\u{F0625}"
-              tooltipText: win.shortcutTip(strings.t("remote.help.titleCast"), "?")
+              tooltipText: win.shortcutTip(strings.t(win.speakerMode ? "remote.help.title" : "remote.help.titleCast"), "?")
               foreground: win.foreground
               fontFamily: win.fontFamily
               onClicked: win.toggleHelp()
@@ -859,15 +876,36 @@ FloatingWindow {
           }
         }
 
+        // ---- more than one TV or speaker: ask for another. It asks first, as a command does ----
+        Flow {
+          visible: win.svc.devices.length > 1
+          Layout.fillWidth: true
+          spacing: Style.space(4)
+          Repeater {
+            model: win.svc.devices
+            Button {
+              required property var modelData
+              text: modelData.label
+              iconText: modelData.type === "speaker" ? "󰓃" : win.svc.speakers.length > 0 ? "󰔂" : ""
+              tooltipText: modelData.about
+              selected: modelData.current
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: { win.leaveTextBox(); if (modelData.current) win.svc.dropSwitch(); else win.svc.askSwitch("", "remote", modelData.id, modelData.type === "speaker") }
+            }
+          }
+        }
+
         // ---- asked to move to another TV: until answered, it stays on this one ----
         SwitchPrompt {
           id: switchPrompt
           visible: !!win.svc.pendingSwitch
           Layout.fillWidth: true
           text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
-            .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+            .arg(win.svc.pendingSwitch.fromLabel).arg(win.svc.pendingSwitch.toLabel) : ""
+          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.pendingSwitch.toLabel) : ""
+          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.pendingSwitch.fromLabel) : ""
           foreground: win.foreground
           accent: win.accent
           fontFamily: win.fontFamily
@@ -922,9 +960,37 @@ FloatingWindow {
           }
         }
 
+        // ---- a speaker's playback, where it takes that (a Sonos) ----
+        RowLayout {
+          visible: win.svc.canPlayPause
+          Layout.fillWidth: true
+          spacing: Style.space(10)
+          Button {
+            visible: win.svc.canPlay
+            Layout.fillWidth: true
+            text: strings.t("service.play")
+            iconText: "󰐊"
+            bordered: true
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            onClicked: win.svc.speakerPlay(true)
+          }
+          Button {
+            visible: win.svc.canPause
+            Layout.fillWidth: true
+            text: strings.t("service.pause")
+            iconText: "󰏤"
+            bordered: true
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            onClicked: win.svc.speakerPlay(false)
+          }
+        }
+        Item { visible: win.speakerMode; Layout.fillHeight: true }
+
         // ---- scenes ----
         RowLayout {
-          visible: win.svc.scenes.length > 0
+          visible: win.svc.scenes.length > 0 && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -946,7 +1012,7 @@ FloatingWindow {
 
         // ---- tabs ----
         RowLayout {
-          visible: !win.cec
+          visible: !win.cec && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -971,7 +1037,7 @@ FloatingWindow {
 
         // ================= Remote tab =================
         ColumnLayout {
-          visible: win.tab === "remote"
+          visible: win.tab === "remote" && !win.speakerMode
           Layout.fillWidth: true
           Layout.fillHeight: true
           spacing: Style.space(10)
@@ -1927,7 +1993,7 @@ FloatingWindow {
           }
 
           Text {
-            visible: win.tab === "remote" && !win.cec
+            visible: win.tab === "remote" && !win.cec && !win.speakerMode
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText

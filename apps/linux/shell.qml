@@ -126,38 +126,48 @@ ShellRoot {
     // device: { type: "tv", name, kind } }, answered with { id, result, tv, from }. The
     // same TV (or none named) opens or raises the window; another TV opens it asking
     // whether to switch ("prompt"), and the app stays on its TV until that's accepted.
+    // device.type "speaker" is the remote on a speaker, answered with "speaker" as well.
     // Toggle closes an open window even if the request names another TV.
     function request(text: string): string {
       var r
       try { r = JSON.parse(text) } catch (e) { return JSON.stringify({ error: "unreadable request" }) }
       if (!r || r.v !== 1 || typeof r.id !== "string" || !r.id ||
           (r.window !== "remote" && r.window !== "cast") ||
-          !r.device || r.device.type !== "tv" || typeof r.device.name !== "string" ||
+          !r.device || typeof r.device.name !== "string" ||
+          r.device.type !== "tv" && !(r.device.type === "speaker" && r.window === "remote" && r.device.name) ||
           !/^[a-z0-9_]*$/.test(r.device.name))
         return JSON.stringify({ error: "invalid window request" })
       var window = r.window
-      var device = r.device.name
+      var device = r.device.name, speaker = r.device.type === "speaker"
       var wasOpen = window === "cast" ? app.casterOpen : app.remoteOpen
       var reply = function(result, extra) {
         media.noteRequest(String(r.id || ""), result)
-        return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target }, extra || {}))
+        return JSON.stringify(Object.assign({ id: String(r.id || ""), result: result, tv: media.target, speaker: media.pickedSpeaker }, extra || {}))
       }
       // A toggle closes the open window before considering a different target.
       // Do not leave a question from that window behind (or accept a TV switch).
       if (r.toggle === true && wasOpen) {
         app.hide(window)
-        if (device !== "" && device === media.target) media.dropSwitch()
+        if (device !== "" && !speaker && device === media.target) media.dropSwitch()
         return reply("closed")
       }
-      if (device !== "" && device !== media.target && media.target !== "") {
-        app.show(window, true)
-        media.askSwitch(String(r.id || ""), window, device)
-        return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: device, from: media.target })
+      // A remote on a speaker isn't on the app's TV, though the caster is. With no remote open
+      // there's nobody to ask: it opens on the speaker, or back on the TV
+      var onSpeaker = window === "remote" && media.speakerMode
+      if (window === "remote" && !wasOpen) {
+        if (speaker) media.selectSpeaker(device)
+        else if (onSpeaker && device !== "" && device === media.target) media.switchTo(device)
+        onSpeaker = media.speakerMode
       }
-      // Asked for the TV it is on: a switch still asked about is off
+      if (speaker ? device !== media.pickedSpeaker : device !== "" && (onSpeaker || device !== media.target && media.target !== "")) {
+        app.show(window, true)
+        media.askSwitch(String(r.id || ""), window, device, speaker)
+        return JSON.stringify({ id: String(r.id || ""), result: "prompt", tv: speaker ? "" : device, speaker: speaker ? device : "", from: media.pendingSwitch.from })
+      }
+      // Asked for what it is on: a switch still asked about is off
       if (device !== "") media.dropSwitch()
       // Not bound to a TV yet (none was set up when it started): take this one
-      if (device !== "" && media.target === "") media.switchTo(device)
+      if (device !== "" && !speaker && media.target === "") media.switchTo(device)
       app.show(window)
       return reply(wasOpen ? "raised" : "opened")
     }
@@ -174,7 +184,7 @@ ShellRoot {
         language: I18n.language, rightToLeft: I18n.rightToLeft,
         omarchyTheme: Style.omarchy, background: String(Style.background),
         tv: String(media.tv.id || ""), connected: remote ? remote.connected : false,
-        target: media.target, label: media.targetLabel, pending: media.pendingSwitch ? media.pendingSwitch.to : "",
+        target: media.target, speaker: media.pickedSpeaker, label: media.targetLabel, pending: media.pendingSwitch ? media.pendingSwitch.to : "",
         pendingId: media.pendingSwitch ? media.pendingSwitch.id : "",
         requests: media.requests
       })

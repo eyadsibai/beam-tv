@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // member is a TV in a broadcast, and the goroutine (run) that alone talks to it.
@@ -72,7 +74,7 @@ type memberPart struct {
 }
 
 func (m *member) cast() bool  { return m.via == "chromecast" }
-func (m *member) lg() bool    { return !m.cast() && m.kind == "lg" }
+func (m *member) lg() bool    { return !m.cast() && device.About(m.kind).LatePlayer }
 func (m *member) going() bool { return m.state == "playing" || m.state == "paused" }
 
 // now is its state for clients: once the broadcast is stopped it's stopped, even if it takes its

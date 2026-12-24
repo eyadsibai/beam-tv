@@ -106,8 +106,9 @@ HDMI-CEC), speakers and casting.
   rimokon remote --window [--toggle]
                               the remote in a window of its own (Linux, with Quickshell);
                               --toggle closes it when it's open, and --window --check says
-                              whether it can open here; with -t NAME, one already running on
-                              another TV asks before it switches
+                              whether it can open here; with -t NAME it's for that TV, with
+                              -s NAME for a speaker on its own, and one already running on
+                              another asks before it switches
   rimokon pipe                one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
   rimokon message [--for 15s] [--over] <text>|--stdin

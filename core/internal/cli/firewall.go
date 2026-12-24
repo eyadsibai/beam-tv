@@ -67,8 +67,8 @@ func (b *beam) answersBy(ctx context.Context, name string, end time.Time) bool {
 	return b.answers(ctx, name, io.Discard)
 }
 
-// hasAddress says whether there's somewhere to ask for the TV name: only an LG TV is looked
-// for without an address, and HDMI-CEC needs none.
+// hasAddress says whether there's somewhere to ask for the TV name: some are looked for
+// without an address, and HDMI-CEC needs none.
 func (b *beam) hasAddress(name string) bool {
 	s, err := config.Settings()
 	if err != nil {
@@ -79,11 +79,9 @@ func (b *beam) hasAddress(name string) bool {
 	if tv == nil || tv.Value("host") != "" {
 		return true
 	}
-	switch kind := tv.Value("kind"); kind {
-	case "samsung", "androidtv", "chromecast", "dlna":
-		return config.OtherAddress(kind) != ""
-	}
-	return true
+	kind := tv.Value("kind")
+	about := device.About(kind)
+	return !device.Has(kind) || about.NoNetwork || about.Searched || config.OtherAddress(kind) != ""
 }
 
 // ufwIsOn says whether ufw, the one firewall Beam knows, is on.
@@ -124,7 +122,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	if tv == nil {
 		tv = config.NewDict()
 	}
-	if tv.Value("kind") == "cec" {
+	if device.About(tv.Value("kind")).NoNetwork {
 		fmt.Fprintf(b.stdout, "%s is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", name)
 		return 0
 	}

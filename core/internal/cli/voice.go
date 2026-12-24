@@ -7,6 +7,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
@@ -270,7 +271,7 @@ or auto).`
 // one, as the bash beam does.
 func voiceOf(kind string) voice {
 	if kind == "" {
-		kind = "lg"
+		kind = config.DefaultKind
 	}
 	if v, ok := voices[kind]; ok {
 		return v

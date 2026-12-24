@@ -137,7 +137,7 @@ with a volume limit: soco-cli may be given a change
     true
 found: a speaker
   invented:
-    false
+    true
 status's line, all answered
   invented:
     <kind>: volume 10, muted, PLAYING

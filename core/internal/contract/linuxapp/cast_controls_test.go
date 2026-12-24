@@ -16,11 +16,12 @@ import (
 )
 
 // looked is what a window shows: its texts, its buttons by their words, how long its seek bars are,
-// and the remote's keys and groups of keys.
+// how many switches and boxes to type in, and the remote's keys and groups of keys.
 type looked struct {
-	Texts, Buttons []string
-	Bars           []float64
-	Keys, Groups   []struct{ Width, Height, Radius float64 }
+	Texts, Buttons  []string
+	Switches, Boxes int
+	Bars            []float64
+	Keys, Groups    []struct{ Width, Height, Radius float64 }
 }
 
 // controls is the app with both windows open, on a TV and a caster whose words the test gives: what
@@ -48,13 +49,28 @@ func newControls(t *testing.T, env ...string) *controls {
 	s.write("bin/cast", replace(fakeCast, `echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600`, says("cast")), 0755)
 	const volume = `    if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi` + "\n"
 	s.write("bin/beam", replace(fakeBeam, volume, volume+"    { "+says("tv")+"; } &\n"), 0755)
+	s.withLook()
+	s.says("cast", `{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}`)
+	s.start("remote", env...)
+	s.waitFor("connection", func(state appState) bool { return state.Connected })
+	s.call("open", "cast")
+	s.waitFor("caster", func(state appState) bool { return slices.Contains(state.Windows, "cast") })
+	return s
+}
+
+// withLook adds what tells a test what a window shows, and presses its controls.
+func (s *smoke) withLook() {
+	s.t.Helper()
 	path := filepath.Join(s.app, "shell.qml")
 	shell, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
 	const state = "    function state(): string {"
-	if err := os.WriteFile(path, []byte(replace(string(shell), state, `    function testAll(surface: string): var {
+	if strings.Count(string(shell), state) != 1 {
+		s.t.Fatalf("not one %q", state)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(shell), state, `    function testAll(surface: string): var {
       let win = surface === "cast" ? casterLoader.item : remoteLoader.item
       if (!win) return []
       let all = [], add = function(item) {
@@ -68,10 +84,12 @@ func newControls(t *testing.T, env ...string) *controls {
     function testLook(surface: string): string {
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
       let shape = function(item, round) { return { width: item.width, height: item.height, radius: round.radius } }
-      let found = { texts: [], buttons: [], bars: [], keys: [], groups: [] }
+      let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
+        else if (item.checked !== undefined && item.toggled !== undefined) found.switches++
+        else if (item.placeholderText !== undefined) found.boxes++
         else if (item.iconText !== undefined) found.buttons.push(item.text || "")
         else if (isKey(item)) found.keys.push(shape(item, children.find(c => c.radius !== undefined)))
         else if (item.radius !== undefined && children.some(row => Array.from(row.children).some(isKey))) found.groups.push(shape(item, item))
@@ -93,15 +111,9 @@ func newControls(t *testing.T, env ...string) *controls {
       })
       return bars.length
     }
-`+state)), 0600); err != nil {
-		t.Fatal(err)
+`+state, 1)), 0600); err != nil {
+		s.t.Fatal(err)
 	}
-	s.says("cast", `{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}`)
-	s.start("remote", env...)
-	s.waitFor("connection", func(state appState) bool { return state.Connected })
-	s.call("open", "cast")
-	s.waitFor("caster", func(state appState) bool { return slices.Contains(state.Windows, "cast") })
-	return s
 }
 
 // says has the TV's pipe ("tv") or the caster ("cast") say this line next.

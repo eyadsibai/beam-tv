@@ -84,7 +84,7 @@ func (h savedHosts) in(host string, d discover.Device) bool {
 }
 
 // speakerKind is a saved speaker's kind: a Sonos when none is saved, as for its commands.
-func speakerKind(sp *config.Dict) string { return or(sp.Value("kind"), "sonos") }
+func speakerKind(sp *config.Dict) string { return or(sp.Value("kind"), config.DefaultSpeakerKind) }
 
 // A missing speaker may be asleep or hidden by a firewall. Its saved
 // settings (including any TV link) still belong to the user.

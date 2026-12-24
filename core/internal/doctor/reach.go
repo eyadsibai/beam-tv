@@ -35,7 +35,7 @@ func ScreenReach(ctx context.Context, tv *config.Dict) []Check {
 // offer the home network over a VPN (Tailscale's subnet routes): at home too, they'd go there.
 func (d *Doctor) checkRoute(ctx context.Context, r *Report, tv *config.Dict, answered map[address]portReply) {
 	host := tv.Value("host")
-	if !d.linux || host == "" || tv.Value("kind") == "cec" {
+	if !d.linux || host == "" || device.About(tv.Value("kind")).NoNetwork {
 		return
 	}
 	add := func(status Status, detail, fix string) { r.add("tv "+tv.Value("name"), status, "route", detail, fix) }
@@ -83,10 +83,10 @@ func (d *Doctor) wayFor(ctx context.Context, kind, address string) device.Way {
 	if !ok || w.home == "" || w.dev == w.home {
 		return device.Way{}
 	}
-	ports := tvPorts[kind]
+	ports := device.About(kind).Ports
 	if kind == "" {
-		for _, more := range tvPorts {
-			ports = append(ports, more...)
+		for _, each := range device.Kinds() {
+			ports = append(ports, device.About(each).Ports...)
 		}
 	}
 	return device.Way{Silent: len(ports) > 0 && d.silent(ctx, address, ports), Through: w.dev, Home: w.home}

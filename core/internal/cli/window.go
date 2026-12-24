@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -70,6 +72,21 @@ func (b *beam) windowForm(ctx context.Context, words []string) (int, bool) {
 			// A new app starts on the default and stays on it; one running is left alone
 			b.windowDefault = tv.Value("name")
 		}
+		// The remote on a speaker (-s with no TV named). One given by its address has no name to
+		// ask for, and a home with none set up has none to be wrong about: as for a TV, then.
+		if names, _ := config.Speakers(snapshot.Values); words[0] == "remote" && b.explicitSpSet && b.wantSp != "" &&
+			!b.explicitTVSet && positional == "" && len(names) > 0 {
+			spk, err := config.ResolveSpeaker(b.wantSp, nil, snapshot.Values, false)
+			if err != nil {
+				fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
+				var lookup config.LookupError
+				if errors.As(err, &lookup) {
+					b.logErr = lookup.ForLog()
+				}
+				return 2, true
+			}
+			b.windowSpeaker, b.windowSpeakerKind = spk.Value("name"), spk.Value("kind")
+		}
 	}
 	return b.openWindow(ctx, words[0], args), true
 }
@@ -111,10 +128,19 @@ func (b *beam) openWindow(ctx context.Context, window string, args []string) int
 			} else if b.windowDefault != "" {
 				env = append(env, "BEAM_TV="+b.windowDefault)
 			}
-			if b.wantSp != "" {
+			device := windowDevice{Name: b.wantTV, Kind: b.windowKind}
+			if b.windowSpeaker != "" {
+				// The app says -s itself. Left in what its commands inherit, the speaker would get the
+				// TV's volume too once the remote is back on a TV.
+				env = slices.DeleteFunc(env, func(kv string) bool {
+					name, _, _ := strings.Cut(kv, "=")
+					return slices.Contains([]string{"BEAM_SPEAKER", "BEAM_SONOS", "RIMOKON_SPEAKER", "RIMOKON_SONOS"}, name)
+				})
+				env = append(env, "BEAM_WINDOW_SPEAKER="+b.windowSpeaker)
+				device = windowDevice{Name: b.windowSpeaker, Kind: b.windowSpeakerKind, speaker: true}
+			} else if b.wantSp != "" {
 				env = append(env, "BEAM_SPEAKER="+b.wantSp)
 			}
-			device := windowDevice{Name: b.wantTV, Kind: b.windowKind}
 			return launchWindow(ctx, app, window, args, device, env, windowToolBin(app, b.startedAs, executable), b.stdout, b.stderr)
 		}
 	}

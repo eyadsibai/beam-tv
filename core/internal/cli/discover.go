@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
@@ -91,7 +92,7 @@ func (stopped) Error() string { return "stopped by a signal" }
 
 // isSpeaker says whether a device found is a speaker, not a TV.
 func isSpeaker(d discover.Device) bool {
-	return d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast"
+	return device.HasSpeaker(d.Kind)
 }
 
 // namesOf gives the name a device is set up under in s, "" for a new one. hosts are what the

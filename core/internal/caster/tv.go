@@ -704,7 +704,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 			}
 			return err
 		}
-		lg := !t.cast() && f.kind(t.name) == "lg"
+		lg := !t.cast() && device.About(f.kind(t.name)).LatePlayer
 		isOn, stop := func() bool { return false }, func() {}
 		if lg && f.on != nil {
 			isOn, stop = f.asksOn(ctx, t)
@@ -714,7 +714,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 		err := open(first)
 		t.late = lg && asked.Load() > 1
 		if err != nil {
-			if t.cast() && f.kind(t.name) == "chromecast" {
+			if t.cast() && device.About(f.kind(t.name)).Cast == device.ByGoogleCast {
 				return nil, err // nothing to wake: a Chromecast is on while its TV is
 			}
 			if ctx.Err() != nil {
@@ -798,7 +798,7 @@ func (f *finder) find(ctx context.Context, was tv, note func(string)) (*tv, erro
 	if found := f.stands(ctx, t.host); len(found) > 1 || t.addresses == nil || !slices.Contains(t.addresses, t.host) {
 		t.addresses = found
 	}
-	t.lg = !t.cast() && f.kind(t.name) == "lg"
+	t.lg = !t.cast() && device.About(f.kind(t.name)).LatePlayer
 	return &t, nil
 }
 

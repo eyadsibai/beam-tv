@@ -9,9 +9,6 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"
-	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
@@ -124,8 +121,8 @@ func TestTheWayToATVThatDidntPair(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t, "")
 			l.ip(tc.addresses, tc.dev)
-			for _, ports := range tvPorts {
-				for _, p := range ports {
+			for _, kind := range device.Kinds() {
+				for _, p := range device.About(kind).Ports {
 					at := "192.0.2.10:" + strconv.Itoa(p)
 					if l.fail[at] = off; p == tc.port {
 						l.open[at], l.fail[at] = tc.open, syscall.ECONNREFUSED
