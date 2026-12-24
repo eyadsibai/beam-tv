@@ -133,7 +133,7 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 			if locator, ok := drv.(device.Locator); ok {
 				host, err = locator.Host(ctx)
 				if err != nil {
-					return b.messageError(ctx, err)
+					return c.notShown("message", err)
 				}
 			}
 		}
@@ -156,7 +156,7 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 			return file, c.checkMessage(ctx, conf, host)
 		})
 		if errors.Is(err, caster.ErrMessageUnreachable) {
-			err = device.MessageUnreachable(conf.Name, err)
+			err = device.MessageUnreachable(drv, conf.Name, err)
 		}
 		var failure *device.Error
 		if errors.As(err, &failure) {

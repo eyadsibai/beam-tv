@@ -24,8 +24,12 @@ func MessagePower(name, power string) error {
 }
 
 // MessageUnreachable is only for a connection failure before delivery.
-func MessageUnreachable(name string, cause error) error {
-	return notShown(name, ErrUnreachable, "is off or can't be reached", "on", cause)
+func MessageUnreachable(d Driver, name string, cause error) error {
+	on := ""
+	if _, ok := d.(Waker); ok {
+		on = "on"
+	}
+	return notShown(name, ErrUnreachable, "is off or can't be reached", on, cause)
 }
 
 func notShown(name string, kind error, how, on string, cause error) error {
@@ -33,5 +37,9 @@ func notShown(name string, kind error, how, on string, cause error) error {
 	if name != "" {
 		tv, cmd = "the "+name+" TV", "rimokon -t "+name+" "
 	}
-	return Wrap(kind, fmt.Sprintf("%s %s, so the message wasn't shown. To turn it on: %s", tv, how, cmd+on), cause)
+	advice := "Turn it on with its own remote."
+	if on != "" {
+		advice = "To turn it on: " + cmd + on
+	}
+	return Wrap(kind, fmt.Sprintf("%s %s, so the message wasn't shown. %s", tv, how, advice), cause)
 }

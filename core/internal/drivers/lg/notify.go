@@ -91,10 +91,14 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 	}
 	key, ok := pair.Load(keyfile)
 	if !ok || key == "" {
-		if run == nil {
+		if run != nil {
+			return notPaired
+		}
+		if d.conf.mac == "" {
 			return nil
 		}
-		return notPaired
+		// Even a DLNA-only message must not go to a different TV at
+		// the saved address. Check the peer without registering below.
 	}
 
 	name := d.conf.name
@@ -107,13 +111,17 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 		conn, err := ws.DialURL(connectCtx, &url.URL{Scheme: "wss", Host: net.JoinHostPort(host, d.port)}, nil)
 		cancel()
 		if err != nil {
-			return device.MessageUnreachable(name, err)
+			return device.MessageUnreachable(d, name, err)
 		}
 		tv.startReading(conn)
 	} else if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
-		return device.MessageUnreachable(name, err)
+		return device.MessageUnreachable(d, name, err)
 	}
 	defer tv.close()
+	if key == "" {
+		_, err := tv.checkPeer(tv.ws)
+		return err
+	}
 
 	pairCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	err = tv.registerSavedKey(pairCtx, key)

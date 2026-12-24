@@ -291,9 +291,14 @@ same TV to finish early. Clearing when no message is active does nothing.
 
 If the TV reports standby or its picture is off, or Rimokon can't reach
 the receiver before sending, the command exits with code 3 and tells you
-how to turn the TV or picture on. A separate Cast or DLNA receiver may
-have no way to tell whether its display is on. Exit 1 can mean the TV
-received the message but didn't confirm it. Check before sending it again.
+how to turn the TV or picture on. For a plain DLNA TV or Chromecast,
+use the TV's own remote. A separate receiver may have no way to tell
+whether its display is on. Exit 1 can mean the TV received the message
+but didn't confirm it. Check before sending it again.
+
+If another device answers at a saved LG address, Rimokon stops before
+sending the pairing key or the picture. Check the TV's address and run
+`rimokon setup` to confirm it.
 
 ```sh
 rimokon -t living message "Dinner is ready!"

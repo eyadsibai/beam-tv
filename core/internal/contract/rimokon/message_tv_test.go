@@ -254,16 +254,49 @@ func TestMessageDoesNotRetryARejectedKey(t *testing.T) {
 	}
 }
 
+func TestMessageRefusesAnotherLGAtTheSavedAddress(t *testing.T) {
+	for _, via := range []string{"saved", "CAST_HOST", "LGTV_HOST", "both", "different LG override", "no key"} {
+		t.Run(via, func(t *testing.T) {
+			h, tv := screenHome(t)
+			h.ConfigTOML("default='living'\n[tv.living]\nkind='lg'\nhost=" + contract.TOMLString(tv.Host()) + "\nmac='aa:bb:cc:dd:ee:ff'\n")
+			h.Stub("ip", `echo "$3 dev lan0 lladdr `+lg.DefaultMAC+` REACHABLE"`)
+			h.ForbidTools("ffmpeg")
+			before := tv.State()
+			switch via {
+			case "CAST_HOST", "LGTV_HOST":
+				h = h.With(via + "=" + tv.Host())
+			case "both":
+				h = h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+tv.Host())
+			case "different LG override":
+				h = h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+contract.Loopback(t, lg.Ports...))
+			case "no key":
+				must(t, os.Remove(h.Path("config/beam/keys/living.lg-client-key")))
+				h = h.With("CAST_HOST=" + tv.Host())
+			}
+			r := h.Beam("message", "Dinner")
+			st := tv.State()
+			if r.Code != 1 || r.Err != "lgtv: message failed: another device answers at the TV's address. Run rimokon setup to confirm the TV\n" ||
+				st.Registrations != before.Registrations || len(st.Launches) != 0 || len(st.DLNA.Actions) != 0 {
+				t.Fatalf("wrong receiver: %d extra registrations, actions %v, %+v", st.Registrations-before.Registrations, st.DLNA.Actions, r)
+			}
+		})
+	}
+}
+
 func TestMessageCastDeliveryBoundary(t *testing.T) {
-	for _, phase := range []string{"unreachable", "refused after load"} {
+	for _, phase := range []string{"unreachable", "unreachable DLNA", "refused after load"} {
 		t.Run(phase, func(t *testing.T) {
 			h := contract.New(t)
 			host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
-			h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='chromecast'\nhost=" + contract.TOMLString(host) + "\n")
+			kind := "chromecast"
+			if phase == "unreachable DLNA" {
+				host, kind = contract.Loopback(t, 1900), "dlna"
+			}
+			h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='" + kind + "'\nhost=" + contract.TOMLString(host) + "\n")
 			messageRenderer(t, h)
-			if phase == "unreachable" {
+			if phase != "refused after load" {
 				r := h.Beam("message", "Dinner")
-				if r.Code != 3 || !strings.HasSuffix(r.Err, "the den TV is off or can't be reached, so the message wasn't shown. To turn it on: rimokon -t den on\n") {
+				if r.Code != 3 || !strings.HasSuffix(r.Err, "the den TV is off or can't be reached, so the message wasn't shown. Turn it on with its own remote.\n") {
 					t.Fatalf("before sending: %+v", r)
 				}
 				return
