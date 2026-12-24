@@ -220,12 +220,12 @@ func TestDiscoverSettingsGuard(t *testing.T) {
 	for _, args := range [][]string{{"discover"}, {"tv", "find"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			called := false
-			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) {
+			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) {
 				called = true
 				if got := os.Getenv("BEAM_NO_DISCOVERY"); got != "1" {
 					t.Errorf("search saw BEAM_NO_DISCOVERY=%q, want saved value 1", got)
 				}
-				return nil, nil
+				return nil, false, nil
 			}
 			code, out, errs, _ := runBeam(t, args...)
 			if !called || code != 0 || out != "nothing found (see: rimokon setup --help)\n" ||

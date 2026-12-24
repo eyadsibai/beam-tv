@@ -42,9 +42,9 @@ func TestLGPairing_ForgottenKey(t *testing.T) {
 func TestLGPairing_Refused(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"forget": true, "pairing": "deny"})
-	for _, cmd := range []string{"vol", "pair"} {
-		h.Beam("tv", cmd).Want(1, "", prompt+"lgtv: pairing refused: 403 User denied access\n")
-	}
+	const refused = "lgtv: pairing refused: 403 User denied access\n"
+	h.Beam("tv", "vol").Want(1, "", prompt+refused)
+	h.Beam("tv", "pair").Want(1, "", prompt+refused+"The TV refused this computer.\nTry: run it again and choose Yes on the TV.\n")
 }
 
 func TestLGPairing_OverrideHasItsOwnKey(t *testing.T) {

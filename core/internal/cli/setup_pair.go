@@ -30,7 +30,8 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 	switch d.Kind {
 	case "lg":
 		fmt.Fprintln(b.stderr, "connecting (if the TV asks whether to allow this machine, accept it)...")
-		if !b.answers(ctx, name, b.stderr) && ctx.Err() == nil {
+		if err := b.asksTV(ctx, name, b.stderr); err != nil && ctx.Err() == nil {
+			b.advise(ctx, d.Kind, d.IP, err)
 			return b.quit("couldn't connect to %s; run rimokon setup again", d.Name)
 		}
 	case "samsung":
@@ -54,11 +55,16 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case errors.Is(err, device.ErrPairPromptTimeout):
-			return b.quit("pairing prompt on %s timed out; run rimokon setup again and accept it on the TV\n%s", d.Name, c.drv.(device.SetupPairer).PairHelp())
+			b.advise(ctx, d.Kind, d.IP, err)
+			return b.quit("pairing prompt on %s timed out; run rimokon setup again", d.Name)
 		case errors.Is(err, device.ErrNotPaired):
 			fmt.Fprintln(b.stderr, prompt)
 			return pairTV()
+		case device.PairCauseOf(err) != device.PairUnknown:
+			b.advise(ctx, d.Kind, d.IP, err)
+			return b.quit("couldn't check pairing with %s (%s); run rimokon setup again", d.Name, err)
 		default:
+			b.advise(ctx, d.Kind, d.IP, err)
 			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run rimokon setup again", d.Name, err)
 		}
 	case "androidtv":
@@ -103,7 +109,15 @@ func (b *beam) openTV(name string) *command {
 
 // answers says whether the TV name does (beam tv status); why it doesn't goes to stderr.
 func (b *beam) answers(ctx context.Context, name string, stderr io.Writer) bool {
-	return soon(ctx, func() bool {
+	return b.asksTV(ctx, name, stderr) == nil
+}
+
+var errNotAsked = errors.New("the TV wasn't asked")
+
+// asksTV is answers, with what went wrong.
+func (b *beam) asksTV(ctx context.Context, name string, stderr io.Writer) error {
+	failed := make(chan error, 1)
+	ok := soon(ctx, func() bool {
 		if s, err := config.Settings(); err == nil {
 			if _, all := config.TVs(s); all[name] != nil && all[name].Value("kind") == "dlna" {
 				_, err := dlna.State(ctx, cmp.Or(config.OtherAddress("dlna"), all[name].Value("host")))
@@ -114,9 +128,21 @@ func (b *beam) answers(ctx context.Context, name string, stderr io.Writer) bool 
 		if c == nil {
 			return false
 		}
-		_, ok := c.tvStatus(ctx, io.Discard, stderr)
-		return ok
+		_, err := c.tvStatusResult(ctx, io.Discard, stderr)
+		if err != nil {
+			failed <- err
+		}
+		return err == nil
 	})
+	if ok {
+		return nil
+	}
+	select {
+	case err := <-failed:
+		return err
+	default:
+		return errNotAsked
+	}
 }
 
 // paired says whether the Android TV name lets this computer in. It has the time any command
@@ -158,7 +184,7 @@ func (b *beam) pairAt(ctx context.Context, name, address string) bool {
 		}
 		if err != nil {
 			if ctx.Err() == nil {
-				c.say(err)
+				c.cantPairWith(ctx, address, err)
 			}
 			return false
 		}

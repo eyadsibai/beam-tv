@@ -54,6 +54,8 @@ type Options struct {
 	Name      string // the name in its certificate (what pairing says it's pairing with)
 	MAC       string // the MAC address in its certificate
 	CertStyle string // "nexus" (default: name in dnQualifier) or "shield" (in CN)
+	// PairShut: the pairing port refuses connections while the rest answers (#758)
+	PairShut bool
 	// NamesCAs: its certificate requests name a CA (one of its own, which issued nothing a
 	// client has), as some TVs' do. A client must send its self-signed certificate anyway,
 	// as OpenSSL does
@@ -132,6 +134,8 @@ type State struct {
 	MuteSecret   bool `json:"mute_secret"`
 	DropPairing  bool `json:"drop_pairing"`  // the TV closes the pairing at its first message
 	RejectSecret bool `json:"reject_secret"` // the TV says the secret is wrong (status 402)
+	// SecretStatus is the status it says then instead (0: 402)
+	SecretStatus int `json:"secret_status,omitempty"`
 	// PingEvery: seconds between pings (0: none). A connection takes it as it's set up: a
 	// change reaches the connections set up after it, not one already open
 	PingEvery float64 `json:"ping_every"`
@@ -238,6 +242,9 @@ func Start(opts Options) (*Sim, error) {
 	if s.pair, err = listen(opts.PairPort); err != nil {
 		s.api.Close()
 		return nil, err
+	}
+	if opts.PairShut { // it keeps the port's number
+		s.pair.Close()
 	}
 	if s.ctl, err = listen(opts.CtlPort); err != nil {
 		s.api.Close()
@@ -473,7 +480,7 @@ func (s *Sim) servePairing(c net.Conn) {
 		case m.has(poloSecret):
 			sec, _ := m.msg(poloSecret)
 			s.mu.Lock()
-			closing, reject, mute := s.st.ClosePairing, s.st.RejectSecret, s.st.MuteSecret
+			closing, reject, mute, status := s.st.ClosePairing, s.st.RejectSecret, s.st.MuteSecret, s.st.SecretStatus
 			s.mu.Unlock()
 			if mute {
 				continue
@@ -483,7 +490,10 @@ func (s *Sim) servePairing(c net.Conn) {
 			}
 			got, _ := sec.get(1)
 			if nonce == nil || reject || string(got.b) != string(PairingSecret(clientKey, s.serverKey, nonce)) {
-				writeFrame(t, poloFailure(statusBadSecret))
+				if !reject || status == 0 {
+					status = statusBadSecret
+				}
+				writeFrame(t, poloFailure(status))
 				return
 			}
 			s.mu.Lock()
@@ -895,6 +905,8 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.DropPairing)
 		case "reject_secret":
 			err = decode(raw, &st.RejectSecret)
+		case "secret_status":
+			err = decode(raw, &st.SecretStatus)
 		case "ping_every":
 			err = decode(raw, &st.PingEvery)
 			if err == nil && st.PingEvery != 0 && !(st.PingEvery > 0 && st.PingEvery <= maxPingEvery &&

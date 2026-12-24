@@ -3,12 +3,15 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -63,6 +66,48 @@ func (d *Doctor) checkRoute(ctx context.Context, r *Report, tv *config.Dict, ans
 		add(Fail, "what this computer sends to "+at.String()+" leaves through "+way.dev+", not through "+way.home+
 			", where the TV is: the TV gets no answer from it, so casting and the wireless screen don't work", fix)
 	}
+}
+
+// WayTo is how this computer reaches a TV of this kind ("": it isn't known) at address, for one
+// that didn't answer (#758). It's the zero Way where the system can't say (a Mac, a name).
+func WayTo(ctx context.Context, kind, address string) device.Way {
+	return New().wayFor(ctx, kind, address)
+}
+
+func (d *Doctor) wayFor(ctx context.Context, kind, address string) device.Way {
+	at, err := netip.ParseAddr(address)
+	if err != nil || at.IsLoopback() || at.IsLinkLocalUnicast() || !d.linux || !d.which("ip") {
+		return device.Way{}
+	}
+	w, ok := d.wayTo(ctx, at.Unmap())
+	if !ok || w.home == "" || w.dev == w.home {
+		return device.Way{}
+	}
+	ports := tvPorts[kind]
+	if kind == "" {
+		for _, more := range tvPorts {
+			ports = append(ports, more...)
+		}
+	}
+	return device.Way{Silent: len(ports) > 0 && d.silent(ctx, address, ports), Through: w.dev, Home: w.home}
+}
+
+// silent is whether nothing at address takes a connection at these ports, or refuses one.
+func (d *Doctor) silent(ctx context.Context, address string, ports []int) bool {
+	answers := make(chan bool, len(ports))
+	for _, p := range ports {
+		go func() {
+			reply := d.probe(ctx, address, p)
+			answers <- reply.open || errors.Is(reply.err, syscall.ECONNREFUSED)
+		}()
+	}
+	silent := true
+	for range ports {
+		if <-answers {
+			silent = false
+		}
+	}
+	return silent && ctx.Err() == nil
 }
 
 // addressOf is the TV's address: the one it's set up with, or for a name the one it answered at,
