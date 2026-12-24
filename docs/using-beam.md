@@ -425,6 +425,11 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 
 ### From your phone
 
+With YouTube open, tap **Search YouTube** in the playback row to focus the search box. On an LG showing HDMI, tap **Inputs** and pick an input by the name the TV gives it. Rimokon asks for the list when you open it. A change of TV or app closes the picker. If the TV can't identify the app or input, the usual playback keys stay in place.
+
+When you have only a speaker, the phone shows the level and mute controls the speaker reports. With a Sonos, you can also play or pause. A speaker linked to a TV keeps the volume controls while playback stays on the TV. A cast has its own card above the arrows.
+
+
 `rimokon web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to play (a YouTube video in the TV's YouTube app, any other link cast), what's casting, and the sleep timer, if one runs (with a button to cancel it). It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
 
 <p align="center">
@@ -601,6 +606,8 @@ rimokon app [<name|id>] [--params JSON]
                                list the TV's apps
 rimokon close [--home] <app>   close an app; when it was on screen, go back to what was on
                                before rimokon opened it (--home: stay on the Home screen)
+rimokon input --json            list input IDs, labels and connection status
+rimokon input --exact <id>      switch by the exact input ID
 rimokon input [<n|name>]       list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
 rimokon key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 rimokon key --hold <duration> <key>

@@ -80,6 +80,8 @@ type Strip struct {
 	Target     string    `json:"target"`
 	Route      string    `json:"route,omitempty"`
 	Session    string    `json:"session,omitempty"`
+	Instance   string    `json:"instance,omitempty"` // distinguishes a new server from a late reply
+	Source     string    `json:"source,omitempty"`   // web binding for a particular room and foreground app
 	Controls   []Control `json:"controls"`
 	Position   *int64    `json:"position,omitempty"`
 	Duration   *int64    `json:"duration,omitempty"`

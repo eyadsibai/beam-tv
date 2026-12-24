@@ -203,7 +203,7 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 	case opStatus:
 		return c.status(ctx)
 	case opStatusJSON:
-		return c.statusJSON(ctx, tv, slices.Contains(rest, "--target"))
+		return c.statusJSON(ctx, tv, slices.Contains(rest, "--target"), slices.Contains(rest, "--remote-controls"))
 	case opToolStatus:
 		if _, ok := c.tvStatus(ctx, c.stdout, c.stderr); !ok {
 			return 1
