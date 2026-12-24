@@ -169,8 +169,8 @@ func TestHostedSchedules(t *testing.T) {
 	for _, id := range ids {
 		h.cli("schedule", "disable", id)
 	}
-	if h.property(trialTimer, "ActiveState") == "active" || h.property(trialTimer, "UnitFileState") == "enabled" {
-		t.Fatal("timer still enabled after disabling all schedules")
+	if state := h.property(trialTimer, "ActiveState"); state != "inactive" || h.property(trialTimer, "UnitFileState") == "enabled" {
+		t.Fatalf("timer must be inactive and disabled after disabling all schedules, got %s: %s", state, h.ctl("list-units", "--all", "--no-legend", "--plain", "--full", trialTimer))
 	}
 	for _, id := range ids {
 		h.cli("schedule", "remove", id)
@@ -295,7 +295,11 @@ func (h *scheduleTrial) cleanup() {
 			h.t.Errorf("unrecognized %s, refusing cleanup", unit)
 			continue
 		}
-		if _, err := h.run("/usr/bin/systemctl", "--user", "disable", "--now", unit); err != nil {
+		if _, err := h.run("/usr/bin/systemctl", "--user", "stop", unit); err != nil {
+			h.t.Error(err)
+			continue
+		}
+		if _, err := h.run("/usr/bin/systemctl", "--user", "disable", unit); err != nil {
 			h.t.Error(err)
 		}
 	}
