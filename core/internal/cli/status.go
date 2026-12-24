@@ -96,6 +96,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	about := device.About(or(c.kind, config.DefaultKind))
+	t.Set("kind_name", about.Name).Set("can_cast", !about.NoNetwork).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
+		Set("can_youtube", about.YouTube).Set("can_youtube_search", about.YouTubeSearch).Set("can_level", !about.NoLevel)
 	if notPaired {
 		t.Set("paired", false)
 	}
@@ -148,7 +151,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		}
 		name := d.Value("name")
 		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
-			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
+			Set("can_cast", !device.About(d.Value("kind")).NoNetwork).Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
 			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}

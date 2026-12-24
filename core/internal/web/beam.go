@@ -231,6 +231,7 @@ type Kind struct {
 	Pipe    bool // beam tv pipe: one connection that stays open, so keys are quick
 	Apps    bool // it opens apps
 	YouTube bool // it plays YouTube links itself, and isn't cast them
+	Cast    bool // it can be sent a video
 }
 
 // kindNow is the kind of the TV that commands go to.
@@ -373,7 +374,8 @@ func (b *Beam) tvList() answer {
 	}
 	tvs := []object{}
 	for _, row := range rows {
-		tvs = append(tvs, object{"name": row["name"], "kind": word(row, "kind"), "current": row["current"] == true})
+		tvs = append(tvs, object{"name": row["name"], "kind": word(row, "kind"), "current": row["current"] == true,
+			"can_cast": b.About(word(row, "kind")).Cast})
 	}
 	return answer{ok: true, data: object{"tvs": tvs, "pinned": b.TV}}
 }

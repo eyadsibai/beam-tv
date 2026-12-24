@@ -55,14 +55,14 @@ FloatingWindow {
 
   // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
   // pointer, typing, apps, screenshots or casting, so those are hidden.
-  readonly property bool cec: svc.tv.backend === "cec"
-  onCecChanged: if (cec) { tab = "remote"; padOn = false }
-  readonly property var cecHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
+  readonly property bool keysOnly: !svc.tvCasts && !svc.tvTypes
+  onKeysOnlyChanged: if (keysOnly) { tab = "remote"; padOn = false }
+  readonly property var keysOnlyHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
   // Only an LG TV's YouTube app takes a search to show on the TV itself (Shift+Enter in the
   // type box, which its hint line says)
-  readonly property bool searchesOnTv: svc.tv.backend === "lg"
+  readonly property bool searchesOnTv: svc.tvSearchesYouTube
   readonly property var helpKeys: speakerMode ? speakerKeys : tab !== "remote" ? castKeys
-      : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
+      : keysOnly ? remoteKeys.filter(function(k) { return keysOnlyHidden.indexOf(k[1]) < 0 }) : remoteKeys
 
   // [key cap, what it does] for the ? overlay
   readonly property var remoteKeys: [
@@ -170,7 +170,7 @@ FloatingWindow {
   // What a box holds: "" (not a link), "web", "youtube" or "youtubeNoVideo" (Service.linkKind)
   function linkKind(text) { return svc.linkKind(text) }
   // The TV's YouTube app, where it has one: a TV that only takes casting gets the link cast
-  readonly property bool hasYouTubeApp: ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
+  readonly property bool hasYouTubeApp: svc.tvYouTube
   function linkHint(kind, text) {
     return kind === "youtubeNoVideo" ? "󰗃  " + svc.youTubeNoVideoMessage(text)
          : kind === "youtube" && hasYouTubeApp ? "󰗃  " + strings.t("remote.link.youtube")
@@ -769,7 +769,7 @@ FloatingWindow {
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
         if (win.helpShown) win.helpShown = false
-        if (k === Qt.Key_Tab) { if (!win.cec) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
+        if (k === Qt.Key_Tab) { if (!win.keysOnly) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
           if (win.ytShown) win.closeYouTube()
           else if (win.padOn) win.padOn = false
@@ -796,7 +796,7 @@ FloatingWindow {
           if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { win.playYouTube(win.ytResults[win.ytIndex]); event.accepted = true; return }
         }
         if (k === Qt.Key_Space) { win.playPause(); event.accepted = true }
-        else if (win.cec && ["c", "/", "t", "[", "]"].indexOf(event.text) >= 0) { event.accepted = true }  // no pointer or typing
+        else if (win.keysOnly && ["c", "/", "t", "[", "]"].indexOf(event.text) >= 0) { event.accepted = true }  // no pointer or typing
         else if (event.text === "c") { win.padOn = !win.padOn; event.accepted = true }
         else if (map[k] !== undefined) { win.press(map[k], k); event.accepted = true }
         else if (event.text === "/" || event.text === "t") { typeBox.forceActiveFocus(); event.accepted = true }
@@ -891,7 +891,7 @@ FloatingWindow {
             }
             // What's on the TV, seen from here: a screenshot, or a window that follows it
             Button {
-              visible: win.tvUp && !win.cec
+              visible: win.tvUp && !win.keysOnly
               iconText: "\u{F0100}"
               tooltipText: strings.t("remote.shot")
               foreground: win.foreground
@@ -899,7 +899,7 @@ FloatingWindow {
               onClicked: win.takeShot()
             }
             Button {
-              visible: win.tvUp && !win.cec
+              visible: win.tvUp && !win.keysOnly
               iconText: "\u{F0208}"
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
@@ -1074,7 +1074,7 @@ FloatingWindow {
 
         // ---- tabs ----
         RowLayout {
-          visible: !win.cec && !win.speakerMode
+          visible: !win.keysOnly && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -1106,7 +1106,7 @@ FloatingWindow {
 
           TextField {
             id: typeBox
-            visible: !win.cec
+            visible: !win.keysOnly
             Layout.fillWidth: true
             foreground: win.foreground
             font.family: win.fontFamily
@@ -1164,7 +1164,7 @@ FloatingWindow {
             }
           }
           RowLayout {
-            visible: !win.cec && win.typingUncertain
+            visible: !win.keysOnly && win.typingUncertain
             Layout.fillWidth: true
             spacing: Style.space(8)
             Text {
@@ -1246,7 +1246,7 @@ FloatingWindow {
             font.pixelSize: Style.font.caption
           }
           Text {
-            visible: !win.cec && !win.typingUncertain && !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)
+            visible: !win.keysOnly && !win.typingUncertain && !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)
             textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
@@ -1384,7 +1384,7 @@ FloatingWindow {
 
           // ---- over HDMI-CEC, in the touchpad's place: what works, and the TV's input ----
           ColumnLayout {
-            visible: win.cec
+            visible: win.keysOnly
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Style.space(10)
@@ -1414,7 +1414,7 @@ FloatingWindow {
 
           // ---- touchpad ----
           Rectangle {
-            visible: !win.ytShown && !win.cec
+            visible: !win.ytShown && !win.keysOnly
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Style.space(140)
@@ -1544,7 +1544,7 @@ FloatingWindow {
           // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
           GridLayout {
             Layout.fillWidth: true
-            visible: !win.cec && appRepeater.count > 0   // CEC can't open apps
+            visible: !win.keysOnly && appRepeater.count > 0   // CEC can't open apps
             columns: Math.max(1, Math.min(4, appRepeater.count))
             columnSpacing: Style.space(4)
             rowSpacing: Style.space(4)
@@ -2055,7 +2055,7 @@ FloatingWindow {
           }
 
           Text {
-            visible: win.tab === "remote" && !win.cec && !win.speakerMode
+            visible: win.tab === "remote" && !win.keysOnly && !win.speakerMode
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText

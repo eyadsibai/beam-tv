@@ -34,7 +34,14 @@ type controls struct {
 
 func newControls(t *testing.T, env ...string) *controls {
 	t.Helper()
+	return controlsOn(t, fakeStatus, env...)
+}
+
+// controlsOn is newControls with another status of the devices.
+func controlsOn(t *testing.T, status string, env ...string) *controls {
+	t.Helper()
 	s := &controls{newSmoke(t), map[string]int{}}
+	s.write("status.json", status, 0600)
 	s.copyApp()
 	says := func(who string) string {
 		return `n=0; while kill -0 $$ 2>/dev/null; do if [ -e "$HOME/` + who + `-$n" ]; then cat "$HOME/` + who + `-$n"; n=$((n+1)); else sleep 0.05; fi; done`
@@ -101,6 +108,11 @@ func (s *smoke) withLook() {
       let named = testAll(surface).filter(item => item.iconText !== undefined && item.text === words)
       named.forEach(item => item.clicked())
       return named.length
+    }
+    function testFill(surface: string, words: string): int {
+      let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)
+      boxes.forEach(box => box.text = words)
+      return boxes.length
     }
     function testDrag(surface: string, length: real, to: real, how: string): int {
       let bars = testAll(surface).filter(item => item.knobSize !== undefined && item.maximum === length)

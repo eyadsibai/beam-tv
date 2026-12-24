@@ -60,9 +60,17 @@ Item {
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
+  // What the TV can do, as Rimokon says it. An older Rimokon says only the TV's kind: older is what that meant.
+  function tvCan(what, older) { return tv["can_" + what] === undefined ? older : tv["can_" + what] === true }
+  readonly property bool tvCasts: tvCan("cast", tv.backend !== "cec")
+  readonly property bool tvTypes: tvCan("type", tv.backend === "lg" || tv.backend === "androidtv")
+  readonly property bool tvYouTube: tvCan("youtube", tv.backend !== "dlna" && tv.backend !== "cec")
+  readonly property bool tvSearchesYouTube: tvCan("youtube_search", tv.backend === "lg")
+  // Those of the TVs that a video can be sent to
+  readonly property var castableTvs: tvs.filter(function(t) { return t.can_cast === undefined ? t.kind !== "cec" : t.can_cast })
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
   // without one, the volume can only step up and down.
-  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
+  readonly property bool volumeLevel: hasSonos || tvCan("level", tv.backend !== "cec") || (tv.volume !== undefined && tv.volume !== null)
   // The wireless screen streaming counts as something answering (missedPolls)
   readonly property bool screenActive: screen.active === true
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
