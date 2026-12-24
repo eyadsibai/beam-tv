@@ -94,12 +94,15 @@ func ufwIsOn(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "systemctl", "is-active", "-q", "ufw").Run() == nil
 }
 
+// ufwDir is where ufw keeps its rules.
+var ufwDir = "/etc/ufw"
+
 // ufwRules are the file ufw keeps its rules for ip in, and what it calls any address there.
 func ufwRules(ip netip.Addr) (file, anywhere string) {
 	if ip.Is4() {
-		return "/etc/ufw/user.rules", "0.0.0.0/0"
+		return ufwDir + "/user.rules", "0.0.0.0/0"
 	}
-	return "/etc/ufw/user6.rules", "::/0" // setup finds no such TV, but the config may have one
+	return ufwDir + "/user6.rules", "::/0" // setup finds no such TV, but the config may have one
 }
 
 var tuples = regexp.MustCompile(`(?m)^### tuple.*$`)

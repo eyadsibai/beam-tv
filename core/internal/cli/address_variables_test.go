@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,8 +75,11 @@ func TestWhichAddressVariableEachKindGoesBy(t *testing.T) {
 					}
 				}
 				restore()
-				if code, out, errs, _ := runBeam(t, "tv", "host"); code != 0 || strings.TrimSpace(out) != host || errs != "" {
-					t.Errorf("tv host: exit %d, %q %q, want %s", code, out, errs, host)
+				// (off Linux, an HDMI-CEC TV has no commands)
+				if c.kind != "cec" || runtime.GOOS == "linux" {
+					if code, out, errs, _ := runBeam(t, "tv", "host"); code != 0 || strings.TrimSpace(out) != host || errs != "" {
+						t.Errorf("tv host: exit %d, %q %q, want %s", code, out, errs, host)
+					}
 				}
 				for _, e := range []struct {
 					words []string
