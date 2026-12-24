@@ -816,6 +816,33 @@ func TestTheVolumeNeverPassesItsMaximum(t *testing.T) {
 	}
 }
 
+func TestVolumeKeysStepGlideAndDelay(t *testing.T) {
+	s := start(t)
+	cert := clientCert(t)
+	pair(t, s, cert)
+	c := connect(t, s, cert)
+	for range 3 { // power, app, volume
+		c.read()
+	}
+	if err := s.Set(map[string]json.RawMessage{"volume_step": json.RawMessage("3"), "volume_glide": json.RawMessage("true"),
+		"volume_delay": json.RawMessage("0.05")}); err != nil {
+		t.Fatal(err)
+	}
+	sent := time.Now()
+	s.key(Key{Code: keyVolumeUp})
+	if got := *s.State().Volume; got != 28 {
+		t.Errorf("the volume is %d, want 28 at once", got)
+	}
+	for level := 26; level <= 28; level++ {
+		c.expect("a level on the way", setVolume(level, 100, false))
+	}
+	if d := time.Since(sent); d < 50*time.Millisecond {
+		t.Errorf("said after %v, want the delay", d)
+	}
+	s.key(Key{Code: keyVolumeDown})
+	c.expect("the volume after a step down", setVolume(25, 100, false))
+}
+
 func TestNameAndMACAreTheCertificates(t *testing.T) {
 	s := start(t)
 	if s.Name() != DefaultName || s.MAC() != DefaultMAC {

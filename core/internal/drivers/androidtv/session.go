@@ -236,12 +236,12 @@ const rounds = 3
 // level it says it got to (device.Leveler).
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 	var level int
-	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.policyVolume, func(ch device.VolumeChange, _ int, active bool) error {
+	reached, err := s.AudioDestination().ChangeVolumeByKeys(ctx, device.VolumeChange{To: to}, s.policyVolume, s.volumeKeys, func(ch device.VolumeChange, _ int, active bool) error {
 		var err error
 		level, err = s.setLevel(ctx, ch.To, active)
 		return err
 	})
-	return level, err
+	return max(level, reached), err
 }
 
 func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
@@ -284,7 +284,7 @@ func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, erro
 
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
+	return s.withFreshSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
 		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.policyVolume, func(cap int, active bool) error {
 			return current.mute(ctx, on, cap, active, hasQuietHours)
 		}, nil)

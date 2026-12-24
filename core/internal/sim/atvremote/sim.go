@@ -100,14 +100,19 @@ type Pairing struct {
 
 // State is the simulated TV, and what clients did to it.
 type State struct {
-	Power    string `json:"power"`  // "on" or "standby"
-	Volume   *int   `json:"volume"` // nil: the TV says nothing of its volume
-	Max      int    `json:"max"`
-	Muted    bool   `json:"muted"`
-	App      string `json:"app"` // the package in front ("": none said)
-	Vendor   string `json:"vendor"`
-	Model    string `json:"model"`
-	Features int    `json:"features"` // what remote_configure says it supports
+	Power  string `json:"power"`  // "on" or "standby"
+	Volume *int   `json:"volume"` // nil: the TV says nothing of its volume
+	Max    int    `json:"max"`
+	// VolumeStep is how far a volume key goes (0: 1), and VolumeDelay how many seconds later the
+	// TV says so. A client that connects meanwhile is told the new level at once.
+	VolumeStep  int     `json:"volume_step,omitempty"`
+	VolumeGlide bool    `json:"volume_glide,omitempty"` // it says each level on the way, 30 ms apart
+	VolumeDelay float64 `json:"volume_delay,omitempty"`
+	Muted       bool    `json:"muted"`
+	App         string  `json:"app"` // the package in front ("": none said)
+	Vendor      string  `json:"vendor"`
+	Model       string  `json:"model"`
+	Features    int     `json:"features"` // what remote_configure says it supports
 	// IMEField: a text field has focus, and the TV says so (remote_ime_show_request and
 	// the field's counter in remote_ime_key_inject)
 	IMEField bool `json:"ime_field"`
@@ -690,6 +695,19 @@ func (s *Sim) broadcast(msgs ...[]byte) {
 	}
 }
 
+// broadcastIn is broadcast, wait from now.
+func (s *Sim) broadcastIn(wait time.Duration, msg []byte) {
+	if wait == 0 {
+		s.broadcast(msg)
+		return
+	}
+	time.AfterFunc(wait, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.broadcast(msg)
+	})
+}
+
 func (s *Sim) volumeMessage() []byte {
 	return setVolume(*s.st.Volume, s.st.Max, s.st.Muted)
 }
@@ -718,13 +736,22 @@ func (s *Sim) key(k Key) bool {
 			return false
 		}
 		v := *s.st.Volume
-		if k.Code == keyVolumeUp && v < s.st.Max {
-			v++
-		} else if k.Code == keyVolumeDown && v > 0 {
-			v--
+		step := max(s.st.VolumeStep, 1)
+		if k.Code == keyVolumeUp {
+			v = min(v+step, s.st.Max)
+		} else {
+			v = max(v-step, 0)
 		}
+		from := *s.st.Volume
 		s.st.Volume = &v
-		s.broadcast(s.volumeMessage())
+		wait := time.Duration(s.st.VolumeDelay * float64(time.Second))
+		if s.st.VolumeGlide {
+			for l := from + 1; l < v; l++ {
+				s.broadcastIn(wait, setVolume(l, s.st.Max, s.st.Muted))
+				wait += 30 * time.Millisecond
+			}
+		}
+		s.broadcastIn(wait, s.volumeMessage())
 	case keyVolumeMute:
 		s.st.Muted = !s.st.Muted
 		if s.st.Volume != nil {
@@ -843,6 +870,12 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.Volume) // a new int, or nil: never the one the old state holds
 		case "max":
 			err = decode(raw, &st.Max)
+		case "volume_step":
+			err = decode(raw, &st.VolumeStep)
+		case "volume_glide":
+			err = decode(raw, &st.VolumeGlide)
+		case "volume_delay":
+			err = decode(raw, &st.VolumeDelay)
 		case "muted":
 			err = decode(raw, &st.Muted)
 		case "app":
