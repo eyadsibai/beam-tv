@@ -199,6 +199,35 @@ func (c *client) gone(o *other, wait time.Duration) bool {
 	return false
 }
 
+// hasLeft is whether a service that hung up without a word, as one that is ending does, has gone. It
+// lets go of its lock last (Run): while that is held it has time to end; one whose socket stays with
+// no lock held isn't ending, and is soon given up on.
+func (c *client) hasLeft(o *other) bool {
+	wait := c.heldWait
+	if !held(c.dir) {
+		wait = min(wait, time.Second)
+	}
+	for end := time.Now().Add(wait); time.Now().Before(end); {
+		if c.gone(o, 100*time.Millisecond) {
+			return true
+		}
+		// macOS may not say which process one that has hung up was. One that's ending says nothing more,
+		// so whoever answers now is another client's, in its place (#799).
+		if o.proc == nil {
+			if conn, _ := connect(c.dir, 0); conn != nil {
+				now := c.helloBy(conn, end) // (which closes the connection)
+				if now.proc != nil {
+					now.proc.Release() // it holds a descriptor, and this may be asked many times
+				}
+				if len(now.says.Keys) > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // stop ends a service as `cast quit` does; by a signal when it doesn't go.
 func (c *client) stop(o *other) {
 	if conn, _ := connect(c.dir, c.helloWait); conn != nil {
@@ -226,7 +255,7 @@ func (c *client) stop(o *other) {
 // it's playing and the command doesn't start a new video. If not, it has been stopped.
 func (c *client) mayStay(conn *net.UnixConn, cmd string) (bool, *other, error) {
 	o := c.hello(conn)
-	if o.silent && held(c.dir) && c.gone(o, c.heldWait) {
+	if o.silent && c.hasLeft(o) {
 		o.left = true
 		return false, o, nil
 	}

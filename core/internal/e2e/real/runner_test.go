@@ -1219,16 +1219,13 @@ func TestEachJourneyQuitsTheCaster(t *testing.T) {
 			if err = r.Run(ctx, "cast", video); err != nil {
 				return err
 			}
-			_, err = waitPlaying(ctx, r, 60*time.Second)
-			return err
-		}},
-		{"finds_no_caster", func(ctx context.Context, r *runner, _ io.Writer) error {
-			status, err := r.castStatus(ctx)
-			if err != nil {
+			if _, err = waitPlaying(ctx, r, 60*time.Second); err != nil {
 				return err
 			}
-			return expect(status.Index == -1 && len(status.Queue) == 0 && status.State == "idle",
-				fmt.Sprintf("the caster from the journey before still runs: %s, %d queued", status.State, len(status.Queue)))
+			return expect(casterRuns(r), "a cast plays, and no caster answers")
+		}},
+		{"finds_no_caster", func(_ context.Context, r *runner, _ io.Writer) error {
+			return expect(!casterRuns(r), "the caster from the journey before still runs")
 		}},
 	}
 	if err := runJourneys(context.Background(), f.intent, f.sources, f.parent, &out, &diag, cases); err != nil {
@@ -1236,6 +1233,17 @@ func TestEachJourneyQuitsTheCaster(t *testing.T) {
 	}
 	includes(t, out.String(), "PASS leaves_a_cast_playing\nRUN finds_no_caster\nPASS finds_no_caster\n")
 	f.verify(t, before)
+}
+
+// casterRuns is whether a caster answers in the run's own scratch. Not by cast status: with none running,
+// that says what a new one would start with (#788).
+func casterRuns(r *runner) bool {
+	c, err := net.Dial("unix", filepath.Join(r.env["XDG_RUNTIME_DIR"], "cast", "control.sock"))
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // The simulator tests shorten the waits a real TV needs (TestMain); the

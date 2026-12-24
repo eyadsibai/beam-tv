@@ -226,3 +226,121 @@ func TestAQueueThatWaits(t *testing.T) {
 	k, _ = shortOne(t, "a.mp4") // the last one: it's over, as ever
 	k.is("idle", "Finished")
 }
+
+// lastSecond has the first of these play to its last second, on a DLNA TV or a Cast device.
+func lastSecond(t *testing.T, via string, films ...string) (*table, *stage) {
+	t.Helper()
+	k := newTable(t)
+	to := on("192.0.2.1")
+	if via == "chromecast" {
+		to = cast(to)
+	}
+	var paths []string
+	for _, f := range films {
+		paths = append(paths, k.film(f))
+	}
+	tv := k.plays(to, paths...)
+	k.toLastSecond(tv)
+	return k, tv
+}
+
+func (k *table) toLastSecond(tv *stage) {
+	k.t.Helper()
+	for tv.length, tv.at = 600, 595; tv.at < 599; {
+		tv.at++
+		k.after(time.Second)
+	}
+	k.statusAt("in its last second", "playing", 599)
+}
+
+// ends has the TV say that its video is over, for as long as it takes to be believed, and does what
+// comes of that.
+func (k *table) ends(tv *stage) {
+	k.t.Helper()
+	tv.say = looked{state: "STOPPED", why: "FINISHED"}
+	k.after(graceSeek + time.Second)
+	for range looksIdle {
+		k.after(time.Second)
+	}
+	k.settle()
+}
+
+// A video that was over by the time it was paused is over: the next one waits, as whoever paused it
+// expects no more to play. A TV that says by itself that it's paused, as some may at a video's end,
+// or was paused by its own remote, asks for no such thing: Rimokon can't tell those two apart (#787).
+func TestAPauseInTheLastSecondStopsTheQueue(t *testing.T) {
+	says := func(state string) func(k *table, tv *stage) {
+		return func(k *table, tv *stage) {
+			tv.say = looked{state: state}
+			k.after(graceSeek + time.Second)
+			k.after(time.Second)
+		}
+	}
+	does := func(cmd string) func(k *table, tv *stage) {
+		return func(k *table, _ *stage) { k.do(cmd, nil) }
+	}
+	paused, plays := says("PAUSED_PLAYBACK"), says("PLAYING")
+	for _, c := range []struct {
+		name  string
+		does  []func(k *table, tv *stage)
+		waits bool
+	}{
+		{"paused", []func(*table, *stage){does("pause")}, true},
+		{"paused with toggle", []func(*table, *stage){does("toggle")}, true},
+		{"paused, and the TV was, for a while", []func(*table, *stage){does("pause"), paused, paused}, true},
+		{"paused by the TV, then here", []func(*table, *stage){paused, does("pause")}, true},
+		{"paused, resumed, and paused again", []func(*table, *stage){does("pause"), does("resume"), does("pause")}, true},
+		{"not paused", nil, false},
+		{"paused by the TV alone", []func(*table, *stage){paused}, false},
+		{"paused, and resumed", []func(*table, *stage){does("pause"), does("resume")}, false},
+		{"paused, and the TV's own remote had it go on", []func(*table, *stage){does("pause"), paused, plays}, false},
+		{"that, then paused by the TV", []func(*table, *stage){does("pause"), paused, plays, paused}, false},
+	} {
+		for _, via := range []string{"dlna", "chromecast"} {
+			t.Run(c.name+", "+via, func(t *testing.T) {
+				k, tv := lastSecond(t, via, "a.mp4", "b.mp4")
+				for _, do := range c.does {
+					do(k, tv)
+				}
+				tv.told = nil
+				k.ends(tv)
+				want := map[bool]string{true: "paused", false: "starting"}[c.waits]
+				if k.state != want || k.index != 1 || k.asked.waits != c.waits {
+					t.Fatalf("then it's %s at %d, waiting %t; want %s at 1", k.state, k.index, k.asked.waits, want)
+				}
+				if !c.waits {
+					return
+				}
+				if slices.Contains(tv.told, "load") {
+					t.Errorf("the TV was told %q", tv.told)
+				}
+				k.do("resume", nil) // and that pause isn't of the next one
+				k.settle()
+				k.begins(tv)
+				k.toLastSecond(tv)
+				k.ends(tv)
+				k.is("idle", "Finished")
+			})
+		}
+	}
+	k, tv := lastSecond(t, "dlna", "a.mp4") // the last one: it's over, as ever
+	k.do("pause", nil)
+	k.ends(tv)
+	k.is("idle", "Finished")
+}
+
+// The pause was of the video that was on: another that's played since is played to its end.
+func TestAPauseIsOfItsOwnVideo(t *testing.T) {
+	for _, cmd := range [][]string{{"next"}, {"jump", "2"}} {
+		k, tv := lastSecond(t, "dlna", "a.mp4", "b.mp4", "c.mp4")
+		k.do("pause", nil)
+		k.do(cmd[0], nil, cmd[1:]...)
+		k.settle()
+		k.begins(tv)
+		k.toLastSecond(tv)
+		k.ends(tv)
+		if k.state != "starting" || k.index != 2 {
+			t.Errorf("%s: it's %s at %d, want starting at 2", cmd[0], k.state, k.index)
+		}
+	}
+}

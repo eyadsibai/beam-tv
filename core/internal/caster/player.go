@@ -70,6 +70,7 @@ type queueAsked struct {
 	pending float64 // where to jump once it plays, when
 	jumps   bool    // it's to; until another video is got ready (forget)
 	owes    bool    // a pause came before it plays: to be made once it does (#684), unless it's started again or resumed
+	paused  bool    // a pause was made here, and holds: not one that only the TV said, by itself or from its own remote (#787)
 	waits   bool    // paused before it was got ready: the TV has nothing of it (wait), until another state (set)
 }
 
@@ -110,7 +111,7 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 			finder: newFinder(server.port, s.log.line, server.Debug),
 			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
-			queueFile: filepath.Join(stateDir, "queue.json"), now: time.Now, nap: time.Sleep,
+			queueFile: queueIn(stateDir), now: time.Now, nap: time.Sleep,
 			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
 		})
 	}
@@ -148,7 +149,7 @@ func (p *queuePlayer) Status() status {
 	if p.state == "playing" && (!p.pos.stand.IsZero() || !p.pos.midRun.IsZero() || !p.pos.goesOn.IsZero()) {
 		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #664, #645)
 	}
-	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, State: py.NewObject().
+	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, waits: p.asked.waits, State: py.NewObject().
 		Set("state", p.state).Set("message", p.message).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
 		Set("position", int(position)).Set("duration", int(p.on.length)).
@@ -168,7 +169,7 @@ func (p *queuePlayer) set(state, message string) {
 		p.pos.stopsCounting()
 		p.heard.wentOn = time.Time{}
 	}
-	p.state, p.message, p.asked.waits = state, message, false
+	p.state, p.message, p.asked.paused, p.asked.waits = state, message, false, false
 }
 
 func (p *queuePlayer) place() string {
@@ -234,6 +235,8 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 		switch p.state {
 		case "playing":
 			p.pause()
+		case "paused": // perhaps only the TV said so
+			p.asked.paused = true
 		case "preparing", "starting": // once it plays: before that a TV takes no pause (#684)
 			p.asked.owes = true
 		}
@@ -373,6 +376,7 @@ func (p *queuePlayer) pause() {
 	p.tv.screen.pause()
 	p.stops() // where status says (#636, #664, #645, #666)
 	p.set("paused", "")
+	p.asked.paused = true
 	p.pos.pausing = pausing{open: true, early: heard && !standing && !counting && !p.heard.stuck}
 	p.pos.held, p.pos.heldMid = standing || counting, counting
 	p.heard.doubts(p.now().Add(graceSeek))

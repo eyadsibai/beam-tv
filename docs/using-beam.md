@@ -86,7 +86,7 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 
 - **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was.
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
-- **A pause that comes too late:** if you pause a very short video on a Cast device and it's already over, the queue stops at the next video, paused, until you resume it.
+- **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. If nobody does for an hour, `rimokon cast status` may say `idle`, with that video marked; `rimokon cast resume` still starts it. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
 
 ### One video on several TVs
 

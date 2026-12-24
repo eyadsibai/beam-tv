@@ -29,6 +29,19 @@ func TestNearTheStartOfAVideoJustLoaded(t *testing.T) {
 	}
 }
 
+// A clock that stood still is seen to move by a place that the TV has said, 2 s on or more.
+func TestAClockRunsAfterAll(t *testing.T) {
+	for _, tc := range []struct {
+		r     reply
+		stuck bool
+	}{{reply{at: 102, known: true}, false}, {reply{at: 101, known: true}, true}, {reply{at: 102}, true}} {
+		h := heard{stuck: true, clock: clockWatch{from: 100}}
+		if h.runsAfterAll(tc.r); h.stuck != tc.stuck {
+			t.Errorf("at %g, known %t: it stands still: %t, want %t", tc.r.at, tc.r.known, h.stuck, tc.stuck)
+		}
+	}
+}
+
 // A held status goes by the TV's clock again once that's less than a second behind, or ahead. Held
 // from an LG's run-on, also once it's further back than the run-on can have gone ahead.
 func TestAHoldEndsAsTheTVsClockComesToIt(t *testing.T) {
