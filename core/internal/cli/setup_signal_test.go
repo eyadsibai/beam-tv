@@ -182,3 +182,32 @@ func (w *interruptAt) Write(p []byte) (int, error) {
 	}
 	return w.Writer.Write(p)
 }
+
+// Until a TV's settings are back a second signal waits: only then may it end beam outright.
+func TestSetupLetsASecondSignalEndItOnlyOnceTheSettingsAreBack(t *testing.T) {
+	tv, err := atvremote.Start(atvremote.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tv.Close()
+	conf := fmt.Sprintf("[tv.attic]\nkind = 'androidtv'\nhost = '%s'\napi_port = %d\npair_port = %d\nspeaker = 'den'\n", tv.Host(), tv.APIPort(), tv.PairPort())
+	setupBox(t, conf)
+	t.Setenv("BEAM_TV_KIND", "")
+	t.Setenv("BEAM_TV_HOST", "")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	b := &beam{stdout: io.Discard, undo: &undoable{}}
+	var atReset []string
+	half := false
+	b.stderr = &interruptAtCode{interrupt: func() {
+		half = b.undo.stop(func() { atReset = append(atReset, configNow(t)) })
+		cancel(gotSignal{syscall.SIGINT})
+	}}
+	d := discover.Device{IP: tv.Host(), Kind: "androidtv", Name: tv.Name()}
+	if _, err := b.setUpTV(ctx, d, "attic", nil); !errors.Is(err, context.Canceled) || !half {
+		t.Fatalf("setup returned %v; the TV was half set up at the signal: %v", err, half)
+	}
+	if len(atReset) != 1 || atReset[0] != conf {
+		t.Errorf("a second signal could end beam with the settings at %q; want them back, once, as %q", atReset, conf)
+	}
+}
