@@ -92,6 +92,43 @@ For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream
 
 When yt-dlp's usual choice is segmented DASH, Rimokon asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Rimokon reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Rimokon reports that it cannot play the link.
 
+### Subtitle timing and recent plays
+
+For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`
+delays the captions by half a second. Use `-0.5` to advance them, or
+`reset` to undo all adjustments for this queue item. The Cast window on
+Linux has the same controls. `rimokon cast status` shows the requested
+offset and whether it is pending. The JSON fields are `subtitle_offset_ms`
+and `subtitle_offset_pending`.
+
+Changing the offset leaves the video playing and the original file intact.
+To apply the new timing now, run `rimokon cast stop` followed by
+`rimokon cast resume`. In the Linux Cast window, press **Stop**, then
+**Play**. Rimokon resumes from the saved position if you have played at
+least 30 seconds and more than a minute remains. Near the beginning or
+end it starts over.
+
+If you prefer to keep watching, the offset takes effect on the next load.
+A seek in a converted stream reloads the captions. A direct seek does not.
+Use `rimokon cast restart` to play from the beginning. Each new queue item
+starts with its own timing, initially zero.
+
+`rimokon cast recent` lists confirmed plays by time, TV and title. Add
+`--json` for the same list with opaque IDs. Recording is **off by default**.
+On this computer, `rimokon cast recent enable` keeps up to 128 plays for
+30 days. Each TV in a broadcast gets an entry when playback is confirmed.
+The private file in `$XDG_STATE_HOME/cast/recent/` (normally
+`~/.local/state/cast/recent/`) can contain original paths and links,
+including private parameters. The list omits those references. Entries
+expire on access.
+
+- `rimokon cast recent remove ID` removes one entry.
+- `rimokon cast recent clear` clears the list without changing recording.
+- `rimokon cast recent disable` stops recording and keeps the list.
+  Add `--purge` to erase it too.
+
+These commands leave saved resume positions alone.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

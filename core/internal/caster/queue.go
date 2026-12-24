@@ -34,6 +34,9 @@ func (p *queuePlayer) loadQueue() {
 		}
 		it := item{Src: src, Kind: text(i.Get("kind")), Title: text(i.Get("title")), Server: text(i.Get("server")),
 			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration")))}
+		if delay := number(i.Get("subtitle_offset_ms")); delay >= -float64(maxSubtitleOffset) && delay <= float64(maxSubtitleOffset) {
+			it.delay = subtitleOffset(delay)
+		}
 		if it.Kind != "url" && it.Kind != "library" {
 			it.Kind = "file"
 		}
@@ -73,6 +76,9 @@ func (p *queuePlayer) saveQueue() {
 	for _, i := range p.items {
 		o := py.NewObject().Set("src", i.Src).Set("kind", i.Kind).Set("title", i.Title).Set("transcode", i.Transcode).
 			Set("subs", i.Subs).Set("duration", i.Duration)
+		if i.delay != 0 {
+			o.Set("subtitle_offset_ms", py.Number(strconv.FormatInt(int64(i.delay), 10)))
+		}
 		if i.Server != "" {
 			o.Set("server", i.Server)
 		}

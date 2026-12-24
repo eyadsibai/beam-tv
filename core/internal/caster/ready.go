@@ -20,6 +20,7 @@ type item struct {
 	Src, Kind, Title string // Kind: file, url or library
 	Server           string // which server a library's is from: the library's name may later mean another
 	Transcode, Subs  bool
+	delay            subtitleOffset
 	Duration         int // seconds, 0 when unknown
 
 	hd    bool // a Cast device didn't play it above 1080p

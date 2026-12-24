@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
 	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -28,6 +29,7 @@ import (
 // converted once for each too (sharing). A YouTube link opens in the YouTube app of a TV that
 // has one. Each TV buffers on its own, so they drift a second or two apart (resync).
 type broadcast struct {
+	history *recent.Session
 	item    item
 	to      *py.Object // the options it was started with, to start it again
 	video   string     // the YouTube video it is, when a TV's own app may have it
@@ -88,7 +90,7 @@ func ended(state string) bool { return state == "finished" || state == "stopped"
 
 // newBroadcast is of one video, on the TVs in to (its group, and those skipped).
 func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broadcast {
-	g := &broadcast{item: it, to: to, title: it.Title, server: p.server, finder: p.finder, prep: p.prep, positions: p.positions, log: p.log,
+	g := &broadcast{item: it, history: p.recentSession(it), to: to, title: it.Title, server: p.server, finder: p.finder, prep: p.prep, positions: p.positions, log: p.log,
 		crash: p.crash, kept: p.kept, now: p.now, pace: p.pace, formats: map[bool]*format{false: {}, true: {}}, took: make(chan struct{}, 1)}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.changed = func() {
