@@ -214,8 +214,14 @@ func (c *client) hasLeft(o *other) bool {
 		// macOS may not say which process one that has hung up was. One that's ending says nothing more,
 		// so whoever answers now is another client's, in its place (#799).
 		if o.proc == nil {
-			if conn, _ := connect(c.dir, 0); conn != nil && len(c.helloBy(conn, end).says.Keys) > 0 {
-				return true
+			if conn, _ := connect(c.dir, 0); conn != nil {
+				now := c.helloBy(conn, end) // (which closes the connection)
+				if now.proc != nil {
+					now.proc.Release() // it holds a descriptor, and this may be asked many times
+				}
+				if len(now.says.Keys) > 0 {
+					return true
+				}
 			}
 		}
 	}

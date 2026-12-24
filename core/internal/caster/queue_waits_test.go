@@ -91,6 +91,10 @@ func TestAQueueThatWaitedGoesOnInANewService(t *testing.T) {
 	k.End()
 	k.begin()
 	k.is("idle", "")
+	// What status says with no service is what clients of a new one are told, field for field
+	if saved, says := py.Dumps(savedQueue(k.dir), true), py.Dumps(k.Status().State, true); saved != says {
+		t.Errorf("with no service, status says\n%s\na new one says\n%s", saved, says)
+	}
 	if k.index != 1 || len(k.items) != 3 {
 		t.Fatalf("a new one is at %d of %d, want 1 of 3", k.index, len(k.items))
 	}
