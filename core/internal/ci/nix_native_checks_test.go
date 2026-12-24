@@ -61,12 +61,12 @@ func TestNixNativeChecks(t *testing.T) {
 	if !found {
 		t.Fatal("missing separate Darwin core check phase")
 	}
-	// Linux retains buildGoModule's default checks, in the flake's checks. Only Darwin selects its
+	// Each system has a check phase of its own, in the flake's checks: Linux together, Darwin its
 	// separate full serial phase; the wrapper remains an independent witness.
 	ciWorkflowExcludes(t, "Nix core", core, "checkPhase =", "python3", "doCheck = false")
 	ciWorkflowContains(t, "Nix core", core,
 		"buildGoModule ({", "tested ? false }:", "doCheck = tested;",
-		"} // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));",
+		"\n          // lib.optionalAttrs stdenv.hostPlatform.isDarwin (darwinCoreChecks procps));",
 		"nativeCheckInputs = [ bashInteractive jq ffmpeg-headless openssl gitMinimal nodejs fish zsh yt-dlp ]",
 		"lib.optionals stdenv.hostPlatform.isLinux [ dbus iproute2 ]",
 		"lib.optionals stdenv.hostPlatform.isDarwin [ lsof procps dbus ]",
@@ -83,4 +83,28 @@ func TestNixNativeChecks(t *testing.T) {
 		"command -v node >/dev/null", "command -v fish >/dev/null", "command -v zsh >/dev/null",
 		"command -v ffmpeg >/dev/null", "command -v ffprobe >/dev/null",
 		"bash -c 'type complete compgen >/dev/null'")
+}
+
+// Linux tests the source's packages several at a time: nixpkgs' own phase runs go test for one
+// package after another, 50 minutes where all together take a third (#792). No package may be
+// left out, and each flag of nixpkgs' phase stays. The Mac's phase stays serial.
+func TestNixLinuxCoreTestsRunTogether(t *testing.T) {
+	flake := ciPlanRead(t, "flake.nix")
+	ciWorkflowContains(t, "Nix core", flake,
+		"} // lib.optionalAttrs stdenv.hostPlatform.isLinux linuxCoreChecks\n",
+		`checkFlags = [ "-timeout=30m" ];`)
+	_, phase, found := strings.Cut(flake, "\n      linuxCoreChecks = {\n")
+	phase, _, end := strings.Cut(phase, "\n      };\n")
+	if !found || !end {
+		t.Fatal("no Linux check phase for the source's tests")
+	}
+	const want = `        checkPhase = ''
+          runHook preCheck
+          export GOFLAGS="''${GOFLAGS//-trimpath/}"
+          go test -count=1 -vet=off -p "$NIX_BUILD_CORES" -ldflags="''${ldflags[*]}" ''${checkFlags[*]} ./...
+          runHook postCheck
+        '';`
+	if phase != want {
+		t.Errorf("Linux's check phase is\n%s\nwant\n%s", phase, want)
+	}
 }
