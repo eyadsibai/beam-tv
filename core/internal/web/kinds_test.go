@@ -1,8 +1,6 @@
 package web
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,11 +21,7 @@ func TestWhatEachKindGets(t *testing.T) {
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			f, b := newFake(t)
-			beam := filepath.Join(t.TempDir(), "beam")
-			if err := os.WriteFile(beam, []byte("#!/bin/sh\nexec cat >/dev/null\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			b.Path = func() string { return beam }
+			answering(t, b, "")
 			var ran []string
 			b.run1 = func(argv []string, limit time.Duration, in string) (bool, string) {
 				if said := strings.Join(argv[1:], " "); !strings.HasSuffix(said, "--json") {
@@ -40,7 +34,7 @@ func TestWhatEachKindGets(t *testing.T) {
 			if shown(t, b); f.asked > 0 != c.apps {
 				t.Errorf("asked for its apps: %v, want %v", f.asked > 0, c.apps)
 			}
-			if got := b.sendPipe("key UP"); got != c.pipe {
+			if got := pipes(b, "key UP"); got != c.pipe {
 				t.Errorf("a pipe: %v, want %v", got, c.pipe)
 			}
 			b.Close()
