@@ -78,6 +78,7 @@ type queueAsked struct {
 type queueSaves struct {
 	last   time.Time
 	failed bool // so that's logged once
+	behind bool // the queue's file hasn't the latest of it: that couldn't be written
 }
 
 // attempt is one try at playing a video, from getting it ready to the end of it on the TV.
@@ -149,8 +150,8 @@ func (p *queuePlayer) Status() status {
 	if p.state == "playing" && (!p.pos.stand.IsZero() || !p.pos.midRun.IsZero() || !p.pos.goesOn.IsZero()) {
 		position = p.where() // watchers are told it as status counts on, a look at a time (#636, #664, #645)
 	}
-	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, waits: p.asked.waits, State: py.NewObject().
-		Set("state", p.state).Set("message", p.message).Set("index", p.index).
+	st := status{Host: p.tv.host, TV: p.tv.name, Via: p.tv.via, waits: p.asked.waits && !p.saves.behind, State: py.NewObject().
+		Set("state", p.state).Set("message", p.message).Set("waiting", p.asked.waits).Set("index", p.index).
 		Set("title", cur.Title).Set("src", cur.Src).Set("kind", cur.Kind).
 		Set("position", int(position)).Set("duration", int(p.on.length)).
 		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).
@@ -182,7 +183,7 @@ func (p *queuePlayer) place() string {
 // fail ends this attempt with an error to show. An *Error's message may name the video: the log
 // gets its other one.
 func (p *queuePlayer) fail(err error) {
-	p.halt()
+	p.letGo()
 	var named *Error
 	if errors.As(err, &named) {
 		p.state, p.message = "error", named.Message
@@ -460,9 +461,13 @@ func (p *queuePlayer) jumped(to float64) {
 // ---------- the end ----------
 
 func (p *queuePlayer) End() {
+	if g := p.group; g != nil && g.ctx.Err() == nil { // one that was stopped before may still be at it
+		g.unasked = true
+	}
 	p.endBroadcast(min(endWait, p.pace.command))
 	p.savePosition()
-	p.halt()
+	p.catchUp()
+	p.letGo()
 	// ffmpeg and yt-dlp are ended with their attempt; a service that went first would leave them
 	done := make(chan struct{})
 	go func() {

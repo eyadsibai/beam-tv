@@ -176,14 +176,18 @@ func (m *member) run() {
 func (m *member) giveUp() {
 	defer func() { recover() }()
 	if m.part.handed && !ended(m.state) {
-		m.tv.screen.stop()
+		m.tv.screen.stopOurs()
 	}
 }
 
 // leave is its end: the TV is stopped when the broadcast was (one that finished, failed or was
 // stopped from its remote may be doing something else by now).
 func (m *member) leave() {
-	if m.part.handed && !ended(m.state) {
+	switch {
+	case !m.part.handed || ended(m.state):
+	case m.g.unasked:
+		m.tv.screen.stopOurs()
+	default:
 		m.tv.screen.stop()
 	}
 	if m.tv.screen != nil {
@@ -497,8 +501,10 @@ func (a ownApp) tell(word string) {
 
 func (a ownApp) load(handed) error               { return nil }
 func (a ownApp) stop()                           { a.tell("stop") }
+func (a ownApp) stopOurs()                       { a.stop() }
 func (a ownApp) pause()                          { a.tell("pause") }
 func (a ownApp) play(time.Duration)              { a.tell("play") }
+func (a ownApp) played() toPlay                  { return toPlay{} }
 func (a ownApp) seek(float64) bool               { return false }
 func (a ownApp) look() looked                    { return looked{state: "?"} }
 func (a ownApp) place() (float64, bool, float64) { return 0, false, 0 }

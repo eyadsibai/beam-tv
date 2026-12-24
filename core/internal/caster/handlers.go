@@ -101,6 +101,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case v != nil && parts[0] == "file" && v.File != "":
+		if r.Method == http.MethodGet {
+			v.asks(from)
+		}
 		webserve.File(w, r, v.File, MIME(v.File), v.captions(r, 0), v.letIn())
 	case v != nil && parts[0] == "subs" && v.Subs != "":
 		v.serveSubs(w, r, path, parts)

@@ -66,6 +66,7 @@ type broadcast struct {
 	saved           time.Time
 	seen, forgotten bool
 	released        bool
+	unasked         bool // its end is the service's: nobody asked for a stop (set before it's cancelled; its TVs read it then)
 }
 
 // pace is how often, and how long, a broadcast waits.
@@ -302,7 +303,7 @@ func (g *broadcast) status() status {
 		subs = subs || f.sent != nil && f.sent.Subs != ""
 	}
 	return status{Host: lead.host, TV: lead.name, Via: lead.via, State: py.NewObject().
-		Set("state", state).Set("message", message).Set("index", 0).
+		Set("state", state).Set("message", message).Set("waiting", false).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
 		Set("position", int(lead.shown())).Set("duration", int(length)).
 		Set("mode", lead.on.mode).Set("subtitles", subs).Set("resumed_from", g.began).Set("via", lead.via).
