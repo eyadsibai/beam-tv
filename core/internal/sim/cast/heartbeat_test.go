@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/sim/cast"
 )
 
 // Unlike the fresh-connection heartbeat in TestParity_Cast, this sender

@@ -30,11 +30,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 func init() { device.Register("androidtv", New) }
@@ -262,10 +262,10 @@ func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*ses
 	s.audioSettings.Prime()
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	beamlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)
+	rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)
 	r, err := c.Connect(cctx, net.JoinHostPort(h, strconv.Itoa(api)), s.event)
 	if err != nil { // (the error is the network's or TLS's own words: nothing of the user's)
-		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: the connection failed", err.Error())
+		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: the connection failed", err.Error())
 	}
 	if errors.Is(err, remotev2.ErrNotPaired) {
 		return nil, device.Wrap(device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: "+d.beam("pair"), err)
@@ -320,8 +320,8 @@ func (d *Driver) remember(h string) {
 	if override() != "" {
 		return
 	}
-	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !beamlog.NotSaved("androidtv", err) {
-		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
+	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {
+		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
 	}
 }
 

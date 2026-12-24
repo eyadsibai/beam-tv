@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // Token is the key in the link, kept as web-token in the state folder in use (config.StateDir),
@@ -34,7 +34,7 @@ func LoadToken(renew bool) (*Token, error) {
 		return nil, err
 	}
 	value := base64.RawURLEncoding.EncodeToString(key)
-	beamlog.NoteSecret(value)
+	rimokonlog.NoteSecret(value)
 	// Written beside it, then renamed over it: a running server never reads half a file
 	if err := config.WritePrivate(t.path, []byte(value+"\n")); err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func (t *Token) read() bool {
 	if err != nil || len(value) < 20 {
 		return false
 	}
-	beamlog.NoteSecret(value) // it's in no log, whatever an error says
+	rimokonlog.NoteSecret(value) // it's in no log, whatever an error says
 	t.value, t.seen = value, st
 	// One kept before (0.8.0 left the folder as it found it) is made private too
 	private(t.path, 0o600)

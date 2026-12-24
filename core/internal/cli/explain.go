@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv"
-	"github.com/eyadsibai/beam-tv/core/internal/planning"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
+	"github.com/eyadsibai/rimokon/core/internal/planning"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 const explainHelp = `rimokon explain [--json] <command...>

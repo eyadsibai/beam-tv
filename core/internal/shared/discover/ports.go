@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // The TV and speaker ports, which can lead to a device that answers no search.

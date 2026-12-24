@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // An LG can answer SSAP while its DLNA renderer is still booting. The real

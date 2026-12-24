@@ -16,24 +16,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 func TestExplicitSonosIntentDoesNotAuthorizeWake(t *testing.T) {
 	values := fakeIntentEnv("127.80.1.20", "/scratch/beam")
-	delete(values, "BEAM_E2E_WOL")
-	values["BEAM_E2E_SPEAKER"] = "den"
+	delete(values, "RIMOKON_E2E_WOL")
+	values["RIMOKON_E2E_SPEAKER"] = "den"
 	intent, err := ParseIntent(lookup(values))
 	check(t, err)
 	same(t, intent.speaker, "den")
 	same(t, intent.host, "127.80.1.20")
 	for _, bad := range []struct{ field, value string }{
-		{"BEAM_E2E_WOL", "1"}, {"BEAM_E2E_REAL", ""}, {"BEAM_E2E_SPEAKER", "../den"},
-		{"BEAM_E2E_HOST", "living.local"}, {"BEAM_E2E_SIM", "1"}, {"GITHUB_ACTIONS", "true"},
+		{"RIMOKON_E2E_WOL", "1"}, {"RIMOKON_E2E_REAL", ""}, {"RIMOKON_E2E_SPEAKER", "../den"},
+		{"RIMOKON_E2E_HOST", "living.local"}, {"RIMOKON_E2E_SIM", "1"}, {"GITHUB_ACTIONS", "true"},
 	} {
 		next := map[string]string{}
 		for k, v := range values {
@@ -137,8 +137,8 @@ func setupFakeSpeaker(t *testing.T) *fakeSpeakerSetup {
 	f.configBytes, err = os.ReadFile(filepath.Join(f.sources.ConfigDir, "config.toml"))
 	check(t, err)
 	values := fakeIntentEnv(f.tv.Host(), f.h.Path("install/bin/beam"))
-	values["BEAM_E2E_SPEAKER"] = "den"
-	delete(values, "BEAM_E2E_WOL")
+	values["RIMOKON_E2E_SPEAKER"] = "den"
+	delete(values, "RIMOKON_E2E_WOL")
 	f.intent, err = ParseIntent(lookup(values))
 	check(t, err)
 	return &fakeSpeakerSetup{fakeSetup: f, otherSonos: other, otherSound: other.State()}

@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // The test binary runs main itself when asked to: samsung-sim as a test can start it.

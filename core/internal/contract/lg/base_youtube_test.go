@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	lgsim "github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	lgsim "github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 const (

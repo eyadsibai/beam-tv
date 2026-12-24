@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // EventCounts exposes the fixture's subscription lifetime to tests.

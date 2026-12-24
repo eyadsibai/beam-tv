@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The kinds of service looked for by mDNS. Lower case, as names are compared.

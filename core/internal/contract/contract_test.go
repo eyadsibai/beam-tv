@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/screen"
 )
 
 // stands names the program this binary is, where its own name can't say so.
-const stands = "BEAM_CONTRACT_STANDS_FOR"
+const stands = "RIMOKON_CONTRACT_STANDS_FOR"
 
 var contractTestPrograms = Programs{"killed-run": killedRun, "which-network": whichNetwork,
 	"stand-in": func([]string) int { fmt.Println("the stand-in"); return 0 }, "greeter": greeter, "leaves-one": leavesOne, "stray": stray,

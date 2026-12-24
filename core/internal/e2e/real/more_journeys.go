@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // arabicNotice is right-to-left text with Arabic-Indic digits: "Beam test 123".
@@ -31,7 +31,7 @@ func (r *runner) shotPath(name string) string {
 	return filepath.Join(r.root, "shots", name+".png")
 }
 
-// shot saves a screenshot of the TV in the scratch, with BEAM_E2E_SCREENSHOT=1.
+// shot saves a screenshot of the TV in the scratch, with RIMOKON_E2E_SCREENSHOT=1.
 func (r *runner) shot(ctx context.Context, name string) (string, error) {
 	path := r.shotPath(name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -220,7 +220,7 @@ func logHasNo(path, marker string) error {
 // code of 130 alone wouldn't stop it).
 func peekThenInterrupt(ctx context.Context, r *runner, _ io.Writer) (err error) {
 	if !r.intent.optional.screenshot {
-		return skipped{"set BEAM_E2E_SCREENSHOT=1 to authorize beam peek, which takes a screenshot every second"}
+		return skipped{"set RIMOKON_E2E_SCREENSHOT=1 to authorize beam peek, which takes a screenshot every second"}
 	}
 	frames := filepath.Join(r.root, mpvFramesFile)
 	os.Remove(frames)

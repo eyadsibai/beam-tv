@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // follow starts beam logs -f with these arguments, its stdin closed; it's stopped as the test

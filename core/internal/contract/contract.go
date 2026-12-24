@@ -14,8 +14,8 @@
 //	}
 //
 // beam is built once a run from this tree, as the releases are (CGO_ENABLED=0);
-// BEAM_BIN=/path/to/beam tests another (with go test -count=1). What a test needs and this machine lacks
-// skips it, or fails it under BEAM_CONTRACT_STRICT=1 (CI).
+// RIMOKON_BIN=/path/to/beam tests another (with go test -count=1). What a test needs and this machine lacks
+// skips it, or fails it under RIMOKON_CONTRACT_STRICT=1 (CI).
 //
 // Nothing a test runs can reach you or your TVs: see namespace.go and seal.go. Nothing
 // it starts outlives the run, however that ends: see watchdog.go. Tests of discovery run
@@ -38,7 +38,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
 // Programs are the stand-ins a suite's homes can have on their PATH (Home.Install): by
@@ -79,6 +80,7 @@ func main(m *testing.M, programs Programs, external bool) {
 		watch(os.Args[1], os.Stdin)
 		os.Exit(0)
 	}
+	testguard.RefuseOldName()
 	if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -97,7 +99,7 @@ func main(m *testing.M, programs Programs, external bool) {
 		os.Exit(code)
 	}
 	flag.Parse()
-	err := mayBeCached(flag.CommandLine, os.Getenv("BEAM_BIN"))
+	err := mayBeCached(flag.CommandLine, os.Getenv("RIMOKON_BIN"))
 	if err == nil {
 		err = setUp(programs)
 	}
@@ -218,29 +220,29 @@ func mayBeCached(flags *flag.FlagSet, beam string) error {
 	if list := flags.Lookup("test.testlogfile"); beam == "" || list == nil || list.Value.String() == "" {
 		return nil
 	}
-	return errors.New("with BEAM_BIN, run go test with -count=1: it would go on saying ok (cached) for another beam there")
+	return errors.New("with RIMOKON_BIN, run go test with -count=1: it would go on saying ok (cached) for another beam there")
 }
 
-// Need skips the test unless ok, or fails it under BEAM_CONTRACT_STRICT=1.
+// Need skips the test unless ok, or fails it under RIMOKON_CONTRACT_STRICT=1.
 func Need(t testing.TB, ok bool, why string) {
 	t.Helper()
 	if ok {
 		return
 	}
-	if os.Getenv("BEAM_CONTRACT_STRICT") != "" {
-		t.Fatalf("%s (BEAM_CONTRACT_STRICT is set)", why)
+	if os.Getenv("RIMOKON_CONTRACT_STRICT") != "" {
+		t.Fatalf("%s (RIMOKON_CONTRACT_STRICT is set)", why)
 	}
 	t.Skip(why)
 }
 
-// beamBinary is the beam to test: $BEAM_BIN, or this tree's, built once.
+// beamBinary is the beam to test: $RIMOKON_BIN, or this tree's, built once.
 var beamBinary = sync.OnceValues(func() (string, error) {
 	if err := trackInputs(); err != nil {
 		return "", err
 	}
-	if path := os.Getenv("BEAM_BIN"); path != "" {
+	if path := os.Getenv("RIMOKON_BIN"); path != "" {
 		if !filepath.IsAbs(path) || !naming.IsCommand(filepath.Base(path)) {
-			return "", fmt.Errorf("BEAM_BIN=%s: it must be a whole path to a file called beam or rimokon (it picks its command by its name)", path)
+			return "", fmt.Errorf("RIMOKON_BIN=%s: it must be a whole path to a file called beam or rimokon (it picks its command by its name)", path)
 		}
 		// Never put a hard link to a user's packaged artifact in a scratch
 		// installation; the tests may replace binaries during a simulated upgrade.
@@ -248,7 +250,7 @@ var beamBinary = sync.OnceValues(func() (string, error) {
 		return out, copyBeam(path, out)
 	}
 	out := filepath.Join(run.root, "beam")
-	cmd := exec.Command("go", "build", "-o", out, "./cmd/beam")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/rimokon")
 	cmd.Dir = filepath.Join(run.repo, "core")
 	// Not a packager's GOFLAGS: -linkmode=external (the AUR's) needs cgo
 	cmd.Env = append(run.hostEnv, "CGO_ENABLED=0", "GOFLAGS=-mod=vendor", "GOPROXY=off")
@@ -267,7 +269,7 @@ func Alone(pattern string, env ...string) (said string, err error) {
 		return "", err
 	}
 	cmd := exec.Command(run.self, "-test.run="+pattern, "-test.count=1", "-test.timeout=10m")
-	cmd.Env = append(append(os.Environ(), "BEAM_BIN="+beam), env...)
+	cmd.Env = append(append(os.Environ(), "RIMOKON_BIN="+beam), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(out), err

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-const peekReapRole = "BEAM_TEST_PEEK_REAP_ROLE"
-const peekReapDir = "BEAM_TEST_PEEK_REAP_DIR"
+const peekReapRole = "RIMOKON_TEST_PEEK_REAP_ROLE"
+const peekReapDir = "RIMOKON_TEST_PEEK_REAP_DIR"
 
 // A viewer that exits while an escaped descendant holds copied output must
 // still reserve its group ID until the group's final signal. The observer

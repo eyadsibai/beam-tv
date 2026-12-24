@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 type Lookup func(string) string
@@ -33,14 +33,14 @@ type Intent struct {
 	generic  bool
 	optional genericOptions
 	lateBoot time.Duration
-	run      *regexp.Regexp // BEAM_E2E_RUN: the journeys to run, by name (nil: all)
+	run      *regexp.Regexp // RIMOKON_E2E_RUN: the journeys to run, by name (nil: all)
 }
 
 type genericOptions struct {
 	screenshot    bool
 	publicYouTube bool
 	devmode       bool
-	fourK         bool // BEAM_E2E_4K: the heavy converted 4K60 cast, of a public video
+	fourK         bool // RIMOKON_E2E_4K: the heavy converted 4K60 cast, of a public video
 }
 
 var speakerName = regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -61,17 +61,17 @@ func speakerLiteralAddress(host string) bool {
 }
 
 func ParseIntent(get Lookup) (Intent, error) {
-	if get("BEAM_E2E_REAL") != "1" {
-		return Intent{}, errors.New("set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1 for the LG hardware journeys")
+	if get("RIMOKON_E2E_REAL") != "1" {
+		return Intent{}, errors.New("set RIMOKON_E2E_REAL=1 and RIMOKON_E2E_WOL=1 for the LG hardware journeys")
 	}
-	speaker := strings.TrimSpace(get("BEAM_E2E_SPEAKER"))
-	generic := get("BEAM_E2E_GENERIC")
-	wake := get("BEAM_E2E_WOL")
+	speaker := strings.TrimSpace(get("RIMOKON_E2E_SPEAKER"))
+	generic := get("RIMOKON_E2E_GENERIC")
+	wake := get("RIMOKON_E2E_WOL")
 	if (generic != "" && generic != "0" && generic != "1") || (wake != "" && wake != "0" && wake != "1") {
 		return Intent{}, errors.New("use 1 to opt in to generic LG journeys or wake, or leave the flag unset")
 	}
 	if speaker == "" && generic != "1" && wake != "1" {
-		return Intent{}, errors.New("set BEAM_E2E_REAL=1 and BEAM_E2E_WOL=1 for the LG hardware journeys, or BEAM_E2E_GENERIC=1 for an already-on TV")
+		return Intent{}, errors.New("set RIMOKON_E2E_REAL=1 and RIMOKON_E2E_WOL=1 for the LG hardware journeys, or RIMOKON_E2E_GENERIC=1 for an already-on TV")
 	}
 	if speaker != "" && (!speakerName.MatchString(speaker) || wake == "1" || generic == "1") {
 		return Intent{}, errors.New("the directed Sonos run needs one saved speaker name and no wake or generic LG opt-in")
@@ -81,35 +81,35 @@ func ParseIntent(get Lookup) (Intent, error) {
 		name string
 		dest *bool
 	}{
-		{"BEAM_E2E_SCREENSHOT", &optional.screenshot},
-		{"BEAM_E2E_PUBLIC_YOUTUBE", &optional.publicYouTube},
-		{"BEAM_E2E_DEVMODE", &optional.devmode},
-		{"BEAM_E2E_4K", &optional.fourK},
+		{"RIMOKON_E2E_SCREENSHOT", &optional.screenshot},
+		{"RIMOKON_E2E_PUBLIC_YOUTUBE", &optional.publicYouTube},
+		{"RIMOKON_E2E_DEVMODE", &optional.devmode},
+		{"RIMOKON_E2E_4K", &optional.fourK},
 	} {
 		switch get(flag.name) {
 		case "", "0":
 		case "1":
 			if generic != "1" {
-				return Intent{}, errors.New(flag.name + " requires BEAM_E2E_GENERIC=1")
+				return Intent{}, errors.New(flag.name + " requires RIMOKON_E2E_GENERIC=1")
 			}
 			*flag.dest = true
 		default:
 			return Intent{}, errors.New(flag.name + " must be 1 to opt in, or left unset")
 		}
 	}
-	if get("BEAM_E2E_SKIP_DEVMODE") == "1" {
+	if get("RIMOKON_E2E_SKIP_DEVMODE") == "1" {
 		optional.devmode = false
 	}
 	if optional.fourK && !optional.publicYouTube {
-		return Intent{}, errors.New("BEAM_E2E_4K requires BEAM_E2E_PUBLIC_YOUTUBE=1: it casts a public YouTube video")
+		return Intent{}, errors.New("RIMOKON_E2E_4K requires RIMOKON_E2E_PUBLIC_YOUTUBE=1: it casts a public YouTube video")
 	}
-	if get("BEAM_E2E_NETNS") != "" || get("BEAM_E2E_SIM") != "" {
+	if get("RIMOKON_E2E_NETNS") != "" || get("RIMOKON_E2E_SIM") != "" {
 		return Intent{}, errors.New("the directed hardware run requires no simulator namespace")
 	}
 	if get("CI") != "" || get("GITHUB_ACTIONS") == "true" {
 		return Intent{}, errors.New("the directed LG hardware runner is for an explicit local run only")
 	}
-	host := get("BEAM_E2E_HOST")
+	host := get("RIMOKON_E2E_HOST")
 	if speaker != "" || generic == "1" {
 		host = strings.TrimSpace(host)
 	}
@@ -119,18 +119,18 @@ func ParseIntent(get Lookup) (Intent, error) {
 	if host != "" {
 		var err error
 		if address, err = netip.ParseAddr(host); err != nil {
-			return Intent{}, errors.New("set BEAM_E2E_HOST to the selected LG's literal address, or leave it unset for the first LG in the config")
+			return Intent{}, errors.New("set RIMOKON_E2E_HOST to the selected LG's literal address, or leave it unset for the first LG in the config")
 		}
 	}
-	artifact := get("BEAM_E2E_BEAM")
+	artifact := get("RIMOKON_E2E_BEAM")
 	if !filepath.IsAbs(artifact) || (wake == "1" && host != "" && !address.Is4()) {
 		if speaker != "" {
-			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG and Sonos")
+			return Intent{}, errors.New("set an absolute RIMOKON_E2E_BEAM path for the selected LG and Sonos")
 		}
 		if wake != "1" {
-			return Intent{}, errors.New("set an absolute BEAM_E2E_BEAM path for the selected LG")
+			return Intent{}, errors.New("set an absolute RIMOKON_E2E_BEAM path for the selected LG")
 		}
-		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute BEAM_E2E_BEAM path")
+		return Intent{}, errors.New("set the selected LG's IPv4 address and an absolute RIMOKON_E2E_BEAM path")
 	}
 	if _, ok := literalUnicast(host); host != "" && !ok {
 		if wake == "1" {
@@ -139,18 +139,18 @@ func ParseIntent(get Lookup) (Intent, error) {
 		return Intent{}, errors.New("the selected LG must have a literal unicast address")
 	}
 	lateBoot := time.Minute
-	if value := get("BEAM_E2E_LATE_BOOT"); value != "" {
+	if value := get("RIMOKON_E2E_LATE_BOOT"); value != "" {
 		seconds, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || seconds <= 0 {
-			return Intent{}, errors.New("BEAM_E2E_LATE_BOOT must be a positive number of seconds")
+			return Intent{}, errors.New("RIMOKON_E2E_LATE_BOOT must be a positive number of seconds")
 		}
 		lateBoot = time.Duration(seconds) * time.Second
 	}
-	run, err := journeyPattern(get("BEAM_E2E_RUN"))
+	run, err := journeyPattern(get("RIMOKON_E2E_RUN"))
 	if err != nil {
 		return Intent{}, err
 	}
-	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("BEAM_CONTRACT_STRICT") != "",
+	return Intent{host: host, speaker: speaker, artifact: artifact, valid: true, strict: get("RIMOKON_CONTRACT_STRICT") != "",
 		wake: wake == "1", generic: generic == "1", optional: optional, lateBoot: lateBoot, run: run}, nil
 }
 
@@ -186,7 +186,7 @@ func SourcePaths(get Lookup) (Sources, error) {
 var errNoLG = errors.New("no LG TV in the config")
 
 // firstLG is the address of the first saved LG, in the order beam tvs lists
-// them: what a run without BEAM_E2E_HOST tests. It is the literal address in
+// them: what a run without RIMOKON_E2E_HOST tests. It is the literal address in
 // the saved profile, never one looked for on the network.
 func firstLG(profiles acceptance.Profiles, wake bool) (string, error) {
 	for _, name := range profiles.TVOrder {
@@ -197,16 +197,16 @@ func firstLG(profiles acceptance.Profiles, wake bool) (string, error) {
 		address, ok := literalUnicast(tv.Host)
 		switch {
 		case !ok:
-			return "", errors.New("the first LG TV in the config must have a literal unicast address; set BEAM_E2E_HOST")
+			return "", errors.New("the first LG TV in the config must have a literal unicast address; set RIMOKON_E2E_HOST")
 		case wake && !address.Is4():
-			return "", errors.New("the first LG TV in the config has no IPv4 address, which Wake-on-LAN needs; set BEAM_E2E_HOST")
+			return "", errors.New("the first LG TV in the config has no IPv4 address, which Wake-on-LAN needs; set RIMOKON_E2E_HOST")
 		}
 		return tv.Host, nil
 	}
 	return "", errNoLG
 }
 
-// journeyPattern is BEAM_E2E_RUN, a Go regular expression matched against
+// journeyPattern is RIMOKON_E2E_RUN, a Go regular expression matched against
 // the journeys' names, as go test -run is (nil: run them all).
 func journeyPattern(text string) (*regexp.Regexp, error) {
 	if text == "" {
@@ -214,7 +214,7 @@ func journeyPattern(text string) (*regexp.Regexp, error) {
 	}
 	pattern, err := regexp.Compile(text)
 	if err != nil {
-		return nil, errors.New("BEAM_E2E_RUN must be a Go regular expression matching journey names: " + err.Error())
+		return nil, errors.New("RIMOKON_E2E_RUN must be a Go regular expression matching journey names: " + err.Error())
 	}
 	return pattern, nil
 }

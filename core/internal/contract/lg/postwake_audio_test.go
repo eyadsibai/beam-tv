@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 const postWakeRefusal = "19 Invalid Parameters requested"

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/heos"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/heos"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
 )
 
 // A service is only a hint. Its sender must answer its own fixed control or

@@ -56,7 +56,7 @@ TestEmulatorClientFindsRequestedCompleteLine`
 				t.Fatal(err)
 			}
 			mock := "#!" + bash + "\n" + `set -eu
-[[ "$BEAM_BIN" == "$PWD/.local/bin/beam" && "$#" == 4 && "$1" == run && "$2" == bash && "$3" == -c && "$4" == 'cd core && go test -race -count=1 -v ./internal/contract/emulator' ]] || exit 90
+[[ "$RIMOKON_BIN" == "$PWD/.local/bin/beam" && "$#" == 4 && "$1" == run && "$2" == bash && "$3" == -c && "$4" == 'cd core && go test -race -count=1 -v ./internal/contract/emulator' ]] || exit 90
 printf '%s\n' '--- SKIP: TestUnrelatedGuard (0.00s)'
 while IFS= read -r test; do
   if [[ "$test" == TestEmulatorClientFindsRequestedCompleteLine ]]; then

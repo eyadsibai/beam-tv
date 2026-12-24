@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // What every suite on the pretend desktop runs first: its TestSealed_ tests, one at a time,

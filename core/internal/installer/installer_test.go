@@ -54,7 +54,7 @@ func (f *fakeCommands) Run(ctx context.Context, c Command) error {
 	}
 	switch c.Path {
 	case "/fixture-tools/go":
-		want := []string{"build", "-trimpath", "-o", filepath.Join(f.src, ".local/bin/beam.new"), "./cmd/beam"}
+		want := []string{"build", "-trimpath", "-o", filepath.Join(f.src, ".local/bin/beam.new"), "./cmd/rimokon"}
 		if c.Dir != filepath.Join(f.src, "core") || !reflect.DeepEqual(c.Args, want) {
 			f.t.Fatalf("build command: %+v, want %v", c, want)
 		}

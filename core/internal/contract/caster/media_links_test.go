@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const mediaSecret = "s3cr3t-t0ken"

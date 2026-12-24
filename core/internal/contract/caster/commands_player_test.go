@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 const usage = "usage: cast %s <file|dir|url>...  (or --stdin: one a line on stdin)"

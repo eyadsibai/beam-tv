@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 // Jellyfin 10.11.6 revokes the password-issued tokens for a user and device ID

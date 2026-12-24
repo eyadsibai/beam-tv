@@ -15,7 +15,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 )
 
 func main() {

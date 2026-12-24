@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/samsung"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 func TestHoldKey_SendsPressAndRelease(t *testing.T) {

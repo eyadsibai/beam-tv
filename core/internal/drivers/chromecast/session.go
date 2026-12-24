@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/castv2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 )
 
 // Session is one connection to a Google Cast device, kept for as long as videos are sent to

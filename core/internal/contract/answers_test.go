@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// However long BEAM_CONTRACT_QUESTION_WAIT says, the questions' time is long, not negative: a
+// However long RIMOKON_CONTRACT_QUESTION_WAIT says, the questions' time is long, not negative: a
 // product past the largest duration would give a run no time at all.
 func TestQuestionsTime(t *testing.T) {
 	for _, c := range []struct {

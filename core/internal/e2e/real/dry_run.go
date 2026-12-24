@@ -14,13 +14,13 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/cli"
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/cli"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
 )
 
 const (
 	dryProfileArg  = "--read-dry-profile"
-	dryProfileRoot = "BEAM_E2E_DRY_PROFILE_ROOT"
+	dryProfileRoot = "RIMOKON_E2E_DRY_PROFILE_ROOT"
 )
 
 func isDryProfileChild(args []string) bool {
@@ -93,23 +93,23 @@ func dryProfileEnvironment(args []string, get Lookup) error {
 }
 
 func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out io.Writer) (err error) {
-	artifactPath := get("BEAM_E2E_BEAM")
-	if artifactPath == "" && get("BEAM_E2E_REAL") == "1" && strings.TrimSpace(get("BEAM_E2E_HOST")) != "" {
-		return errors.New("hardware mode needs BEAM_E2E_BEAM=/path/to/staged/beam")
+	artifactPath := get("RIMOKON_E2E_BEAM")
+	if artifactPath == "" && get("RIMOKON_E2E_REAL") == "1" && strings.TrimSpace(get("RIMOKON_E2E_HOST")) != "" {
+		return errors.New("hardware mode needs RIMOKON_E2E_BEAM=/path/to/staged/beam")
 	}
-	pattern, err := journeyPattern(get("BEAM_E2E_RUN"))
+	pattern, err := journeyPattern(get("RIMOKON_E2E_RUN"))
 	if err != nil {
 		return err
 	}
-	journeys, mode := modeJourneys(strings.TrimSpace(get("BEAM_E2E_SPEAKER")) != "", get("BEAM_E2E_GENERIC") == "1")
+	journeys, mode := modeJourneys(strings.TrimSpace(get("RIMOKON_E2E_SPEAKER")) != "", get("RIMOKON_E2E_GENERIC") == "1")
 	chosen := selectJourneys(journeys, pattern)
 	if len(chosen) == 0 {
-		return errors.New("BEAM_E2E_RUN matches none of the journeys")
+		return errors.New("RIMOKON_E2E_RUN matches none of the journeys")
 	}
 	var artifact *os.File
 	if artifactPath != "" {
 		if !filepath.IsAbs(artifactPath) {
-			return errors.New("BEAM_E2E_BEAM must be an absolute staged executable")
+			return errors.New("RIMOKON_E2E_BEAM must be an absolute staged executable")
 		}
 		artifact, err = openArtifact(artifactPath)
 		if err != nil {
@@ -147,16 +147,16 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if err != nil {
 		return err
 	}
-	host := strings.TrimSpace(get("BEAM_E2E_HOST"))
+	host := strings.TrimSpace(get("RIMOKON_E2E_HOST"))
 	if host == "" {
-		host, err = firstLG(profiles, get("BEAM_E2E_WOL") == "1")
+		host, err = firstLG(profiles, get("RIMOKON_E2E_WOL") == "1")
 		if errors.Is(err, errNoLG) {
 			return fmt.Errorf("no LG TV in %s", filepath.Join(sources.ConfigDir, "config.toml"))
 		}
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "(BEAM_E2E_HOST isn't set: using the first LG TV in the config, %s)\n", host)
+		fmt.Fprintf(out, "(RIMOKON_E2E_HOST isn't set: using the first LG TV in the config, %s)\n", host)
 	}
 	if _, err := netip.ParseAddr(host); err != nil {
 		return errors.New("real LG mode needs the TV's literal IP address, not a host name")
@@ -171,7 +171,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if err = os.Mkdir(filepath.Join(root, "config"), 0o700); err != nil {
 		return err
 	}
-	speaker := strings.TrimSpace(get("BEAM_E2E_SPEAKER"))
+	speaker := strings.TrimSpace(get("RIMOKON_E2E_SPEAKER"))
 	r.selection, err = acceptance.CopyRealConfig(filepath.Join(root, "config", "beam"), sources.ConfigDir, host, speaker, false, profiles)
 	if err != nil {
 		return err
@@ -197,7 +197,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 		contacted += " and the Sonos " + sp.Host + " (port 1400)"
 		prefix = "one speaker and"
 	} else {
-		fmt.Fprintln(out, "no speaker (BEAM_E2E_SPEAKER isn't set): the speaker journeys skip")
+		fmt.Fprintln(out, "no speaker (RIMOKON_E2E_SPEAKER isn't set): the speaker journeys skip")
 	}
 	fmt.Fprintln(out, "scratch config:\n  "+strings.ReplaceAll(strings.TrimSpace(string(conf)), "\n", "\n  "))
 	files := make([]string, len(r.selection.Files))
@@ -213,7 +213,7 @@ func dryRun(ctx context.Context, get Lookup, sources Sources, parent string, out
 	if pattern == nil {
 		fmt.Fprintf(out, "would run all %d %s journeys: %s\n", len(journeys), mode, strings.Join(names, ", "))
 	} else {
-		fmt.Fprintf(out, "would run %d of the %d %s journeys (BEAM_E2E_RUN=%s): %s\n", len(chosen), len(journeys), mode, pattern, strings.Join(names, ", "))
+		fmt.Fprintf(out, "would run %d of the %d %s journeys (RIMOKON_E2E_RUN=%s): %s\n", len(chosen), len(journeys), mode, pattern, strings.Join(names, ", "))
 	}
 	return nil
 }

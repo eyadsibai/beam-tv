@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // Simulator is a pretend TV or speaker that's running, in this process (internal/sim/...)

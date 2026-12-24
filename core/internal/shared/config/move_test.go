@@ -58,7 +58,7 @@ func TestMoveFoldersNeverLosesTheOldName(t *testing.T) {
 		}
 	}
 	if err := exchange(a, b); err != nil {
-		if os.Getenv("CI") != "" || os.Getenv("BEAM_CONTRACT_STRICT") != "" {
+		if os.Getenv("CI") != "" || os.Getenv("RIMOKON_CONTRACT_STRICT") != "" {
 			t.Fatalf("two folders can't be swapped: %v", err)
 		}
 		t.Skipf("two folders can't be swapped here: %v", err) // a package's build, on any file system

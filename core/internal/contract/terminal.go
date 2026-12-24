@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 // Terminal is beam in a pseudo-terminal, as `beam remote` runs in one (Home.Terminal). What

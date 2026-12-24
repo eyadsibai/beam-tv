@@ -30,11 +30,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus/dbustest"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/atvremote"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus/dbustest"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
 func TestMain(m *testing.M) {
@@ -61,7 +61,7 @@ const (
 	keyRewind = 89
 )
 
-var strict = os.Getenv("BEAM_CONTRACT_STRICT") != ""
+var strict = os.Getenv("RIMOKON_CONTRACT_STRICT") != ""
 
 // desk is a test's home, with its bus, TV and caster.
 type desk struct {

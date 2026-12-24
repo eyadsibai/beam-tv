@@ -15,7 +15,7 @@ import (
 func TestReviewSliderKeepsReleasedValueUntilReport(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatal("the Linux app job requires Node for QML handler checks")
 		}
 		t.Skip("needs node")
@@ -70,7 +70,7 @@ func TestSliderReconcilesReleasedValues(t *testing.T) {
 	// Use Qt 6 explicitly; a Qt 5 runner may be on PATH on the same machine.
 	const runner = "/usr/lib/qt6/bin/qmltestrunner"
 	if _, err := os.Stat(runner); err != nil {
-		if os.Getenv("BEAM_LINUX_APP_QS_REQUIRED") == "1" {
+		if os.Getenv("RIMOKON_LINUX_APP_QS_REQUIRED") == "1" {
 			t.Fatal("the Linux app job requires Qt 6 qmltestrunner")
 		}
 		t.Skip("needs Qt 6 Quick Test")

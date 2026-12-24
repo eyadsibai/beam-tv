@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/doctor"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/doctor"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // What a contract test (core/internal/contract/screensetup) can't have: each Linux, Sunshine's
