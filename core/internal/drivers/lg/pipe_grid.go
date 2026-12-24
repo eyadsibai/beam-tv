@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // The pipe's typing on a letter grid: what follows within a moment is gathered, and the
@@ -18,17 +19,17 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // grid types first and what's gathered after it on app's letter grid, as long as app stays in
 // front (appRevision changes when it doesn't). It returns a line read past the end, to handle
 // next. How the typing went is said, and is no error; one is a socket lost before it began.
-func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevision uint64) (next string, err error) {
+func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevision uint64) (next *keypress.Line, err error) {
 	if err := s.order.flushPointer(ctx); err != nil {
 		s.order.pointerErr = err
-		return "", err
+		return nil, err
 	}
 	ops, next, ok := s.gather(ctx, first)
 	if !ok {
-		return "", nil
+		return nil, nil
 	}
 	if err := s.order.flushSSAP(ctx); err != nil {
-		return "", err
+		return nil, err
 	}
 	gridCtx, finish, ok := s.state.startGrid(ctx, app, appRevision)
 	if !ok {
@@ -41,7 +42,7 @@ func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevisio
 	s.order.unacked = true
 	msg := s.tryGrid(gridCtx, app, &units)
 	if !s.state.sayGrid(ctx, gridCtx, msg, len(units)) {
-		return "", nil
+		return nil, nil
 	}
 	return next, nil
 }
@@ -49,33 +50,33 @@ func (s *pipeSession) grid(ctx context.Context, first op, app string, appRevisio
 // gather reads the edits that follow first within pipeGridGatherWait of one another, and
 // the line that ended them, if one did. Not ok: a deletion that isn't valid, or too many of
 // them, drops the whole batch.
-func (s *pipeSession) gather(ctx context.Context, first op) (ops []op, next string, ok bool) {
+func (s *pipeSession) gather(ctx context.Context, first op) (ops []op, next *keypress.Line, ok bool) {
 	ops = []op{first}
 	deleted := first.n // the initial op is already validated (0 for text)
 	for {
 		select {
 		case line, open := <-s.lines:
 			if !open {
-				return ops, "", true
+				return ops, nil, true
 			}
-			c, a := pipeCommand(line)
+			c, a := pipeCommand(line.Text)
 			switch {
 			case c == "text" && a != "":
 				ops = append(ops, op{kind: "text", text: a})
 			case c == "del":
 				k, valid := pipeDeleteCount(a)
 				if !valid || k > maxPipeDeletes-deleted {
-					return nil, "", false
+					return nil, nil, false
 				}
 				deleted += k
 				ops = append(ops, op{kind: "del", n: k})
 			default:
-				return ops, line, true
+				return ops, &line, true
 			}
 		case <-time.After(pipeGridGatherWait):
-			return ops, "", true
+			return ops, nil, true
 		case <-ctx.Done():
-			return ops, "", true
+			return ops, nil, true
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
@@ -317,6 +318,9 @@ func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHo
 }
 
 func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
+	if err := keypress.Go(ctx); err != nil {
+		return err
+	}
 	if err := s.send(remotev2.KeyVolumeMute); err != nil {
 		return err
 	}
@@ -358,6 +362,9 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 // press presses a key by name, and waits for nothing but a long press's hold.
 func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
+		if err := keypress.Go(ctx); err != nil {
+			return err
+		}
 		return s.longPress(remotev2.KeyDpadCenter)
 	}
 	code, ok := keyCode(name)

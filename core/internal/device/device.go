@@ -13,6 +13,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".
@@ -194,15 +195,14 @@ type Knocker interface {
 // Piper is a Session that runs beam pipe, the bar's live connection: commands from in,
 // one a line (keys, pointer, text, wake), and what changes on the TV (power, app,
 // keyboard, playing, grid typing, and LG's own volume and mute) to out as JSON lines. It
-// ends when in does (nil), when ctx is done (at once, whatever it waits on), or when the
+// ends when in closes (nil), when ctx is done (at once, whatever it waits on), or when the
 // TV goes away (an error).
-// Nothing reads in after it returns: an *os.File's read is ended then. A read blocked
-// on another kind of reader can't be ended from here; it's left to end when that read
-// returns, and what it read is dropped. LG's pipe is its driver's own, until its pointer
-// and keyboard move onto Events, Pointer and Typer; every other kind gets beam's own
-// pipe, which needs a PowerPoller.
+// A key press in in is dropped once it has waited too long (keypress): the
+// driver does a line in its Press's context, and asks keypress.Go before it sends the key.
+// LG's pipe is its driver's own, until its pointer and keyboard move onto Events, Pointer
+// and Typer; every other kind gets beam's own pipe, which needs a PowerPoller.
 type Piper interface {
-	Pipe(ctx context.Context, in io.Reader, out io.Writer) error
+	Pipe(ctx context.Context, in <-chan keypress.Line, out io.Writer) error
 }
 
 // EndpointReporter identifies the actual connected remote endpoint. It can
@@ -221,7 +221,7 @@ type WakeTargetReporter interface {
 // OpenWakePiper can wake the initial standby TV from the same session used by
 // the pipe. It preserves the settings snapshot and does so only once.
 type OpenWakePiper interface {
-	PipeWithWakeOnOpen(ctx context.Context, in io.Reader, out io.Writer) error
+	PipeWithWakeOnOpen(ctx context.Context, in <-chan keypress.Line, out io.Writer) error
 }
 
 // PowerPoller is a Session that can say quickly whether its TV is on (HDMI-CEC's `pow`),

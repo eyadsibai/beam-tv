@@ -195,6 +195,7 @@ Item {
       runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
     }
     selected = id
+    _steps = []
     // Nothing known of the old TV may show under the new one's name
     tv = ({ id: id })
     sonos = ({})
@@ -329,13 +330,22 @@ Item {
   function nudgeVolume(delta) {
     if (!canControlAudio) return
     if (volumeLevel) setVolume(volume + delta)
-    else if (volumeProcess.running) {
-      if (_pendingSteps !== 0 && _stepsFor !== target) _pendingSteps = 0   // presses for a TV no longer picked
-      _pendingSteps += delta > 0 ? 1 : -1   // every press counts
-      _stepsFor = target
-    }
+    // No level to set (HDMI-CEC): a step for every press, one at a time
+    else if (volumeProcess.running) _steps.push({ up: delta > 0, at: Date.now() })
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
+  // The next of the steps pressed while one was on its way. A press that has waited over a second is
+  // dropped, and that's said: late, they'd all go on long after it. False: there's none.
+  function nextStep(failed) {
+    let late = 0
+    while (late < _steps.length && Date.now() - _steps[late].at > 1000) late++
+    let next = _steps[late]
+    _steps = _steps.slice(late + 1)
+    if (next) runVolume(["vol", next.up ? "up" : "down"])
+    if (late > 0 && !failed) holdError(strings.t("service.keyLate"))
+    return next !== undefined
+  }
+  property var _steps: []   // { up, at }, when there's no level to set; another TV gets none of them
   function toggleMute() {
     if (!canControlAudio) return
     var next = !muted
@@ -375,8 +385,6 @@ Item {
     volumeProcess.running = true
   }
   property var _pendingVolume: null   // { args, target, speaker }
-  property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
-  property string _stepsFor: ""   // the TV they're for
 
   // ---- beam's log (beam logs) ----
   // A process the plugin ran failed: the words of its command that are plainly command words
@@ -550,6 +558,7 @@ Item {
         root.tv = ({})
         root.sonos = ({})
         root.selected = ""
+        root._steps = []
         Qt.callLater(root.refresh)
         return
       }
@@ -601,11 +610,7 @@ Item {
         let next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next.args, next.target, next.speaker)
-      } else if (root._pendingSteps !== 0) {
-        let up = root._pendingSteps > 0
-        root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
-      } else {
+      } else if (!root.nextStep(code !== 0)) {
         delayedRefresh.restart()
       }
     }

@@ -9,55 +9,48 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
-	"github.com/eyadsibai/rimokon/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
 // beam pipe (lgtv pipe before it): one connection driven from stdin, for the bar widget.
 // Commands come one per line; what changes on the TV goes to stdout as JSON lines.
 
-// pipeSession is one run of the pipe. Three goroutines share it: the input loop (run), which
-// does the commands and decides how the session ends; the watcher (pipeState.watch), which
-// says what the TV tells; and the reader of the commands' lines. What the first two share is
-// in state, under its lock. order is the input loop's alone.
+// pipeSession is one run of the pipe. Two goroutines share it: the input loop (run), which does
+// the commands and decides how the session ends, and the watcher (pipeState.watch), which says
+// what the TV tells. What they share is in state, under its lock. order is the input loop's alone.
 type pipeSession struct {
 	tv      *TV
 	pointer *pointerWatch
 	state   *pipeState
 	order   *pipeOrder
-	lines   <-chan string // the commands; closed at their end
-	leave   chan struct{} // closed at the end, for a watcher whose TV is still there
-	watched chan struct{} // closed once the watcher has said the TV's last message
+	lines   <-chan keypress.Line // the commands; closed at their end
+	leave   chan struct{}        // closed at the end, for a watcher whose TV is still there
+	watched chan struct{}        // closed once the watcher has said the TV's last message
 }
 
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
-// returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
+// returns nil when in closes, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
 //
 // It opens and closes what the session needs. The SSAP connection is the caller's, and still
-// open when in ends or a wait for the pointer socket was stopped.
-func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
+// open when in closes or a wait for the pointer socket was stopped.
+func runPipe(ctx context.Context, tv *TV, in <-chan keypress.Line, out io.Writer, wakeOnOpen bool) error {
 	tv.audioSettings.WarnOnInvalidConfig(tv.stderr(), "lgtv pipe")
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
 	}
-	// These end in the opposite order: the commands' reader, the unanswered requests, the
-	// watch on the pointer's loss (SSAP is the caller's again), and the pointer socket.
+	// These end in the opposite order: the unanswered requests, the watch on the pointer's loss
+	// (SSAP is the caller's again), and the pointer socket.
 	pointer := watchPointer(sock)
 	defer pointer.close()
 	finishWatch := pointer.abortOnLoss(ctx, tv.ws, tv.done)
 	defer finishWatch()
 	defer tv.clearPipeRequests()
-	stop := make(chan struct{})
-	in, release := term.Interruptible(in)
-	defer func() {
-		close(stop)
-		release() // ends the reader, blocked or not
-	}()
 
 	s := &pipeSession{tv: tv, pointer: pointer, state: newPipeState(out, tv.host),
-		order: &pipeOrder{tv: tv, sock: sock, pointer: pointer}, lines: pipeLines(in, stop), leave: make(chan struct{}), watched: make(chan struct{})}
+		order: &pipeOrder{tv: tv, sock: sock, pointer: pointer}, lines: in, leave: make(chan struct{}), watched: make(chan struct{})}
 	if err := subscribePipe(tv); err != nil {
 		return err
 	}
@@ -73,10 +66,12 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpe
 // run is the input loop: it does the commands until they end, ctx is done, or the TV is lost,
 // with why a command failed if that's how it showed.
 func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
-	pending := "" // a line grid typing read past its own
+	var pending *keypress.Line // a line grid typing read past its own
 	for ctx.Err() == nil {
-		line := pending
-		if line == "" {
+		var line keypress.Line
+		if pending != nil {
+			line = *pending
+		} else {
 			select {
 			case l, ok := <-s.lines:
 				if !ok {
@@ -95,7 +90,11 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 			break // the sockets being aborted may have made another case ready too
 		}
 		s.order.wrote = false
-		pending, err = s.do(ctx, line)
+		pending, err = s.do(line.In(ctx), line.Text)
+		line.Done()
+		if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
+			continue // dropped, and said
+		}
 		if errors.Is(err, device.ErrVolumePolicy) || errors.Is(err, device.ErrUnreachable) {
 			if lost, err := s.order.lost(); lost {
 				return true, err
