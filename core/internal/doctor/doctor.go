@@ -2,9 +2,9 @@
 //
 // It only looks. It never powers, wakes or shows anything on a TV, and changes no file: it
 // reads the config, the pairing keys and the log, sees which programs are on PATH, whether
-// Homebrew updates this one, whether each TV and speaker takes a connection on its port, the
-// casting service, the firewall's rules, and on Linux the wireless screen's pieces. Everything it
-// asks has a time limit, so a TV that's off can't hold it up.
+// Homebrew updates this one, whether each TV and speaker takes a connection on its port, whether a
+// Samsung TV says it's in standby, the casting service, the firewall's rules, and on Linux the
+// wireless screen's pieces. Everything it asks has a time limit, so a TV that's off can't hold it up.
 package doctor
 
 import (
@@ -115,7 +115,9 @@ type Doctor struct {
 	// DevMode asks LG's server, not the TV, how long this TV's Developer Mode session has left:
 	// what beam devmode status prints, and whether it went well
 	DevMode func(ctx context.Context, tv *config.Dict) (said string, ok bool)
-	Command func(word string) bool // whether a word is one of beam's commands
+	// InStandby asks a Samsung TV what it is, once and only to read: whether it says it's in standby
+	InStandby func(ctx context.Context, tv *config.Dict) bool
+	Command   func(word string) bool // whether a word is one of beam's commands
 
 	linux  bool
 	root   string // where /etc, /dev and /sys are: "" but in tests
@@ -145,7 +147,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 	}
 	answered := d.knockOnAll(ctx, h)
 	for _, tv := range h.tvs {
-		d.checkTV(r, tv, answered)
+		d.checkTV(ctx, r, tv, answered)
 		d.checkRoute(ctx, r, tv, answered)
 	}
 	checkSpeakers(r, h.speakers, answered)

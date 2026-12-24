@@ -431,3 +431,26 @@ func TestUDNs(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// Setup says that this may be a guest network only when nothing at all answered: something that's
+// no TV shows that this computer reaches others here (#758).
+func TestWhetherAnythingAnswered(t *testing.T) {
+	for _, tc := range []struct {
+		name, ip string // what answers, "" for nothing
+		want     bool
+	}{{"nothing", "", false}, {"no TV", labB, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			was := knock
+			t.Cleanup(func() { knock = was })
+			knock = func(context.Context, string, string) (net.Conn, error) { return nil, errOff }
+			if tc.ip != "" {
+				l.sockets("HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\nSERVER: a printer\r\n\r\n", itself, tc.ip)
+			}
+			found, short, err := Find(context.Background(), []Network{l.n})
+			if err != nil || len(found) != 0 || short.Answered != tc.want {
+				t.Errorf("found %+v, answered %v, %v", found, short.Answered, err)
+			}
+		})
+	}
+}

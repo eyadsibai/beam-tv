@@ -24,6 +24,7 @@ func (b *beam) doctor(ctx context.Context, args []string) int {
 	d.TV = b.wantTV
 	d.Command = isCommand
 	d.DevMode = b.devModeStatus
+	d.InStandby = inStandby
 	r := d.Run(ctx)
 	if len(args) == 1 {
 		fmt.Fprintln(b.stdout, r.JSON())
@@ -34,6 +35,16 @@ func (b *beam) doctor(ctx context.Context, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// inStandby is whether this TV says it's in standby, of a kind that tells anybody (Samsung).
+func inStandby(ctx context.Context, tv *config.Dict) bool {
+	drv, err := device.Open(tvConfig(tv.Value("name"), tv))
+	if err != nil {
+		return false
+	}
+	s, ok := drv.(device.StandbyTeller)
+	return ok && s.InStandby(ctx)
 }
 
 // devModeStatus is what beam devmode status prints for this LG TV, and whether it went well.

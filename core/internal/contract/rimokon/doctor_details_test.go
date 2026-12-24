@@ -361,10 +361,11 @@ host = 'HERE'
 	// Nothing listens at these loopback ports. A TCP refusal is not proof
 	// that the TV is off, or that the address is still the right one.
 	refused := host + ": TCP connection refused; a control service or firewall may be rejecting it"
-	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, refused,
-		"if it's asleep, rimokon -t living tv on; if it's on, check its network and address; rimokon setup if it changed")
-	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, refused+"; no MAC address saved, so Rimokon can't wake it",
-		"turn the TV on; check its network and current address, then rimokon setup")
+	const shut = "The TV's address answers, but refuses the remote's port. Likely: "
+	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, shut+"LG Connect Apps (or Mobile TV On) is off, or the TV is in standby.",
+		"turn the TV on, then check that setting under Network; rimokon setup if its address changed")
+	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, shut+"the TV is still starting. No MAC address is saved, so Rimokon can't wake it.",
+		"wait a minute and run it again; rimokon setup if its address changed")
 	checkDoctor(t, rows, "tv cast", "answers", doctor.Warn, refused,
 		"turn its TV on; check the TV's network and current address; rimokon setup if it changed")
 	checkDoctor(t, rows, "speaker arc", "answers", doctor.Fail, host+" doesn't answer", "check it's on this network; rimokon setup finds a new address")

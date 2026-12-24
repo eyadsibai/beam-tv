@@ -44,6 +44,7 @@ type fakeTV struct {
 	probes   []string
 	launches []string
 	asks     int
+	infos    int      // how often it was asked what it is
 	opens    int      // remote WebSocket connections asked for
 	closes   int      // and of those it took, the ones that ended
 	noToken  bool     // lets a new client in without issuing a token
@@ -102,6 +103,7 @@ func port(s *httptest.Server) string {
 func (tv *fakeTV) serveInfo(w http.ResponseWriter, r *http.Request) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	tv.infos++
 	if body, ok := strings.CutPrefix(tv.info, "="); ok {
 		fmt.Fprint(w, body)
 		return

@@ -89,8 +89,10 @@ func TestSetup_AgainItKeepsItsNameAndWhatWasSaved(t *testing.T) {
 
 func TestSetup_NothingFound(t *testing.T) {
 	h := newHome(t)
-	want(t, h.setup(nil, nil), 1, search, "beam: no TV found. Turn the TV on, make sure it's on the same network (not a guest "+
-		"one), then try again, or: rimokon setup <tv ip>\n")
+	want(t, h.setup(nil, nil), 1, search, "Nothing answered on this network.\n"+
+		"Likely: the TV is off, or this is a guest network or a router that keeps devices apart.\n"+
+		"Try: turn the TV on and use the same Wi-Fi as the TV.\n"+
+		"beam: no TV found; run rimokon setup again, or: rimokon setup <tv ip>\n")
 	want(t, h.setup([]contract.Device{bravia}, nil, "192.0.2.30"), 1, search,
 		"beam: 192.0.2.30 didn't answer as a TV or speaker. Is it on, and on this network?\n")
 	if h.hasConfig() && h.conf() != "" {
