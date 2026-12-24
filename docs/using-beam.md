@@ -283,6 +283,12 @@ Rimokon shows the picture for 15 seconds by default. Set `--for` to a
 duration from `5s` to `10m`. Press Ctrl-C or run `message --clear` for the
 same TV to finish early. Clearing when no message is active does nothing.
 
+If the TV reports standby or its picture is off, or Rimokon can't reach
+the receiver before sending, the command exits with code 3 and tells you
+how to turn the TV or picture on. A separate Cast or DLNA receiver may
+have no way to tell whether its display is on. Exit 1 can mean the TV
+received the message but didn't confirm it. Check before sending it again.
+
 ```sh
 rimokon -t living message "Dinner is ready!"
 rimokon -t living message --for 20s --size large "العشاء جاهز"
@@ -294,17 +300,20 @@ The TV fetches a short silent video from this computer. FFmpeg needs libass
 and libx264. The casting port must be reachable from the TV. Rimokon
 stops serving the temporary video when the message ends.
 
-If Rimokon is already casting a film, it asks you to choose whether to
-interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`
+If Rimokon is already casting a film to this TV, it asks you to choose
+whether to interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`
 to pause a single film, show the picture and continue from the saved place.
 A film you already paused stays paused. If playback cannot restart, check
 the TV and use `rimokon cast resume`. End a broadcast before showing a
-message, since pausing it would interrupt the other TVs too.
+message, since pausing it would interrupt the other TVs too. Wait for a
+film playing on another TV to end first.
 
 Rimokon tries to bring back the previous app or input on LG and supported
 Android TVs. You may need to press Play again or select the input yourself.
-If someone has switched apps or started another video, Rimokon leaves it
-alone. The command never asks the TV to turn on.
+The app to restore is the one open when the picture finishes rendering.
+If someone opens another app while the TV is loading the message, Rimokon
+leaves it alone and exits with code 1. Switching away after the message
+appears is fine. The command never asks the TV to turn on.
 
 #### Preview a full-screen message
 

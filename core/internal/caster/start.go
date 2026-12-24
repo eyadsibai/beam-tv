@@ -124,7 +124,6 @@ func (p *queuePlayer) leave(s screen) {
 // getReady starts an attempt at the current video, in place of the one before; from is where it
 // starts, -1 for where it was stopped.
 func (p *queuePlayer) getReady(message string, it item, from int) {
-	heldFilm := p.asked.waits && p.on.played
 	p.takeBack()
 	p.forget()
 	p.set("preparing", message)
@@ -135,12 +134,12 @@ func (p *queuePlayer) getReady(message string, it item, from int) {
 	p.getting.Add(1)
 	go func() {
 		defer p.getting.Done()
-		p.ready(a, was, it, heldFilm)
+		p.ready(a, was, it)
 	}()
 }
 
 // ready gets a video ready, away from the service's goroutine, and posts what came of it.
-func (p *queuePlayer) ready(a *attempt, was tv, it item, heldFilm bool) {
+func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 	post := func(do func()) {
 		p.post("prepare", func() {
 			if p.attempt == a {
@@ -178,7 +177,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item, heldFilm bool) {
 		}
 	}
 	t := &was
-	if heldFilm {
+	if it.afterMessage {
 		// Returning from a message must never run the wake path.
 		if was.screen == nil || !was.screen.answers(a.ctx) {
 			failed(errors.New("the TV no longer answers"))

@@ -108,6 +108,7 @@ HDMI-CEC), speakers and casting.
                               pointer and text in, what changes on the TV out as JSON lines
   rimokon message [--for 15s] [--over] <text>|--stdin
                               show a full-screen message without waking the TV
+                              exit 3 if off or unreachable before sending, 1 if delivery is uncertain
                               --over pauses and resumes a single Rimokon film
   rimokon message --clear     end this TV's message early
   rimokon message --save <png>  save a local full-screen message preview (FFmpeg with libass)

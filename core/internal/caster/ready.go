@@ -23,8 +23,9 @@ type item struct {
 	delay            subtitleOffset
 	Duration         int // seconds, 0 when unknown
 
-	hd    bool // a Cast device didn't play it above 1080p
-	noApp bool // nor did its YouTube app take it
+	hd           bool // a Cast device didn't play it above 1080p
+	noApp        bool // nor did its YouTube app take it
+	afterMessage bool // only the automatic resume must leave a sleeping TV alone
 }
 
 // prepared is a video ready to send.

@@ -162,7 +162,7 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 
 Check the physical TV panel for burn-in and stuck pixels with [`rimokon test-screen`](docs/using-beam.md#check-the-tv-panel-visually). It shows solid colours and a moving pattern for you to inspect.
 
-[Show a full-screen message](docs/using-beam.md#show-a-full-screen-message) on a TV that's already on with `rimokon message "Dinner is ready!"`. Add `--save picture.png` to preview it locally. Rendering uses FFmpeg with libass, and playback also needs libx264.
+[Show a full-screen message](docs/using-beam.md#show-a-full-screen-message) on a TV that's already on with `rimokon message "Dinner is ready!"`. Add `--save picture.png` to preview it locally. If the TV is off or unreachable before sending, the command exits with code 3. Rendering uses FFmpeg with libass, and playback also needs libx264.
 
 ### Your TV as a wireless 4K monitor
 

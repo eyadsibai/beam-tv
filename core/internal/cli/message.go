@@ -22,6 +22,7 @@ func messageHelp() string {
        %[1]s message --clear
        %[1]s message --save picture.png [options] <text>|--stdin
 Show a full-screen message for 5s to 10m (default 15s). Never wake the TV.
+TV off or unreachable before sending: exit 3. Delivery uncertain: exit 1.
 Ctrl-C or --clear ends this TV's message. A previous app may need Play again.
 --over pauses a single Rimokon film and resumes it afterwards. End broadcasts first.
 --save makes a local 1920×1080 picture without connecting to a TV.
@@ -116,12 +117,14 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 			return b.die("an HDMI-CEC TV can't receive a message video")
 		}
 		b.exportFor(r)
-		drv, err := device.Open(tvConfig(name, r.tv))
+		conf := tvConfig(name, r.tv)
+		drv, err := device.Open(conf)
 		if err != nil {
 			return b.failed(err)
 		}
 		c := &command{beam: b, drv: drv, tv: name, kind: r.kind}
-		host := os.Getenv(config.CastAddressVariable)
+		castHost := os.Getenv(config.CastAddressVariable)
+		host := castHost
 		remember := c.rememberScreen
 		if host != "" {
 			remember = func(context.Context) caster.ScreenForeground { return caster.ScreenForeground{} }
@@ -137,12 +140,49 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 		if host == "" {
 			return b.die("no TV address; run: rimokon setup")
 		}
+		if host != conf.Host && (castHost != "" || config.OtherAddress(r.kind) != "") {
+			conf.Name = ""
+		}
 		target := caster.MessageTarget{Name: name, Host: host, Cast: screenUsesCast(r.kind, r.tv), LG: r.kind == "lg", Remember: remember}
 		err = caster.ShowMessage(ctx, target, over, duration, b.stdout, func(ctx context.Context, dir string) (string, error) {
-			return message.Movie(ctx, dir, opts)
+			if err := c.checkMessage(ctx, conf, host); err != nil {
+				return "", err
+			}
+			file, err := message.Movie(ctx, dir, opts)
+			if err != nil {
+				return "", err
+			}
+			// Someone may have turned the TV off while FFmpeg was busy.
+			return file, c.checkMessage(ctx, conf, host)
 		})
+		if errors.Is(err, caster.ErrMessageUnreachable) {
+			err = device.MessageUnreachable(conf.Name, err)
+		}
+		var failure *device.Error
+		if errors.As(err, &failure) {
+			return c.notShown("message", err)
+		}
 		return b.messageError(ctx, err)
 	})
+}
+
+func (c *command) checkMessage(ctx context.Context, conf device.Config, host string) error {
+	// Never send a configured TV's key to a different cast receiver.
+	if host != conf.Host && os.Getenv(config.CastAddressVariable) != "" {
+		return nil
+	}
+	if checker, ok := c.drv.(device.MessageChecker); ok {
+		return checker.CheckMessage(ctx, host)
+	}
+	// A media-only receiver can't report whether the display is on.
+	// For TVs with power control, use the read-only status probe.
+	_, controlsPower := c.drv.(device.Waker)
+	if reader, ok := c.drv.(device.InventoryReader); ok && controlsPower && host == conf.Host {
+		wait, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return device.MessagePower(conf.Name, reader.Inventory(wait, conf).Power)
+	}
+	return nil
 }
 
 func (b *beam) messageError(ctx context.Context, err error) int {

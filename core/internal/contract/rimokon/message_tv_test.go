@@ -19,6 +19,7 @@ import (
 	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
 	dlnasim "github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 )
 
 func messageRenderer(t *testing.T, h *contract.Home) {
@@ -41,7 +42,7 @@ func TestMessageDurationAndClearUsage(t *testing.T) {
 	}
 	for _, args := range [][]string{{"message", "--help"}, {"help", "message"}} {
 		r := h.Beam(args...)
-		for _, part := range []string{"--save", "--clear", "--over", "--for", "15s", "5s", "10m", "--stdin"} {
+		for _, part := range []string{"--save", "--clear", "--over", "--for", "15s", "5s", "10m", "--stdin", "exit 3"} {
 			if r.Code != 0 || !strings.Contains(r.Out, part) {
 				t.Errorf("missing %s in %v", part, args)
 			}
@@ -70,7 +71,7 @@ func TestMessageLGShowsAndClearsOnlyItsOwnPicture(t *testing.T) {
 	if p.Ended() || tv.State().DLNA.State != "PAUSED_PLAYBACK" {
 		t.Fatal("clear on a different TV ended this message")
 	}
-	if r := h.Beam("message", "second"); r.Code != 1 {
+	if r := h.Beam("-t", "other", "message", "second"); r.Code != 1 || strings.Contains(r.Err, "--clear") || !strings.Contains(r.Err, "already") {
 		t.Fatalf("replaced the first message: %+v", r)
 	}
 	h.Beam("message", "--clear").Want(0, "", "")
@@ -203,15 +204,81 @@ func TestMessageLGInterruptAndTakeover(t *testing.T) {
 }
 
 func TestMessageDoesNotWakeLG(t *testing.T) {
-	for _, power := range []string{"Active Standby", "Screen Off", "off"} {
+	for power, why := range map[string]string{
+		"Active Standby": "is off, so the message wasn't shown. To turn it on: rimokon -t living on",
+		"Screen Off":     "has its picture off, so the message wasn't shown. To turn it on: rimokon -t living tv screen on",
+		"off":            "is off or can't be reached, so the message wasn't shown. To turn it on: rimokon -t living on",
+	} {
 		t.Run(power, func(t *testing.T) {
 			h, tv := screenHome(t)
 			must(t, tv.Set(map[string]any{"power": power}))
 			h.ForbidTools("ffmpeg")
-			r := h.Beam("message", "Dinner")
+			h.Beam("message", "Dinner").Want(3, "", "lgtv: the living TV "+why+"\n")
 			st := tv.State()
-			if r.Code != 3 || st.Power != power || len(st.Launches) != 0 || slices.Contains(st.DLNA.Actions, "SetAVTransportURI") {
-				t.Fatalf("off result %+v, power %q", r, st.Power)
+			if st.Power != power || len(st.Launches) != 0 || slices.Contains(st.DLNA.Actions, "SetAVTransportURI") {
+				t.Fatalf("tried to show a message when power was %q", st.Power)
+			}
+		})
+	}
+}
+
+func TestMessageSamsungStandby(t *testing.T) {
+	h := contract.New(t)
+	tv := contract.NewSim(t, func() (contract.Simulator, error) {
+		return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
+	})
+	h.ConfigTOML("default='den'\n[tv.den]\nkind='samsung'\nhost=" + contract.TOMLString(tv.Host()) + "\n")
+	tv.Set(map[string]any{"power": "standby"})
+	h.ForbidTools("ffmpeg")
+	h.Beam("message", "Dinner").Want(3, "", "samsungtv: the den TV is off, so the message wasn't shown. To turn it on: rimokon -t den on\n")
+}
+
+func TestMessageCastHostWinsOverDriverAddress(t *testing.T) {
+	h, tv := screenHome(t)
+	must(t, tv.Set(map[string]any{"power": "Screen Off"}))
+	h.ForbidTools("ffmpeg")
+	other := contract.Loopback(t, lg.Ports...)
+	h.With("CAST_HOST="+tv.Host(), "LGTV_HOST="+other).Beam("message", "Dinner").
+		Want(3, "", "lgtv: the living TV has its picture off, so the message wasn't shown. To turn it on: rimokon -t living tv screen on\n")
+}
+
+func TestMessageDoesNotRetryARejectedKey(t *testing.T) {
+	h, tv := screenHome(t)
+	before := tv.State().Registrations
+	must(t, tv.Set(map[string]any{"forget": true, "pairing": "deny"}))
+	h.ForbidTools("ffmpeg")
+	r := h.Beam("message", "Dinner")
+	st := tv.State()
+	if r.Code != 1 || !strings.Contains(r.Err, "pair") || st.Registrations != before+1 || st.Paired != 0 || len(st.DLNA.Actions) != 0 {
+		t.Fatalf("forgotten key: %+v, registrations %d, paired %d", r, st.Registrations-before, st.Paired)
+	}
+}
+
+func TestMessageCastDeliveryBoundary(t *testing.T) {
+	for _, phase := range []string{"unreachable", "refused after load"} {
+		t.Run(phase, func(t *testing.T) {
+			h := contract.New(t)
+			host := contract.Loopback(t, castsim.CastPort, castsim.HTTPSPort, castsim.HTTPPort)
+			h.ConfigTOML("default='den'\n[cast]\ndlna_port=0\n[tv.den]\nkind='chromecast'\nhost=" + contract.TOMLString(host) + "\n")
+			messageRenderer(t, h)
+			if phase == "unreachable" {
+				r := h.Beam("message", "Dinner")
+				if r.Code != 3 || !strings.HasSuffix(r.Err, "the den TV is off or can't be reached, so the message wasn't shown. To turn it on: rimokon -t den on\n") {
+					t.Fatalf("before sending: %+v", r)
+				}
+				return
+			}
+			tv := contract.NewSim(t, func() (contract.Simulator, error) {
+				return castsim.Start(castsim.Options{Host: host})
+			})
+			// Only PAUSE loses the receiver. A failing cleanup STOP could
+			// otherwise mask a wrong exit code from PAUSE.
+			tv.Set(map[string]any{"foreign_control_reply": "PAUSE"})
+			r := h.Beam("message", "Dinner")
+			var st struct{ Messages []struct{ Type string } }
+			tv.State(&st)
+			if r.Code != 1 || !strings.Contains(r.Err, "couldn't hold the message") || !slices.ContainsFunc(st.Messages, func(m struct{ Type string }) bool { return m.Type == "PAUSE" }) {
+				t.Fatalf("after sending: %+v, actions %v", r, st.Messages)
 			}
 		})
 	}
@@ -266,12 +333,13 @@ func TestMessageLeavesAChangedAppDuringLoading(t *testing.T) {
 	must(t, tv.Set(map[string]any{"app": "youtube.leanback.v4"}))
 	r := p.Wait()
 	st := tv.State()
-	if r.Code != 0 || st.App != "youtube.leanback.v4" || len(st.Launches) != 0 {
+	if r.Code != 1 || !strings.Contains(r.Err, "another app") || !strings.Contains(r.Err, "before") || st.App != "youtube.leanback.v4" || len(st.Launches) != 0 {
 		t.Fatalf("overrode the app opened during load: %s, %v, %+v", st.App, st.Launches, r)
 	}
 }
 
-func TestMessageLeavesAppOpenedDuringRendering(t *testing.T) {
+func messageRendering(t *testing.T) (*contract.Home, *lg.Sim, *contract.Process) {
+	t.Helper()
 	h, tv := screenHome(t)
 	ff, err := exec.LookPath("ffmpeg")
 	contract.Need(t, err == nil, "message needs FFmpeg")
@@ -280,11 +348,26 @@ while ! test -e "$HOME/go"; do sleep 0.05; done
 exec `+py.ShellQuote(ff)+` "$@"`)
 	p := h.Start("message", "--for", "5s", "Dinner")
 	h.Within(10*time.Second, "render", func() bool { _, err := os.Stat(h.Path("rendering")); return err == nil })
+	return h, tv, p
+}
+
+func TestMessageTVTurnedOffDuringRendering(t *testing.T) {
+	h, tv, p := messageRendering(t)
+	must(t, tv.Set(map[string]any{"power": "Active Standby"}))
+	h.File("go", "", 0600)
+	r := p.Wait()
+	if r.Code != 3 || !strings.Contains(r.Err, "the living TV is off") || slices.Contains(tv.State().DLNA.Actions, "SetAVTransportURI") {
+		t.Fatalf("TV went into standby before sending: %+v", r)
+	}
+}
+
+func TestMessageRestoresAppOpenedDuringRendering(t *testing.T) {
+	h, tv, p := messageRendering(t)
 	must(t, tv.Set(map[string]any{"app": "youtube.leanback.v4"}))
 	h.File("go", "", 0600)
 	r := p.Wait()
 	st := tv.State()
-	if r.Code != 0 || slices.Contains(st.DLNA.Actions, "SetAVTransportURI") || len(st.Launches) != 0 {
-		t.Fatalf("message took the TV during rendering: code %d, loads %v, launches %v", r.Code, st.DLNA.Actions, st.Launches)
+	if r.Code != 0 || !strings.Contains(r.Out, "Showing message") || !slices.Contains(st.DLNA.Actions, "SetAVTransportURI") || len(st.Launches) != 1 || st.App != "youtube.leanback.v4" {
+		t.Fatalf("message missing or wrong app restored: code %d, loads %v, launches %v", r.Code, st.DLNA.Actions, st.Launches)
 	}
 }

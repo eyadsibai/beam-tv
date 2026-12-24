@@ -17,6 +17,10 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
+// ErrMessageUnreachable means the connection failed before the receiver
+// could have seen a load. Never return it for a lost reply to the load.
+var ErrMessageUnreachable = errors.New("couldn't connect to the TV's media player")
+
 // MessageTarget is one selected receiver. The previous app can only be
 // restored if Remember can verify the foreground again before returning.
 type MessageTarget struct {
@@ -49,7 +53,7 @@ func ClearMessage(name string) error {
 	// The caster may need the same port for the next film. Wait for
 	// the old server to close before letting that load go ahead.
 	if _, err := io.Copy(io.Discard, conn); err != nil {
-		return errors.New("couldn't confirm that the message ended")
+		return errors.New("couldn't confirm that the message ended; try again in a few seconds")
 	}
 	return nil
 }
@@ -57,7 +61,7 @@ func ClearMessage(name string) error {
 func listenForClear(ctx context.Context, dir, name string) (context.Context, func(), error) {
 	unlock, err := runtime.Lock(filepath.Join(dir, "show.lock"), 0)
 	if err != nil {
-		return nil, nil, errors.New("another message is running; use rimokon message --clear first")
+		return nil, nil, errors.New("a message is already being shown")
 	}
 	path := messageSocket(dir, name)
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSocket != 0 {
@@ -103,10 +107,6 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 		return err
 	}
 	defer unlock()
-	foreground := t.Remember(show)
-	if show.Err() != nil {
-		return show.Err()
-	}
 	scratch, err := os.MkdirTemp(dir, "message-")
 	if err != nil {
 		return errors.New("couldn't prepare a private message directory")
@@ -126,19 +126,15 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 	}
 	facing, err := dlna.Facing(show, t.Host)
 	if err != nil {
-		return err
+		if show.Err() != nil {
+			return show.Err()
+		}
+		return ErrMessageUnreachable
 	}
 	addrs := dlna.Addresses(show, t.Host)
-	if foreground.Current != nil {
-		// Don't interrupt an app someone opened while FFmpeg was busy.
-		current, err := foreground.Current(show)
-		if err != nil || current == "" {
-			return errors.New("couldn't confirm the current app or input")
-		}
-		if current != foreground.App {
-			return nil
-		}
-	}
+	// The app to bring back is the one on screen just before the load.
+	// It may have changed while FFmpeg was rendering.
+	foreground := t.Remember(show)
 	if show.Err() != nil {
 		return show.Err()
 	}
@@ -162,7 +158,10 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 	r, err := checkReceiver(connect, t.Host, t.Cast, server.port())
 	stop()
 	if err != nil {
-		return errors.New("couldn't connect to the TV's media player")
+		if show.Err() != nil {
+			return show.Err()
+		}
+		return ErrMessageUnreachable
 	}
 	defer r.close()
 	sent := &Sent{File: file, Cast: t.Cast}
@@ -225,7 +224,7 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 		// switching to a different app. Never reclaim the latter.
 		if app != foreground.App && !messagePlayer(app) {
 			resume = false
-			return nil
+			return errors.New("another app opened before the message appeared")
 		}
 		apps = patternApps{ids: []string{app}}
 	}

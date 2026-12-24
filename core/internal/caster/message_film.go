@@ -145,6 +145,11 @@ func (s *Service) filmCommand(cmd string, o *py.Object) error {
 			return nil
 		}
 		f.resuming = true
+		// getReady takes a copy of the item during this command. A later
+		// manual resume may wake the TV even if this automatic one fails.
+		it := p.current()
+		it.afterMessage = f.resuming
+		defer func() { it.afterMessage = false }()
 		if err := p.Do("resume", nil, nil); err != nil {
 			s.filmFailed(p)
 			return refusal("message: " + errMessageResume.Error())
@@ -171,11 +176,11 @@ func (s *Service) filmCommand(cmd string, o *py.Object) error {
 	if p.group != nil {
 		return refusal("message: a broadcast is playing; --over would interrupt the other TVs. End the broadcast first")
 	}
+	if p.tv.host != text(o.Get("host")) || p.tv.cast() != (o.Get("cast") == true) {
+		return refusal("message: a film is playing on another TV; a message can't be shown until it has ended")
+	}
 	if o.Get("over") != true {
 		return refusal("message: a cast is active; use --over to pause it while showing the message")
-	}
-	if p.tv.host != text(o.Get("host")) || p.tv.cast() != (o.Get("cast") == true) {
-		return refusal("message: the film is on another TV")
 	}
 	if p.state != "playing" && p.state != "paused" || p.attempt == nil || p.attempt.video == nil || p.attempt.video.live() || p.on.mode == "app" || !p.positionTrusted() {
 		return refusal("message: wait for a film that can be resumed before using --over")

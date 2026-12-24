@@ -3,7 +3,6 @@ package lg
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -67,6 +66,24 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 			return err
 		}
 	}
+	return d.withNotificationAt(ctx, host, direct, savedKeyFile, run)
+}
+
+// CheckMessage uses the same saved-key and power check as a toast, without
+// sending a toast. DLNA can also work without a webOS pairing.
+func (d *Driver) CheckMessage(ctx context.Context, host string) error {
+	keyFile := d.conf.keyFile
+	if host == d.conf.host && d.conf.elsewhere() {
+		// CAST_HOST selected the configured TV even though LGTV_HOST
+		// names another. Never send the override's key to the saved TV.
+		keyFile = func() (string, error) { return pair.Path("lg", d.conf.name, "client-key"), nil }
+	}
+	return d.withNotificationAt(ctx, host, true, keyFile, nil)
+}
+
+// A nil run checks power for a video message. A missing webOS key
+// leaves power unknown, but a key rejected by the TV ends the attempt.
+func (d *Driver) withNotificationAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), run func(*TV) error) error {
 	if strings.ContainsAny(host, "/@?#") {
 		return device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
@@ -77,20 +94,27 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	}
 	key, ok := pair.Load(keyfile)
 	if !ok || key == "" {
+		if run == nil {
+			return nil
+		}
 		return notPaired
 	}
 
+	name := d.conf.name
+	if host != d.conf.host && d.conf.elsewhere() {
+		name = ""
+	}
 	tv := &TV{conf: d.conf, host: host, port: d.port, say: io.Discard}
 	if direct {
 		connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		conn, err := ws.DialURL(connectCtx, &url.URL{Scheme: "wss", Host: net.JoinHostPort(host, d.port)}, nil)
 		cancel()
 		if err != nil {
-			return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
+			return device.MessageUnreachable(name, err)
 		}
 		tv.startReading(conn)
 	} else if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
-		return d.notShown(device.ErrUnreachable, "is off or can't be reached", "on", err)
+		return device.MessageUnreachable(name, err)
 	}
 	defer tv.close()
 
@@ -119,23 +143,14 @@ func (d *Driver) withNotificationTV(ctx context.Context, direct bool, savedKeyFi
 	// but allow a paired TV that answers other requests without a power state.
 	if p, err := tv.callWithin(ctx, "ssap://com.webos.service.tvpower/power/getPowerState", nil, 3*time.Second); err == nil {
 		power, _ := p.Get("state").(string)
-		switch power {
-		case "Active Standby", "Suspend", "Standby", "off":
-			return d.notShown(device.ErrOff, "is off", "on", nil)
-		case "Screen Off":
-			return d.notShown(device.ErrOff, "has its picture off", "tv screen on", nil)
+		if err := device.MessagePower(name, power); err != nil {
+			return err
 		}
 	}
-	return run(tv)
-}
-
-// notShown is a message that nobody could see: how the TV is, and the command that turns it on.
-func (d *Driver) notShown(kind error, how, on string, err error) error {
-	tv, cmd := "the TV", "rimokon "
-	if name := d.conf.name; name != "" && !d.conf.elsewhere() {
-		tv, cmd = "the "+name+" TV", "rimokon -t "+name+" "
+	if run != nil {
+		return run(tv)
 	}
-	return device.Wrap(kind, fmt.Sprintf("%s %s, so the message wasn't shown. To turn it on: %s", tv, how, cmd+on), err)
+	return nil
 }
 
 // registerSavedKey gives webOS only the saved key. The first response
