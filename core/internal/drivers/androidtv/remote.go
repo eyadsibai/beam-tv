@@ -93,6 +93,9 @@ func (s *session) keysFrom(ctx context.Context, in io.Reader, out io.Writer) err
 		} else if name, ok := remoteKeys[k]; ok {
 			if err := s.press(ctx, name); err != nil {
 				if errors.Is(err, device.ErrVolumePolicy) {
+					if gone := s.gone(); gone != nil {
+						return gone
+					}
 					fmt.Fprintf(out, "\r\n%v\r\n", err)
 					continue
 				}

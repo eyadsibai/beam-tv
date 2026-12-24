@@ -3,14 +3,18 @@ package androidtv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 )
 
@@ -196,5 +200,74 @@ func TestArrowQueueStoppedWhileWaitedFor(t *testing.T) {
 	<-out
 	if stopped := newArrowQueue(); !stopped.wait(ctx) {
 		t.Error("nothing to wait for, and it says to stop") // a key made just before the stop goes out
+	}
+}
+
+// limitVolume sets up sim as living, with a volume limit all day long.
+func limitVolume(t *testing.T, sim *atvremote.Sim, most int) {
+	t.Helper()
+	if err := os.MkdirAll(config.ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settings := fmt.Sprintf(`[tv.living]
+kind="androidtv"
+host=%q
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=%d},{from="12:00",to="00:00",max=%[2]d}]
+`, sim.Host(), most)
+	if err := os.WriteFile(config.ConfigFile(), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With volume limits a volume key waits for the TV's level. A connection lost meanwhile is
+// why the pipe, or the terminal remote, ends: the limits refused nothing (#831).
+func TestLostDuringAVolumeKeyIsntTheLimits(t *testing.T) {
+	for _, key := range []string{"VOLUMEUP", "MUTE"} {
+		for _, how := range []string{"pipe", "remote"} {
+			t.Run(key+"/"+how, func(t *testing.T) {
+				sim, d := aTV(t, nil)
+				limitVolume(t, sim, 20)
+				set(t, sim, map[string]any{"volume": nil})
+				settleWait = time.Second
+				time.AfterFunc(settleWait/2, func() { sim.Close() })
+				var err error
+				var said string
+				if how == "pipe" {
+					p := pipeTo(t, d)
+					p.send("key "+key, "key "+key)
+					err, said = p.ends(), p.errs.String()
+				} else {
+					s := open(t, d)
+					defer s.Close()
+					var out strings.Builder
+					letter := map[string]string{"VOLUMEUP": "+", "MUTE": "m"}[key]
+					err = s.keysFrom(bg, iotest.OneByteReader(strings.NewReader(letter+letter+letter)), &out)
+					said = out.String()
+				}
+				if !errors.Is(err, device.ErrUnreachable) || said != "" {
+					t.Errorf("ended with %v, and said %q", err, said)
+				}
+			})
+		}
+	}
+}
+
+// A TV that's there, and only doesn't say its level, is refused the key, and the pipe goes on.
+func TestPipeRefusesAVolumeKeyWithoutALevel(t *testing.T) {
+	sim, d := aTV(t, nil)
+	limitVolume(t, sim, 20)
+	set(t, sim, map[string]any{"volume": nil})
+	p := pipeTo(t, d)
+	n := len(pressed(sim))
+	p.send("key VOLUMEUP", "key MUTE", "key UP")
+	eventually(t, "the key after them", func() bool { return len(pressed(sim)) > n })
+	if got := pressed(sim)[n:]; len(got) != 1 || got[0] != codes(t, "DPAD_UP")[0] {
+		t.Errorf("the TV got %v", got)
+	}
+	if got := strings.Count(p.errs.String(), "volume limit is 20 right now"); got != 2 {
+		t.Errorf("refused %d times, want 2: %q", got, p.errs.String())
 	}
 }

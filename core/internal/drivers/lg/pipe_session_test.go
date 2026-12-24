@@ -3,6 +3,7 @@ package lg
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
 
@@ -348,5 +350,98 @@ func TestPipeLeavesNothingRunning(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// With volume limits a volume key asks the TV its level first. A connection lost meanwhile
+// is why the pipe ends, said once: the limits refused nothing (#831).
+func TestPipeLostDuringAVolumeKeyIsntTheLimits(t *testing.T) {
+	limitVolume(t, 25)
+	noPeriodicPointerPing(t, time.Hour)
+	closed := []byte{0x03, 0xe8}
+	for _, key := range []string{"VOLUMEUP", "MUTE"} {
+		for how, c := range map[string]struct {
+			before string // input the key waits for
+			lose   func(p pointerPipe, pointer *wstest.Conn)
+		}{
+			"the pointer, as the key waits for its input": {"key UP\n", func(_ pointerPipe, c *wstest.Conn) { c.Frame(wstest.OpClose, true, closed) }},
+			"the pointer, as the level is read":           {"", func(_ pointerPipe, c *wstest.Conn) { c.Frame(wstest.OpClose, true, closed) }},
+			"the pointer, as the key waits for the text":  {"text a\n", func(_ pointerPipe, c *wstest.Conn) { c.Frame(wstest.OpClose, true, closed) }},
+			"SSAP, as the key waits for its input":        {"text a\n", func(p pointerPipe, _ *wstest.Conn) { p.ssap.Frame(wstest.OpClose, true, closed) }},
+			"SSAP, as the level is read":                  {"", func(p pointerPipe, _ *wstest.Conn) { p.ssap.Frame(wstest.OpClose, true, closed) }},
+		} {
+			t.Run(key+"/"+how, func(t *testing.T) {
+				pointer, opened := pointerPeer(t)
+				var errs said
+				p := pipeWith(t, pointer, pipeSetup{stderr: &errs})
+				peer := pointerSession(t, opened)
+				fmt.Fprint(p.input, c.before+"key "+key+"\n")
+				switch c.before {
+				case "":
+					waitUntil(t, "the level asked for", func() bool { return len(p.asked("getVolume")) == 1 })
+				case "key UP\n":
+					waitMessages(t, pointer, 2) // the key, and the ping after it
+				default:
+					waitUntil(t, "the text", func() bool { return len(p.asked("insertText")) == 1 })
+					time.Sleep(50 * time.Millisecond)
+				}
+				go fmt.Fprint(p.input, "key "+key+"\nkey "+key+"\n") // more of them had come
+				c.lose(p, peer)
+				err := p.endsWithin(t, 5*time.Second, "a connection was lost")
+				if err == nil || !strings.HasPrefix(err.Error(), "lost the connection to the TV") {
+					t.Errorf("ended with %v", err)
+				}
+				if got := errs.String(); got != "" {
+					t.Errorf("said %q", got)
+				}
+			})
+		}
+	}
+}
+
+// A TV that's there, and only doesn't say its level, is refused the key, and the pipe goes on.
+func TestPipeRefusesAVolumeKeyWithoutALevel(t *testing.T) {
+	limitVolume(t, 25)
+	noPeriodicPointerPing(t, time.Hour)
+	for what, payload := range map[string]string{
+		"no level": `{"returnValue":true}`,
+		"an error": `{"returnValue":false,"errorText":"no such method"}`,
+	} {
+		t.Run(what, func(t *testing.T) {
+			pointer, opened := pointerPeer(t)
+			var errs said
+			p := pipeWith(t, pointer, pipeSetup{stderr: &errs, heard: func(c *wstest.Conn, text string) {
+				var r tvRequest
+				if json.Unmarshal([]byte(text), &r); r.Type == "request" && strings.HasSuffix(r.URI, "/getVolume") {
+					answer(c, r.ID, payload)
+				}
+			}})
+			pointerSession(t, opened)
+			fmt.Fprint(p.input, "key VOLUMEUP\nkey MUTE\nkey UP\n")
+			if got := waitMessages(t, pointer, 1)[0]; !strings.Contains(got, "UP") {
+				t.Errorf("the TV got %q", got)
+			}
+			if n := strings.Count(errs.String(), "volume limit is 25 right now; can't safely increase or unmute without a known level\n"); n != 2 {
+				t.Errorf("refused %d times, want 2: %q", n, errs.String())
+			}
+			finishPipeInput(t, p)
+		})
+	}
+}
+
+// The pointer's failure is told a moment before its reader has ended: it's lost by then too.
+func TestPipeOrderLostBeforeThePointersReaderEnds(t *testing.T) {
+	sock, err := ws.Dial(t.Context(), wstest.New(t, nil).WSURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sock.Abort)
+	o := &pipeOrder{tv: &TV{done: make(chan struct{})}, sock: sock, pointer: &pointerWatch{done: make(chan struct{})}}
+	if lost, why := o.lost(); lost {
+		t.Errorf("lost, with both there: %v", why)
+	}
+	o.pointerErr = io.ErrClosedPipe
+	if lost, why := o.lost(); !lost || why != io.ErrClosedPipe {
+		t.Errorf("lost %t, %v", lost, why)
 	}
 }

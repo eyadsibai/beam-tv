@@ -97,6 +97,9 @@ func (s *pipeSession) run(ctx context.Context) (lost bool, err error) {
 		s.order.wrote = false
 		pending, err = s.do(ctx, line)
 		if errors.Is(err, device.ErrVolumePolicy) {
+			if lost, err := s.order.lost(); lost {
+				return true, err
+			}
 			fmt.Fprintf(s.tv.stderr(), "lgtv pipe: key: %v\n", err)
 			continue
 		}

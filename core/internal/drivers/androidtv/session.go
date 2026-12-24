@@ -114,6 +114,17 @@ func (s *session) lost(err error) error {
 	return device.Wrap(device.ErrUnreachable, "the connection to the TV closed", err)
 }
 
+// gone is the connection lost, nil while it's there. The volume limits refuse a key whose TV
+// didn't say its level, also when it went away meanwhile.
+func (s *session) gone() error {
+	select {
+	case <-s.r.Done():
+		return s.lost(s.r.Err())
+	default:
+		return nil
+	}
+}
+
 // settle waits for the TV's first word of something after connecting (up to settleWait),
 // as androidtv's settle: true once it's said.
 func (s *session) settle(ctx context.Context, said func(remotev2.State) bool) bool {

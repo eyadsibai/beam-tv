@@ -69,6 +69,9 @@ func (in *pipeInput) run(ctx context.Context, lines <-chan string) error {
 				if errors.Is(err, device.ErrUnreachable) {
 					return err
 				}
+				if gone := s.gone(); gone != nil && errors.Is(err, device.ErrVolumePolicy) {
+					return gone
+				}
 				if ctx.Err() != nil {
 					return ctx.Err() // stopped meanwhile: not one more line, and nothing to say
 				}
