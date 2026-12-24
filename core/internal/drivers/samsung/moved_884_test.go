@@ -17,6 +17,7 @@ func press(t *testing.T, d *Driver, ctx context.Context) error {
 	return s.Key(ctx, "home")
 }
 
+// movedTV is one that's saved at emptied, and is at 127.0.0.1 now.
 func movedTV(t *testing.T) *fakeTV {
 	fresh(t, savedAt(emptied, tvMAC))
 	lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
@@ -25,6 +26,7 @@ func movedTV(t *testing.T) *fakeTV {
 
 func asks(tv *fakeTV) int { _, _, _, n, _ := tv.state(); return n }
 
+// What a TV said is asked about the TV and address it has now, not the one saved (#884, #187).
 func TestMovedWithoutAToken(t *testing.T) {
 	quiet := pair.ByItself(context.Background())
 	tv := movedTV(t)

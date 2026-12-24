@@ -101,8 +101,8 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 var errMessageNotPaired = device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
 
 // messageKey is the key to register with at host, and its file: "" when there's none to be had.
-// One the TV has refused is as good as none for what nobody typed.
-func messageKey(ctx context.Context, host string, savedKeyFile func() (string, error)) (keyfile, key string, err error) {
+// One the TV has refused is as good as none, whoever sends the message: it doesn't wait for a yes.
+func messageKey(host string, savedKeyFile func() (string, error)) (keyfile, key string, err error) {
 	if strings.ContainsAny(host, "/@?#") {
 		return "", "", device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
@@ -110,7 +110,7 @@ func messageKey(ctx context.Context, host string, savedKeyFile func() (string, e
 		return "", "", errMessageNotPaired
 	}
 	key, _ = pair.Load(keyfile)
-	if key != "" && !pair.MayAsk(ctx) && pair.NotPaired(keyfile, key, host) {
+	if key != "" && pair.NotPaired(keyfile, key, host) {
 		return "", "", errMessageNotPaired
 	}
 	return keyfile, key, nil
@@ -119,7 +119,7 @@ func messageKey(ctx context.Context, host string, savedKeyFile func() (string, e
 // messageAt calls use on a connection made with the saved key, with the TV's name and its power
 // state ("" when it doesn't say).
 func (d *Driver) messageAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), needsKey bool, use func(tv *TV, name, power string) error) error {
-	keyfile, key, err := messageKey(ctx, host, savedKeyFile)
+	keyfile, key, err := messageKey(host, savedKeyFile)
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(strin
 		keyFile := func() (string, error) { return d.conf.keyFileWithMove(!direct) }
 		err = d.atMessageHost(wait, direct, func(host string) error {
 			power = "off"
-			if _, key, err := messageKey(wait, host, keyFile); err != nil {
+			if _, key, err := messageKey(host, keyFile); err != nil {
 				return err
 			} else if key == "" {
 				return errMessageNotPaired
