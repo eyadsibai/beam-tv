@@ -789,6 +789,11 @@ func TestSchedule726TemporaryInputsDoNotDisarm(t *testing.T) {
 	if _, err = store.Add(t.Context(), rule, plan, created, nil); err != nil {
 		t.Fatal(err)
 	}
+	// A learned copy may still describe this exact TV. It cannot replace
+	// the missing user settings for an unattended action.
+	if err := config.WritePrivate(config.LearnedFile(), []byte("BEAM_TV_living='lg "+peer.Host()+"'\n")); err != nil {
+		t.Fatal(err)
+	}
 	for i, path := range []string{inner, config.ConfigFile()} {
 		if err := os.Rename(path, path+".offline"); err != nil {
 			t.Fatal(err)

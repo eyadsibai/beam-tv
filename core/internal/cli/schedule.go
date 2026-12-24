@@ -518,14 +518,10 @@ func refreshSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) 
 }
 
 func currentSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) {
-	// A missing config can make an otherwise valid named target disappear.
-	// It is unsafe to execute, but wait for the file to return before
-	// treating the target as deliberately changed.
-	changed := func() error {
-		if _, err := os.Stat(config.ConfigFile()); err != nil {
-			return schedule.ErrUnavailable
-		}
-		return schedule.ErrChanged
+	// Settings can still return learned devices while the user file is
+	// absent. Never act on that partial snapshot or disarm the schedule.
+	if _, err := os.Stat(config.ConfigFile()); err != nil {
+		return plan, schedule.ErrUnavailable
 	}
 	if plan.Scene != "" {
 		// Check every saved source, including implicit nested scenes which
@@ -553,7 +549,7 @@ func currentSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) 
 			return plan, schedule.ErrUnavailable
 		}
 		if err != nil || !maps.Equal(plan.Revisions, fresh.Revisions) || !slices.EqualFunc(plan.Actions, fresh.Actions, sameScheduleAction) {
-			return plan, changed()
+			return plan, schedule.ErrChanged
 		}
 		return fresh, nil
 	}
@@ -563,7 +559,7 @@ func currentSchedule(s *config.Dict, plan schedule.Plan) (schedule.Plan, error) 
 	a := plan.Actions[0]
 	fresh, err := bindScheduleAction(s, schedule.Selection{Type: a.Target.Type, Name: a.Target.Name}, actionWords(a))
 	if err != nil || !sameScheduleAction(a, fresh) {
-		return plan, changed()
+		return plan, schedule.ErrChanged
 	}
 	return schedule.Plan{Actions: []schedule.Action{fresh}}, nil
 }
