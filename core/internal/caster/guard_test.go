@@ -1850,8 +1850,8 @@ func TestALinkRefusedWhileItPlays(t *testing.T) {
 	k.begins(tv)
 	tv.at, tv.length = 580, 600
 	k.after(time.Second)
-	if k.at < 570 {
-		t.Fatal("not near the end:", k.at)
+	if k.pos.at < 570 {
+		t.Fatal("not near the end:", k.pos.at)
 	}
 	k.server.relays[0].refuse(why)
 	k.attempt.sent.failed.Store(true)

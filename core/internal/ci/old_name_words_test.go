@@ -45,7 +45,7 @@ var oldNameWords = []struct{ file, words, why string }{
 	{"core/internal/cli/library.go", `called Beam there`, "the name in Jellyfin's list of devices"},
 	{"core/internal/shared/castv2/conn.go", `^Beam$`, "an identifier in the Cast protocol"},
 	{"", `User-Agent: [Bb]eam`, "an identifier in HTTP"},
-	{"core/internal/caster/server.go", `Basic realm="beam"`, "an identifier in HTTP, which ffmpeg answers"},
+	{"core/internal/caster/handlers.go", `Basic realm="beam"`, "an identifier in HTTP, which ffmpeg answers"},
 
 	// Commands that are run, not read: the old name works with every version
 	{"core/internal/cli/menu.go", `(^| )beam (tv (on|off)|screen (extend|mirror|off|status)|setup|devmode status|firewall)\b|\$\(beam (--widget-status|screen status)|command -v beam`, "the menu's rows run these"},
