@@ -183,3 +183,39 @@ func TestFindHostOfATVSavedWithOnlyItsMAC(t *testing.T) {
 		})
 	}
 }
+
+// LGTV_HOST with the saved address is still about the TV set up: another TV there isn't it. At
+// another address it's a TV of its own, which isn't checked (#187).
+func TestFindHostChecksTheSavedAddressGivenAsLGTVHost(t *testing.T) {
+	const mac, other = "aa:bb:cc:dd:ee:ff", "11:22:33:44:55:66"
+	conf := tvConf{name: "den", host: "10.0.0.2", mac: mac}
+	for name, tc := range map[string]struct {
+		given, seen string
+		another     bool
+	}{
+		"another TV at the saved address": {"10.0.0.2", other, true},
+		"the TV itself":                   {"10.0.0.2", mac, false},
+		"nobody knows":                    {"10.0.0.2", "", false},
+		"another address":                 {"10.0.0.7", other, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("LGTV_HOST", tc.given)
+			asked := network(t, "10.0.0.9", map[string]string{tc.given: tc.seen, "10.0.0.9": mac})
+			table, knocked := macOf, false
+			knock = func(string) bool { knocked = true; return true }
+			macOf = func(host string) string {
+				if !knocked { // an address nobody has talked to lately isn't in the neighbour table
+					return ""
+				}
+				return table(host)
+			}
+			host, err := conf.findHost()
+			if tc.another && !errors.Is(err, errOtherLG) || !tc.another && (err != nil || host != tc.given) {
+				t.Errorf("%q, %v", host, err)
+			}
+			if len(*asked) != 0 {
+				t.Errorf("looked for another address: %q", *asked)
+			}
+		})
+	}
+}
