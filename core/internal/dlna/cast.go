@@ -153,6 +153,12 @@ func dieBySignal(sig os.Signal) {
 	os.Exit(130)
 }
 
+// play starts the TV's player, which has wait to answer (a var for tests).
+var play = func(ctx context.Context, ctrl string, wait time.Duration) error {
+	_, err := soap(ctx, ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, wait)
+	return err
+}
+
 // cast is dlna cast: it serves the file on port and plays it on the TV at host until the
 // TV stops or a signal stops it. A signal before the cast starts ends the process as the
 // signal would (dieBySignal).
@@ -234,7 +240,7 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	}
 	// LG holds the Play request ~30s while its player opens, then answers 500 and plays
 	// anyway, so don't wait on the reply; watch the transport state instead.
-	go soap(ctx, ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
+	go play(ctx, ctrl, 60*time.Second)
 	with := ""
 	if subs != "" {
 		with = " with subtitles " + filepath.Base(subs)
