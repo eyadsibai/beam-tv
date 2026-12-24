@@ -4,6 +4,7 @@
 package planning
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -241,7 +242,7 @@ func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind
 	names, tvs := config.TVs(snapshot.Values)
 	for _, name := range names {
 		d := tvs[name]
-		if d.Value("kind") == kind && d.Value("host") == override {
+		if d.Value("kind") == kind && d.Value("host") == override && (kind != "cec" || onBus(d) == onBus(tv)) {
 			if t.Name != "" {
 				t.Name = ""
 				break
@@ -250,6 +251,14 @@ func TVTarget(snapshot config.DispatchSettings, tv *config.Dict, selection, kind
 		}
 	}
 	return t
+}
+
+// onBus is a TV's logical address on its HDMI-CEC bus. Another adapter doesn't change which one a command goes to.
+func onBus(tv *config.Dict) string {
+	if tv == nil {
+		return "0"
+	}
+	return cmp.Or(tv.Value("addr"), "0")
 }
 
 func SpeakerTarget(sp, settings *config.Dict, selection, kind string) Target {

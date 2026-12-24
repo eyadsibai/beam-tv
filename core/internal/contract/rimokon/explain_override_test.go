@@ -59,3 +59,22 @@ func TestCastPlanTakesNoCECAdapter(t *testing.T) {
 		t.Errorf("%+v; want the TV cec, refused", p.Targets)
 	}
 }
+
+// Two TVs on one HDMI-CEC bus differ by their logical address, which CECTV_ADAPTER doesn't change: a
+// saved TV on that adapter with another one isn't who gets the command.
+func TestExplain_AnAdapterAloneDoesntNameATV(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ den, attic, name string }{
+		{"", "addr = 4\n", ""},
+		{"addr = 4\n", "", ""},
+		{"addr = 4\n", "addr = 4\n", "attic"},
+		{"", "addr = 0\n", "attic"},
+	} {
+		h := contract.New(t).With("CECTV_ADAPTER=/dev/cec1")
+		h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'cec'\nhost = '/dev/cec0'\n" + c.den + "[tv.attic]\nkind = 'cec'\nhost = '/dev/cec1'\n" + c.attic)
+		plan := readExplain(t, h.Beam("explain", "--json", "vol", "up"), 0)
+		if len(plan.Targets) != 1 || plan.Targets[0].Name != c.name || plan.Targets[0].SelectedName != "den" {
+			t.Errorf("den %q, attic %q: %+v; want %q", c.den, c.attic, plan.Targets, c.name)
+		}
+	}
+}

@@ -54,6 +54,21 @@ func FormatTV(tv *Dict) string {
 	return strings.Join(out, " ")
 }
 
+// formatLearned is FormatTV for the learned file. A TV whose kind nobody has given says none there either:
+// its address is a field then, as the first plain word is the kind.
+func formatLearned(tv *Dict) string {
+	if tv.Value("kind") != "" && !tv.kindTaken {
+		return FormatTV(tv)
+	}
+	var out []string
+	for _, k := range tv.Keys() {
+		if k != "kind" && k != "name" && tv.Value(k) != "" {
+			out = append(out, k+"="+tv.Value(k))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
 // TVs are the TVs set up, by name, each with "name" first. One with an address and no kind, as
 // only a file written by hand has, is an LG at that address (KindTaken). One with neither stays
 // without a kind: like no TV at all, it's the LG that's found.

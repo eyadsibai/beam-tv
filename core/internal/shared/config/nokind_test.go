@@ -64,3 +64,63 @@ func TestSavingATVWithoutAKindDoesntAddIt(t *testing.T) {
 		}
 	}
 }
+
+// A config that says kind = ” does so over what was learned: what's saved of the TV leaves that line.
+func TestSavingATVWithAnEmptyKindKeepsIt(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	for _, d := range []string{ConfigDir(), StateDir()} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const den = "[tv.den]\nkind = ''\nhost = '192.0.2.9'\n"
+	const arc = "[speaker.arc]\nkind = 'sonos'\nhost = '192.0.2.7'\n"
+	if err := os.WriteFile(ConfigFile(), []byte(den+arc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LearnedFile(), []byte("BEAM_TV_den='samsung 192.0.2.8'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := LinkSpeaker("den", "arc"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(ConfigFile()); string(b) != den+"speaker = 'arc'\n"+arc {
+		t.Errorf("the config is %q", b)
+	}
+}
+
+// With a config that can't be written, what's learned of such a TV says no kind either: the next
+// command still takes it for an LG, and doctor still says so.
+func TestLearningOfATVWithoutAKind(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(root, "state"))
+	t.Setenv("BEAM_TV", "")
+	if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ConfigFile(), []byte("[tv.den]\nhost = '192.0.2.9'\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(ConfigDir(), 0o500)
+	t.Cleanup(func() { os.Chmod(ConfigDir(), 0o700) })
+	if ConfigWritable() {
+		t.Skip("root writes what's read-only")
+	}
+	if err := SaveTVConf("lg", "192.0.2.9", "aa"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, all := TVs(s)
+	if den := all["den"]; den.Value("kind") != "lg" || !den.KindTaken() || den.Value("host") != "192.0.2.9" || den.Value("mac") != "aa" {
+		b, _ := os.ReadFile(LearnedFile())
+		t.Errorf("kind %q, taken for it: %v, host %q, mac %q; learned %q", den.Value("kind"), den.KindTaken(), den.Value("host"), den.Value("mac"), b)
+	}
+}

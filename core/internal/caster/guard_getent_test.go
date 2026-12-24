@@ -25,7 +25,7 @@ if [ "$1" = ahosts ] && [ "$2" = -- ] && [ "$3" = media.getent.invalid ]; then
 fi
 exit 2
 `
-	if err := os.WriteFile(filepath.Join(bin, "getent"), []byte(getent), 0o700); err != nil {
+	if err := program(filepath.Join(bin, "getent"), []byte(getent)); err != nil {
 		t.Fatal(err)
 	}
 	var asked atomic.Bool
