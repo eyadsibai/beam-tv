@@ -41,7 +41,9 @@ type State struct {
 	On     bool
 	App    string // the package in front
 	Volume *Volume
-	Device DeviceInfo
+	// VolumeReports counts what the TV said of its volume, the same level again too.
+	VolumeReports int
+	Device        DeviceInfo
 	// Features is what both sides do (what this client asked for, and the TV has).
 	Features int
 	// The text field's counters, which text sent to it must carry.
@@ -430,6 +432,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		}
 		vol := Volume{Level: int(v.Uint(7)), Max: int(v.Uint(6)), Muted: v.Bool(8)}
 		r.st.Volume = &vol
+		r.st.VolumeReports++
 		return nil, &Event{Kind: EventVolume, Volume: vol}
 	case m.Has(rmStart):
 		s, ok := sub(m, rmStart)
