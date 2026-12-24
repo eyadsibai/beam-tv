@@ -22,10 +22,14 @@ var oidDNQualifier = asn1.ObjectIdentifier{2, 5, 4, 46}
 //
 //	"nexus":  dnQualifier=sim/sim/<name>, CN=atvremote/<mac>  (the name from dnQualifier)
 //	"shield": CN=atvremote/sim/sim/<name>/<mac>              (the name from CN, no dnQualifier)
-func serverCert(style, name, mac string) (tls.Certificate, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return tls.Certificate{}, err
+//
+// key is the TV's own; nil makes a new one.
+func serverCert(style, name, mac string, key *rsa.PrivateKey) (tls.Certificate, error) {
+	if key == nil {
+		var err error
+		if key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
+			return tls.Certificate{}, err
+		}
 	}
 	subject := pkix.Name{CommonName: "atvremote/" + mac}
 	switch style {

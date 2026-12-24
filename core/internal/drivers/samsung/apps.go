@@ -26,8 +26,7 @@ const unlistedFor = 10 * time.Minute
 
 // unlistedNote is where that's noted: one file per TV, by its address.
 func (s *session) unlistedNote() string {
-	h, _ := s.d.address()
-	return filepath.Join(config.StateDir(), "samsung-unlisted-"+addrSlug(h))
+	return filepath.Join(config.StateDir(), "samsung-unlisted-"+addrSlug(s.d.now()))
 }
 
 // wontList says whether this TV said lately that it won't list its apps. A note from the
@@ -69,7 +68,7 @@ func (s *session) appList(ctx context.Context) ([]device.App, bool) {
 // Apps is the TV's own list of apps. A TV that won't give one (or doesn't answer) can't
 // list its apps: what FallbackApps gives is a guess, not what's installed.
 func (s *session) Apps(ctx context.Context) ([]device.App, error) {
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil { // no TV set up: nothing to guess for
 		return nil, err
 	}
@@ -105,7 +104,7 @@ var wakeAnswerWait, wakeWait = 20 * time.Second, time.Minute
 // A TV that answers nothing, with no MAC saved to wake it by, isn't woken: the launch then says
 // it can't reach it, as it did before beam app woke a TV, rather than that a MAC is missing.
 func (d *Driver) PrepareAppLaunch(ctx context.Context, say func(string)) error {
-	h, err := d.address()
+	h, err := d.where(ctx)
 	if err != nil {
 		return err
 	}
@@ -179,7 +178,7 @@ func (s *session) Resolve(ctx context.Context, words []string) (device.App, erro
 	if known != nil {
 		s.asked = known.Label
 	}
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil {
 		return device.App{}, err
 	}
@@ -238,7 +237,7 @@ func (s *session) Launch(ctx context.Context, a device.App, params device.Params
 	if len(params) > 0 {
 		return device.Unsupported("open an app with --params")
 	}
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}

@@ -123,7 +123,7 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 		b.current(name)
 		fmt.Fprintf(b.stderr, "setting up %s (%s) as %s\n", d.Name, d.IP, name)
 		if replacementMAC != "" {
-			// Pair afresh. The previous LG's key must not go to its replacement.
+			// Pair afresh. The previous TV's key must not go to its replacement.
 			c := b.openTV(name)
 			if c == nil {
 				return b.quit("couldn't open %s; run rimokon setup again", d.Name)
