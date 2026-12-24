@@ -34,7 +34,7 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
-- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone), or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
+- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
 - **Make a TV your second screen**, [without a cable](docs/wireless-screen.md) (on some Linux desktops).
 
 Did you have Beam? Rimokon is the same program with a new name. [How to update](docs/install.md#coming-from-beam).
