@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
 const maxOutput = 64 << 10 // characters of a command's output in an answer
@@ -126,14 +127,10 @@ func check(value any, schema *py.Object, where string) error {
 	return nil
 }
 
-func hasControls(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f })
-}
-
 // plain is free text for beam: without control characters, and not what beam could take for an option.
 func plain(s, what string) (string, error) {
 	switch {
-	case hasControls(s):
+	case textfmt.HasControls(s):
 		return "", errors.New(what + " can't contain control characters")
 	case strings.HasPrefix(py.Strip(s), "-"):
 		return "", errors.New(what + " can't start with '-'")
@@ -152,7 +149,7 @@ func castSource(source string) (string, error) {
 	if strings.HasPrefix(source, "-") {
 		return "", errors.New("source can't start with '-'")
 	}
-	if hasControls(source) {
+	if textfmt.HasControls(source) {
 		return "", errors.New("source can't contain control characters")
 	}
 	if isLink(source, "http://") || isLink(source, "https://") {
@@ -166,7 +163,7 @@ func castSource(source string) (string, error) {
 	if err != nil {
 		return "", errors.New("no such file: " + source)
 	}
-	if hasControls(path) { // a link to such a name: cast reads one path a line
+	if textfmt.HasControls(path) { // a link to such a name: cast reads one path a line
 		return "", errors.New("source can't lead to a file name with control characters")
 	}
 	st, err := os.Stat(path)
@@ -187,13 +184,10 @@ func isLink(s, start string) bool {
 	return len(s) > len(start) && strings.ToLower(s[:len(start)]) == start && !strings.ContainsFunc(s, py.IsSpace)
 }
 
-var (
-	youtubeID   = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
-	youtubeHost = regexp.MustCompile(`(?i)^https://([a-z]+\.)?(youtube\.com|youtu\.be)/`)
-)
+var youtubeHost = regexp.MustCompile(`(?i)^https://([a-z]+\.)?(youtube\.com|youtu\.be)/`)
 
 func youtubeVideo(v string) (string, error) {
-	if youtubeID.MatchString(v) {
+	if youtube.IsID(v) {
 		if strings.HasPrefix(v, "-") { // which a TV's tool could take for an option
 			return "https://www.youtube.com/watch?v=" + v, nil
 		}
@@ -450,7 +444,7 @@ func videos(lines string, n int) string {
 	for _, line := range py.SplitLines(lines) {
 		v, err := py.Load([]byte(line))
 		found := py.AsObject(v)
-		if err != nil || found == nil || !youtubeID.MatchString(py.Str(found.Get("id"))) {
+		if err != nil || found == nil || !youtube.IsID(py.Str(found.Get("id"))) {
 			continue
 		}
 		if len(rows) == n {

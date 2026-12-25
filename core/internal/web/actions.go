@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -66,7 +67,6 @@ var (
 	castCmds  = []string{"pause", "resume", "toggle", "next", "prev", "stop", "resync"}
 
 	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	videoIDRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 	youtubeLink = regexp.MustCompile(`(?i)^https?://([\w-]+\.)*(youtube\.com|youtu\.be)/`)
 )
 
@@ -94,7 +94,7 @@ func line(v any, limit int) (string, error) {
 	if py.Strip(s) == "" || len([]rune(s)) > limit {
 		return "", badRequest(fmt.Sprintf("text must be 1 to %d characters", limit))
 	}
-	if strings.ContainsFunc(s, func(c rune) bool { return c < 32 || c == 127 }) {
+	if textfmt.HasControls(s) {
 		return "", badRequest("text can't contain control characters")
 	}
 	return s, nil
@@ -325,7 +325,7 @@ func (b *Beam) search(body object) (answer, error) {
 	for _, row := range py.SplitLines(out) {
 		v, _ := parse([]byte(row))
 		video, _ := v.(object)
-		if id, _ := video["id"].(string); videoIDRe.MatchString(id) && len(results) < 12 {
+		if id, _ := video["id"].(string); youtube.IsID(id) && len(results) < 12 {
 			results = append(results, object{"id": id, "title": video["title"], "channel": video["channel"], "duration": video["duration"]})
 		}
 	}
@@ -360,7 +360,7 @@ func (b *Beam) tvSearch(body object) (answer, error) {
 
 func (b *Beam) youtube(body object) (answer, error) {
 	id := word(body, "id")
-	if !videoIDRe.MatchString(id) {
+	if !youtube.IsID(id) {
 		return answer{}, badRequest("not a YouTube video id")
 	}
 	return ran(b.beam(youtubeTimeout, id, "tv", "youtube", "--stdin"))
