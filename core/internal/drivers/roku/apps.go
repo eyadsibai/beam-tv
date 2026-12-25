@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -164,4 +166,20 @@ func (s *session) SetInput(ctx context.Context, input device.Input) error {
 		return device.Errorf(device.ErrCantDo, fmt.Sprintf("no such Roku input %q", input.ID))
 	}
 	return s.press(ctx, "keypress", key)
+}
+
+func canLinkTitle(t shows.Title) bool {
+	kind, _ := t.Parts()
+	return t.Service == "Netflix" && kind != "" || t.Service == "Disney+" && kind == "movie"
+}
+
+// Roku needs both the public item ID and its kind. The latter comes
+// from the owner, never a guess from a title or the last TV used.
+func (s *session) OpenShow(ctx context.Context, t shows.Title) error {
+	if !t.Valid() || !canLinkTitle(t) {
+		return device.Unsupported("open that title")
+	}
+	kind, id := t.Parts()
+	app := apps.Find(t.Service)
+	return s.launch(ctx, app.Roku, url.Values{"contentId": {id}, "mediaType": {kind}})
 }

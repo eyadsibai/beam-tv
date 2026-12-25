@@ -60,7 +60,7 @@ func (b *beam) library(args []string) int {
 	var err error
 	switch cmd {
 	case "discover", "add", "remove", "forget", "list", "search", "recent", "browse":
-		if err := b.librarySettings(); err != nil {
+		if err := b.localSettings(); err != nil {
 			return b.failed(err)
 		}
 	}
@@ -113,9 +113,9 @@ func (b *beam) untilStopped(ctx context.Context, do func(context.Context) error)
 	return err
 }
 
-// librarySettings readies the settings before anything else is read: a proxy or a certificate's
+// localSettings readies the settings before anything else is read: a proxy or a certificate's
 // file set there counts, as when the bash beam ran the config.
-func (b *beam) librarySettings() error {
+func (b *beam) localSettings() error {
 	snapshot, err := config.ReadDispatchSettings()
 	if err != nil {
 		return err

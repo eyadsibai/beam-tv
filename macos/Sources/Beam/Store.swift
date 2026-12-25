@@ -16,10 +16,18 @@ struct Scene: Identifiable, Hashable {
     }
 }
 
-/// A favourite app (BEAM_APPS) the current TV can open, from `beam apps --json`.
+/// An app and a saved name can have the same label or even the same ID.
 struct AppButton: Identifiable, Hashable {
-    let id: String      // what `beam tv app` takes to open it
+    let id: String
     let label: String
+    var show: String?
+    var room = ""
+    var service = ""
+    var appOnly = false
+
+    var hint: String {
+        show == nil ? "Open \(label)" : "Open \(label) in \(service)"
+    }
 }
 
 struct TVEntry: Identifiable, Hashable {
@@ -92,6 +100,8 @@ final class Store: ObservableObject {
     private var moveClear: Timer?
     /// The TVs that what's on this one can go on on.
     var moveTargets: [TVEntry] { speakerMode || tvID.isEmpty ? [] : tvs.filter { $0.id != tvID } }
+    @Published private var showNotice = ""
+    private var showNoticeClear: Timer?
     /// Why the last action failed, for a while (ActionError); apply() leaves it be
     @Published var actionError = ActionError()
     private var actionErrorClear: Timer?
@@ -164,6 +174,7 @@ final class Store: ObservableObject {
         if !busy.isEmpty { return busy }
         if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
+        if !showNotice.isEmpty { return showNotice }
         if !loaded { return "Looking for the TV…" }
         if notPaired { return "Not paired: run rimokon pair" }
         if !reachable { return "Can't reach the TV" }
@@ -426,10 +437,17 @@ final class Store: ObservableObject {
             appsMadeReachable = madeReachable
             guard r.ok, let s = JSON.object(r.out) else { return }
             appsChecked = s.bool("checked")
-            apps = s.list("apps").compactMap { a in
+            let favourites: [AppButton] = s.list("apps").compactMap { a in
                 guard a.bool("available"), !a.str("id").isEmpty else { return nil }
                 return AppButton(id: a.str("id"), label: a.str("label").isEmpty ? a.str("name") : a.str("label"))
             }
+            let shows: [AppButton] = s.list("shows").compactMap { item in
+                let name = item.str("name"), service = item.str("service")
+                guard !name.isEmpty, !service.isEmpty else { return nil }
+                return AppButton(id: "show:\(name)", label: name.replacingOccurrences(of: "_", with: " "),
+                                 show: name, room: key, service: service, appOnly: item.bool("app_only"))
+            }
+            apps = favourites + shows
         }
     }
 
@@ -493,7 +511,7 @@ final class Store: ObservableObject {
 
     /// Runs `beam args...`, saying what it does meanwhile and why it failed after. changesTV: what's
     /// on the TV is another once it's done.
-    func beam(_ args: [String], saying: String, changesTV: Bool = false) {
+    func beam(_ args: [String], saying: String, changesTV: Bool = false, notice: String = "") {
         busy = saying
         lastError = ""
         newAction()
@@ -504,13 +522,22 @@ final class Store: ObservableObject {
             if let change { endChange(change) }
             guard revision == selectionRevision else { return }
             busy = ""
-            if !r.ok { failed(r.reason) }
+            if !r.ok {
+                failed(r.reason)
+            } else if !notice.isEmpty {
+                showNotice = notice
+                showNoticeClear = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+                    Task { @MainActor in self?.showNotice = "" }
+                }
+            }
             refresh()
         }
     }
 
     /// An action begins: an earlier one's failure is no longer said.
     func newAction() {
+        showNotice = ""
+        showNoticeClear?.invalidate()
         latestTVMuteToken = nil
         actionError.clear()
         actionErrorClear?.invalidate()
@@ -685,6 +712,15 @@ final class Store: ObservableObject {
     /// On the TV its button was listed for (refreshApps pins the list the same way), saying
     /// why when it can't
     func openApp(_ app: AppButton) {
+        if let name = app.show {
+            guard !speakerMode, !tvID.isEmpty, app.room == appsFor, appsFor == tvID + "/" + tvKind,
+                  apps.contains(app) else { return }
+            let notice = app.appOnly ? (Locale.current.language.languageCode?.identifier == "ar"
+                ? "يفتح تطبيق \(app.service) فقط. اختر العرض من داخله."
+                : "Opening only \(app.service). Choose the show there.") : ""
+            beam(pinned(["show", name], to: tvID), saying: "Opening \(app.label)…", changesTV: true, notice: notice)
+            return
+        }
         beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…", changesTV: true)
     }
     func tvKey(_ action: String) {

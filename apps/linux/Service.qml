@@ -250,6 +250,7 @@ Item {
     }
     if (!pickedSpeaker) sonos = ({})
     apps = []
+    savedShows = []
     loaded = false
     _volume = -1
     _muted = -1
@@ -299,16 +300,18 @@ Item {
   // or remote is open (fastPolling), when the TV answers after a list made without it or
   // at most once a minute (beam keeps the TV's own list for 10 minutes).
   property var apps: []
+  property var savedShows: []
   property string _appsFor: ""      // the TV the buttons are for
   property bool _appsChecked: false
   property double _appsAt: 0
   property bool _appsMadeReachable: false   // the TV answered when the list was made
   property bool _appsForcePending: false    // asked for while one ran (apps in config.toml may have changed)
   readonly property var appButtons: apps.filter(function(a) { return a.available === true && a.id })
+  readonly property var launchButtons: appButtons.concat(savedShows)
   readonly property string _appsKey: String(tv.id || "") + "/" + String(tv.backend || "")
   function refreshApps(force) {
     var key = _appsKey
-    if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
+    if (key !== _appsFor) { apps = []; savedShows = [] }   // another TV: none of the old buttons may apply
     if (!canControlTV || speakerMode) return
     if (appsProcess.running) { if (force) _appsForcePending = true; return }
     // Once a minute; at once when a list made while the TV was away can now be checked
@@ -338,7 +341,7 @@ Item {
   // While something here changes what's on, its keys are gone, and a status asked for before or during
   // that doesn't bring them back. The next one says what's on.
   property bool videoStarting: false   // the remote's own YouTube (RemoteYouTube)
-  readonly property bool opening: actionAccepted && ["power", "app", "scene"].indexOf(actionKind) >= 0 || youtubeAccepted || videoStarting
+  readonly property bool opening: actionAccepted && ["power", "app", "scene", "show"].indexOf(actionKind) >= 0 || youtubeAccepted || videoStarting
   property int changes: 0
   onOpeningChanged: { changes++; contextual = {} }
   property var inputs: []
@@ -407,12 +410,13 @@ Item {
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
   function run(args, label, kind, untargeted) {
-    if (!canControlTV && ["power", "screen", "app", "key", "sleep", "use"].indexOf(kind) >= 0) return false
+    if (!canControlTV && ["power", "screen", "app", "show", "key", "sleep", "use"].indexOf(kind) >= 0) return false
     if (busy) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
       statusClear.restart()
       return false
     }
+    statusClear.stop()
     runningLabel = label || args.join(" ")
     actionKind = kind || ""
     actionStatus = strings.t("service.running").arg(runningLabel)
@@ -457,6 +461,14 @@ Item {
   }
   Timer { id: moveClear; interval: 20000; onTriggered: root.moveSaid = "" }
 
+  // As for apps, a button belongs to the room its list was made for.
+  property string showNotice: ""
+  function openShow(button) {
+    if (speakerMode || !tv.id || _appsKey !== _appsFor || (target && tv.id !== target) || button.room !== _appsKey) return
+    let args = targetedFor(tv.id, ["show", button.show])
+    if (run(args, strings.t("service.action.openApp").arg(button.label), "show", true))
+      showNotice = button.appOnly ? strings.t("service.action.appOnly").arg(button.service) : ""
+  }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 
@@ -624,7 +636,7 @@ Item {
     "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mqtt", "mute", "next", "notify", "off",
     "on", "open", "pair", "palette", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "show", "shows", "sonos",
     "speaker", "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch", "browse"
   ]
@@ -968,6 +980,9 @@ Item {
       try {
         let parsed = JSON.parse(appsOut.text)
         root.apps = Array.isArray(parsed.apps) ? parsed.apps : []
+        root.savedShows = (Array.isArray(parsed.shows) ? parsed.shows : []).map(function(s) {
+          return { room: forKey, show: s.name, label: root.tvLabel(s.name), service: s.service, appOnly: s.app_only === true }
+        })
         root._appsChecked = parsed.checked === true
       } catch (e) {}
     }
@@ -1016,7 +1031,8 @@ Item {
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
         root._tvPower = -1
       }
-      root.actionStatus = ""
+      root.actionStatus = code === 0 && root.actionKind === "show" ? root.showNotice : ""
+      if (root.actionStatus !== "") statusClear.restart()
       root.actionKind = ""
       root.actionAccepted = false
       delayedRefresh.restart()

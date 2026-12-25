@@ -198,8 +198,17 @@ func appParams(args []string) (rest []string, params device.Params, ok bool) {
 
 // app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
 func (c *command) app(ctx context.Context, args []string) int {
+	return c.launchApp(ctx, args, "")
+}
+
+// A saved show gives a single, more specific explanation on an app-only TV.
+func (c *command) launchApp(ctx context.Context, args []string, notice string) int {
 	if o, ok := c.drv.(device.AppOpener); ok {
-		return c.openApp(ctx, o, args)
+		code := c.openApp(ctx, o, args)
+		if code == 0 && notice != "" {
+			fmt.Fprintln(c.stdout, notice)
+		}
+		return code
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -246,12 +255,20 @@ func (c *command) app(ctx context.Context, args []string) int {
 			return code
 		}
 	}
+	return c.startApp(ctx, s, a, params, notice)
+}
+
+func (c *command) startApp(ctx context.Context, s device.Session, a device.App, params device.Params, notice string) int {
 	if err := c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error {
 		return s.Launch(ctx, a, params)
 	}); err != nil {
 		return c.gone("app", err)
 	}
-	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	if notice != "" {
+		fmt.Fprintln(c.stdout, notice)
+	} else {
+		fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	}
 	return 0
 }
 

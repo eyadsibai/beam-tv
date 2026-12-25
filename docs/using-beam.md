@@ -509,6 +509,23 @@ If a Samsung pairing prompt doesn't appear, open **Settings > General > External
 
 On Samsung models that provide an app inventory in Developer Mode, add `sdb = true` to the TV's table in the config to have `rimokon apps --all` read it. Put Tizen Studio's `sdb` on `PATH` and connect from that computer with `sdb connect TV_IP:26101` using the address in Rimokon's config. This uses your existing SDB connection. Some sideloaded apps have only a Tizen ID in the inventory.
 
+### A button for a film, a series or a clip
+
+Copy a public **title** link. Run `rimokon shows add family`, then paste the link at the hidden prompt. Use up to 64 lowercase English or Arabic letters, digits and underscores. For example, `rimokon shows add سهرة_العائلة` makes a button labelled “سهرة العائلة”. The phone page and Omarchy bar turn `movie_night` into “movie night”. Each room uses its own TV. On the Linux and Mac remotes, buttons sit beside your favourites. Use **More** when the row fills. Hover to see a long name. A tap tells you if only the app opened.
+
+- `rimokon shows` lists names and services. `rimokon show family` opens the button. Choose a room with `rimokon -t den show family`. A scene can include a line like `show family`.
+- `rimokon shows remove family` removes it. To change a button, remove it and save it again. Saving a name that another button uses is refused. A scene can have the same name, since `rimokon show family` always asks for the saved show.
+- From a script, feed one line on stdin. Give `--kind movie`, `--kind series` or `--kind episode` for Netflix, or `--kind movie` for a Disney+ film. Leave the kind out if unsure. Never put the link on the command line.
+
+| What you paste | What the TV gets |
+|---|---|
+| A YouTube watch, Shorts or youtu.be link | A video request on LG, Samsung, Android TV and Roku. An ad or a sign-in prompt can come first. |
+| A Netflix title or watch link | Android TV gets a title request. Roku needs the kind and the right ID (use a watch link for an episode). Samsung opens the app. LG movies are experimental, **not tried on a real TV yet**. Other LG titles open the app. |
+| A Disney+ video link ending in a UUID | Roku can request a movie when you choose movie. Otherwise it opens the app. Browse links are different and are refused. |
+| A public Shahid title, Prime Video detail page or Plex page on watch.plex.tv | Opens the app only, where available. Choose the title yourself there. Private Plex server links are refused. |
+
+“Asked Netflix to open it” means the TV accepted a request. The app can still show its home page, a profile choice or a different title. An **app only** button always opens just the service and tells you why. See [saved shows in the settings](configuration.md#saved-shows). The buttons use the accounts already on the TV.
+
 ### Volume limits and app startup levels
 
 Rimokon can keep the volume down at night. Set the loudest volume for a TV or speaker between two times, and every command, scene and remote of Rimokon's keeps to it: a request for more is refused, with the highest level allowed. You can also give an app the volume it starts with. [How to set them](configuration.md#volume-limits).

@@ -65,6 +65,10 @@ func fieldKind(table, key string) string {
 		case "port":
 			return "port"
 		}
+	case "show":
+		if key == "id" || key == "service" {
+			return "string"
+		}
 	case "library":
 		switch key {
 		case "kind", "url", "user", "server":
@@ -72,6 +76,13 @@ func fieldKind(table, key string) string {
 		}
 	}
 	return ""
+}
+
+func validRecordName(table, name string) bool {
+	if table == "show" {
+		return ShowName(name)
+	}
+	return isName(name)
 }
 
 func tablePrefix(table string) string {
@@ -82,6 +93,8 @@ func tablePrefix(table string) string {
 		return SpeakerPrefix
 	case "library":
 		return LibraryPrefix
+	case "show":
+		return ShowPrefix
 	}
 	return ""
 }
@@ -113,7 +126,7 @@ func environmentAlias(key string) bool {
 	case "BEAM_TV_HOST", "BEAM_TV_KIND", "BEAM_SONOS_HOST", "BEAM_SONOS_NAME", "BEAM_SONOS_PORT", "BEAM_SPEAKER_KIND", "BEAM_SPEAKER_OPTS":
 		return false
 	}
-	for _, prefix := range []string{TVPrefix, SpeakerPrefix, SonosPrefix, LibraryPrefix} {
+	for _, prefix := range []string{TVPrefix, SpeakerPrefix, SonosPrefix, LibraryPrefix, ShowPrefix} {
 		if strings.HasPrefix(key, prefix) {
 			return true
 		}
@@ -263,7 +276,7 @@ func orderedKeys(m map[string]any, order map[string]int, parent ...string) []str
 func parseRecord(table, name string, fields map[string]any, order map[string]int) (*Dict, []string) {
 	record := NewDict()
 	for _, field := range orderedKeys(fields, order, table, name) {
-		if field == "extra" {
+		if field == "extra" && table != "show" {
 			extra, ok := fields[field].(map[string]any)
 			if !ok {
 				return nil, []string{field}
@@ -291,6 +304,9 @@ func parseRecord(table, name string, fields map[string]any, order map[string]int
 			}
 		}
 		record.Set(field, s)
+	}
+	if table == "show" && !savedShow(record).Valid() {
+		return nil, []string{"id"}
 	}
 	return record, nil
 }
@@ -323,7 +339,7 @@ func parseTOML(path, text string) (*Dict, error) {
 			}
 			for _, name := range orderedKeys(m, order, key) {
 				fields, ok := m[name].(map[string]any)
-				if !isName(name) || !ok {
+				if !validRecordName(key, name) || !ok {
 					return bad(key, name)
 				}
 				record, field := parseRecord(key, name, fields, order)

@@ -218,6 +218,7 @@ header{display:flex;align-items:center;gap:12px}
 
   <section class="group" id="apps-card" aria-label="Apps">
     <span class="label">Apps</span>
+    <div class="apps" id="shows" hidden aria-label="Saved shows"></div>
     <div class="apps" id="apps"></div>
   </section>
 
@@ -606,8 +607,19 @@ function render(s) {
   });
 
   // Your favourites (BEAM_APPS) that this TV can open
+  const shows = s.shows || [];
   const apps = s.apps || [];
-  $("apps-card").hidden = !apps.length;
+  $("apps-card").hidden = !apps.length && !shows.length;
+  $("shows").hidden = !shows.length;
+  rebuild("shows", shows, a => [tv.id, a.name, a.service], a => {
+    const label = a.name.replace(/_/g, " ");
+    const b = el("button", { type: "button", dir: "auto", title: label + " · " + a.service }, label);
+    b.addEventListener("click", async () => {
+      const result = await act("show", { tv: tv.id, name: a.name });
+      if (result && result.data) toast(result.data);
+    });
+    return b;
+  });
   rebuild("apps", apps, (a) => [a.id, a.label], (a) => {
     const b = el("button", { type: "button" }, a.label);
     b.addEventListener("click", () => act("app", { app: a.id }));
@@ -774,7 +786,7 @@ function showAbilities(s, speaker, apps) {
   $("do-search").hidden = !canType;
   canTvSearch = tv.can_youtube_search === true;
   syncTextButtons();
-  $("apps-card").hidden = speaker || !apps.length;
+  $("apps-card").hidden = speaker || !(apps.length || (s.shows || []).length);
   $("type-card").hidden = speaker || tv.can_cast === false && !canType;   // it's for links too
   $("foot").textContent = tv.can_cast === false && canType ? `Videos can't be cast to a ${tv.kind_name} TV; a YouTube link opens in its own app.` :
     tv.can_cast === false ? `This TV is controlled over ${tv.kind_name}: power, volume and the keys it accepts.` :

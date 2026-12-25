@@ -163,6 +163,18 @@ A speaker table can be configured on its own. No TV table or default TV is requi
 - Address overrides such as `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER` and `CAST_HOST` are intended for individual commands. Existing permitted extension keys can be kept as strings in `[environment]`, including unknown plain settings and proxy variables with their exact (uppercase or lowercase) names. Saved address overrides apply regardless of the selected TV; the converter warns about them and lists preserved extension keys by name. Test and authorization variables and operating-system variables such as `HOME`, `PATH` and `XDG_*` belong in the process environment.
 - Pairing keys and library tokens remain in the private `keys/` directory next to the user config. Keep them out of dotfiles. Restart a running caster with `rimokon cast quit` to apply changed caster settings. After upgrading or moving the checkout, the caster notices its old service and restarts when safe.
 
+### Saved shows
+
+`rimokon shows add family` saves a table for the button. Keep the table after any top-level settings. A button works on any configured TV that can open its app. Its name is also the name used in a scene.
+
+```toml
+[show.family]
+service = "Netflix"
+id = "movie:81411100"
+```
+
+Only the service and the public title ID are stored. The optional prefix distinguishes a Netflix movie, series or episode, or a Disney+ movie. The name and ID can reveal what you watch. The pasted link, tracking parameters and login details stay out of the file. [Which links to use and what each TV can open](using-beam.md#a-button-for-a-film-a-series-or-a-clip).
+
 ### Activities
 
 Activities read existing files under `scenes/`. Save a TV address, pair the TV,

@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".
@@ -369,6 +370,18 @@ type CodePairer interface {
 // argument, a feature that isn't set up) is, and what goes another way than the session's
 // (an Android TV's network debugging) opens no session. Their errors are said in the
 // kind's voice, exit 1.
+
+// ShowOpener runs a saved title on a Driver (Android) or an open Session.
+// The CLI checks the title and the kind's TitleLink before connecting.
+type ShowOpener interface {
+	OpenShow(context.Context, shows.Title) error
+}
+
+// PreparedShowOpener can select a transport before applying the same
+// startup volume as a normal app launch.
+type PreparedShowOpener interface {
+	OpenShowPrepared(context.Context, shows.Title, func(context.Context, Session, App, func(context.Context) error) error) error
+}
 
 // AppOpener is a Driver that opens the app the user's words name: beam app. words are as
 // given, at least one of them.

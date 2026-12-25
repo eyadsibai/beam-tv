@@ -50,6 +50,7 @@ struct AppTests {
         ("another TV's answer", anotherTVsAnswer),
         ("what a schedule does next", comingUp),
         ("a key for what's on the TV", whatsOn),
+        ("a saved show beside an app changes the TV", savedButton),
         ("a late answer from the app before", lateAnswer),
         ("a video that starts", videoStarting),
         ("the TV's inputs", inputs),
@@ -225,6 +226,47 @@ struct AppTests {
         Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: another)
         try await asked(remote)
         try check(!remote.offers("search_youtube"), "another TV's key")
+    }
+
+    @MainActor
+    static func savedButton() async throws {
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: Fake.youtube)
+        Fake.buttonList([["name": "family_night", "service": "Netflix", "app_only": true],
+                         ["name": "news", "service": "Netflix", "app_only": false]])
+        let store = try await opened(polls: false)
+        try check(store.offers("search_youtube"), "there was no old strip key to clear")
+        store.refreshApps(force: true)
+        try await until("a favourite and both saved buttons") { store.apps.count == 3 }
+        let cards = store.apps
+        try check(cards.map(\.label) == ["Netflix", "family night", "news"], "title labels missing")
+        try check(Set(cards.map(\.id)).count == 3, "service or app ID used as a saved button key")
+        Fake.clear()
+        var old = cards[1]
+        old.room = "previous/lg"
+        store.openApp(old)
+        try check(store.busy.isEmpty, "a button from the old room was sent")
+        Fake.hold("show")
+        defer { Fake.letGo("show") }
+        store.openApp(cards[1])
+        try await until("saved show to be asked for") { Fake.held("show") }
+        try check(Fake.actions() == ["-t =living show family_night"], "the wrong TV or something besides the name was passed")
+        try check(!store.offers("search_youtube"), "an old strip key survived a show launch")
+        store.refresh()
+        try await until("a status during launch") { !store.refreshing }
+        try check(!store.offers("search_youtube"), "a poll brought search back during launch")
+        Fake.letGo("show")
+        try await until("the show command to finish") { store.busy.isEmpty }
+        try check(store.statusLine.contains("Netflix") && (store.statusLine.contains("only") || store.statusLine.contains("فقط")), "the fallback wasn't explained")
+        Fake.clear()
+        Fake.hold("app")
+        defer { Fake.letGo("app") }
+        store.openApp(cards[0])
+        try await until("the app button to be pressed") { Fake.held("app") }
+        Fake.letGo("app")
+        try await until("Netflix to open") { store.busy.isEmpty }
+        try check(!store.statusLine.contains("only") && !store.statusLine.contains("فقط"),
+                  "the app-only notice stuck to another press")
+        try check(Fake.actions() == ["-t =living tv app family_night"], "an app turned into a show")
     }
 
     /// Asked for before another app was opened, or while it opens.
@@ -545,12 +587,18 @@ enum Fake {
 
     static func reset() {
         clear()
+        try? FileManager.default.removeItem(atPath: home + "/apps.json")
         try? FileManager.default.removeItem(atPath: home + "/pipe.pid")
-        for what in ["status", "inputs", "app", "youtube"] { letGo(what) }
+        for what in ["status", "inputs", "app", "youtube", "show"] { letGo(what) }
         answer(volume: 12)
         cast(["state": "idle"])
         let rows: [[String: Any]] = [["id": "HDMI_1", "label": "Console", "connected": true], ["id": "HDMI_2", "connected": false]]
         write("inputs.json", rows)
+    }
+
+    // The app ID deliberately coincides with a saved button's name.
+    static func buttonList(_ shows: [[String: Any]]) {
+        write("apps.json", ["apps": [["id": "family_night", "available": true, "label": "Netflix"]], "shows": shows])
     }
 
     /// The next answer waits, as it is when it's asked for, until letGo.

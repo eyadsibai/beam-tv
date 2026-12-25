@@ -60,6 +60,7 @@ type Beam struct {
 
 	apps          []button  // the app buttons, and the TV they're for
 	appsFor       [2]string // (kind, id)
+	shows         []any     // the displayed TV’s buttons, last read by status
 	appsAt        time.Time // zero: never
 	appsLoading   bool
 	appsGen       int  // one up when the TV changes: only that lookup's answer is kept
@@ -204,6 +205,7 @@ func (b *Beam) status() object {
 	// destination, changing rooms or caching the possibly stale report.
 	if changing || seq != b.request {
 		delete(state, "contextual")
+		delete(state, "shows")
 		state["apps"] = []button{}
 		if b.appsFor == [2]string{kind, id} {
 			state["apps"] = b.apps
@@ -221,6 +223,7 @@ func (b *Beam) status() object {
 		return state
 	}
 	b.bindStrip(state, tv, seq)
+	b.shows, _ = state["shows"].([]any)
 	if kind == "" || b.strip.Mode == remotecontrol.SpeakerOnly {
 		state["apps"] = []button{}
 	} else {
@@ -348,6 +351,7 @@ func (b *Beam) forgetTV() {
 	b.endQueues()
 	b.closePipe()
 	b.kind, b.id = "", ""
+	b.shows = nil
 }
 
 // tvs is beam tvs --json: a row for each TV set up; nil when it's something else.

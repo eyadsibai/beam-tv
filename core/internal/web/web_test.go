@@ -638,3 +638,66 @@ func TestTheKeyByEitherHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestShowActionOnlyUsesTheDisplayedNameAndExactTV(t *testing.T) {
+	f, b := newFake(t)
+	defer b.Close()
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false},{"name":"bedtime","service":"Netflix","app_only":true}]}`
+	f.apps = "[]"
+	shown(t, b)
+	launch := actions["show"]
+	if launch == nil {
+		t.Fatal("phone has no action for a saved show")
+	}
+	for _, body := range []object{{"tv": "den", "name": "movie"}, {"tv": "living", "name": "other"}, {"tv": "living", "name": "--help"}, {"tv": "living", "name": "https://netflix.com/title/123"}} {
+		if got, err := launch(b, body); err == nil || got.ok {
+			t.Fatalf("accepted %#v", body)
+		}
+	}
+	got, err := launch(b, object{"tv": "living", "name": "movie"})
+	if err != nil || !got.ok {
+		t.Fatalf("show button: %+v %v", got, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var opened []string
+	for _, cmd := range f.ran {
+		if strings.Contains(cmd, " show ") {
+			opened = append(opened, cmd)
+		}
+	}
+	if !slices.Equal(opened, []string{"beam -t =living show movie"}) {
+		t.Fatalf("sent %q", opened)
+	}
+	if !strings.Contains(string(page), `act("show",`) || !strings.Contains(string(page), `s.shows`) || strings.Contains(string(page), `a.app_only`) {
+		t.Error("phone must launch the show by name without marking every app-only button")
+	}
+}
+
+func TestShowTapDoesNotWaitForASlowTVStatus(t *testing.T) {
+	f, b := newFake(t)
+	defer b.Close()
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"فيلم_العائلة","service":"Netflix","app_only":false}]}`
+	f.apps = "[]"
+	shown(t, b)
+	b.forgetStatus()
+	var waited time.Duration
+	b.run1 = func(argv []string, timeout time.Duration, input string) (bool, string) {
+		if argv[len(argv)-1] == "--remote-controls" {
+			start := time.Now()
+			time.Sleep(time.Second)
+			waited = time.Since(start)
+		}
+		return f.run(argv, timeout, input)
+	}
+	start := time.Now()
+	got, err := actions["show"](b, object{"tv": "living", "name": "فيلم_العائلة"})
+	if !got.ok || err != nil || waited != 0 {
+		t.Fatalf("tap to command %s, including %s of unnecessary status, response %+v, %v", time.Since(start), waited, got, err)
+	}
+	t.Logf("tap to command on fake with a one-second status: %s", time.Since(start))
+	b.forgetTV()
+	if _, err := actions["show"](b, object{"tv": "living", "name": "فيلم_العائلة"}); err == nil {
+		t.Error("used the old button after switching TV")
+	}
+}

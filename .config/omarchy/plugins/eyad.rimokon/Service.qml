@@ -20,6 +20,7 @@ Item {
   property var sonos: ({})
   property var screen: ({})
   property var scenes: []
+  property var shows: []
   property string lastError: ""
   property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
@@ -353,6 +354,7 @@ Item {
     takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
+    shows = parsed.shows || []
     now = Date.now()
     // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
     var at = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN
@@ -434,6 +436,10 @@ Item {
   }
   Timer { id: moveClear; interval: 20000; onTriggered: root.moveSaid = "" }
 
+  function openShow(name) {
+    if (tv.id && canControlTV && !speakerMode)
+      run(targetedFor(tv.id, ["show", name]), tvLabel(name), "show", true)
+  }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
   function screenOnTv() { run(["tv", "screen", "on"], strings.t("service.action.tvScreenOn"), "power") }
@@ -530,7 +536,7 @@ Item {
     "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mqtt", "mute", "next", "notify", "off",
     "on", "open", "pair", "palette", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "show", "shows", "sonos",
     "speaker", "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch", "browse"
   ]
@@ -718,7 +724,8 @@ Item {
         root.moveEnded(code, code === 0 ? actionOut.text : actionErr.text)
         root.actionStatus = ""
       } else if (code === 0) {
-        root.actionStatus = ""
+        root.actionStatus = root.actionKind === "show" ? String(actionOut.text || "").trim() : ""
+        if (root.actionStatus) statusClear.restart()
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))

@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -38,7 +39,7 @@ var actions = map[string]func(*Beam, object) (answer, error){
 	"inputs": (*Beam).inputs,
 	"status": func(b *Beam, _ object) (answer, error) { return answer{ok: true, data: b.status()}, nil },
 	"power":  (*Beam).power, "sleep": (*Beam).sleep, "key": (*Beam).key, "media": (*Beam).media,
-	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
+	"volume": (*Beam).volume, "app": (*Beam).app, "show": (*Beam).show, "scene": (*Beam).scene, "use": (*Beam).use,
 	"type": (*Beam).typeText, "search": (*Beam).search, "tvsearch": (*Beam).tvSearch,
 	"youtube": (*Beam).youtube, "link": (*Beam).link, "cast": (*Beam).cast, "move": (*Beam).move,
 	"present": (*Beam).present,
@@ -229,6 +230,29 @@ func (b *Beam) app(body object) (answer, error) {
 	}
 	defer b.beginChange()()
 	return ran(b.beam(usual, "", "tv", "app", id))
+}
+
+// show accepts only a button the owner sees. Pin its room even if the
+// current TV changes between checking status and starting the child.
+func (b *Beam) show(body object) (answer, error) {
+	name, id := word(body, "name"), word(body, "tv")
+	// Use the buttons already sent to the phone. A status request here
+	// can wait seconds for a slow TV. The CLI checks current settings again.
+	b.mu.Lock()
+	known := id == b.id && slices.ContainsFunc(b.shows, func(value any) bool {
+		button, _ := value.(object)
+		return word(button, "name") == name
+	})
+	b.mu.Unlock()
+	if id == "" || !config.ShowName(name) || !known {
+		return answer{}, badRequest("unknown show on this TV")
+	}
+	defer b.beginChange()()
+	ok, msg := b.run(b.argv("="+id, "show", name), youtubeTimeout, "")
+	if !ok {
+		return ran(false, msg)
+	}
+	return answer{ok: true, data: msg}, nil
 }
 
 // scene runs a scene. One named like one of beam's commands can't: beam would run the command,

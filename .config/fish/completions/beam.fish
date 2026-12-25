@@ -164,6 +164,8 @@ complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a schedule -d 'Recurring actions (Linux)'
 complete -c beam -n __beam_needs_command -a youtube -d 'Play a YouTube video, or search YouTube'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
+complete -c beam -n __beam_needs_command -a show -d 'Ask this TV to open a saved show'
+complete -c beam -n __beam_needs_command -a shows -d 'Save, list or remove the shows on the remote'
 complete -c beam -n __beam_needs_command -a app -d 'Open an app (no name: list them)'
 complete -c beam -n __beam_needs_command -a close -d 'Close an app, back to what was on'
 complete -c beam -n __beam_needs_command -a input -d 'List the TV\'s inputs, or switch to one'
@@ -432,6 +434,9 @@ complete -c beam -n '__beam_at activity 0' -a 'status stop forget (__beam_scenes
 complete -c beam -n '__beam_at activity 1' -l plan -d 'Review without sending'
 complete -c beam -n '__beam_at activity 1' -l keep -d 'Keep the room as it is'
 complete -c beam -n '__beam_at mqtt 0' -a 'review install remove withdraw'
+complete -c beam -n '__beam_at shows 0' -a 'add remove'
+complete -c beam -n '__beam_at shows; and test (__beam_args)[2] = add; and test (count (__beam_args)) -ge 3' -l kind -x -a 'movie series episode' -d 'Title kind on Netflix, or movie on Disney+'
+
 complete -c beam -n '__beam_at agents 0' -a 'install status remove'
 complete -c beam -n '__beam_at agents; and contains -- (__beam_args)[2] install remove' -a 'claude codex gemini opencode shared claude-desktop cursor vscode'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene

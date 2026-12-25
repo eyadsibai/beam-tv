@@ -12,6 +12,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
@@ -228,4 +229,53 @@ func loopback(h string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip.IsLoopback() // (nil, for a name, isn't)
+}
+
+func canLinkTitle(t shows.Title) bool { return t.Service == "Netflix" }
+
+// OpenShow takes no link or package from the caller. The source parameter
+// distinguishes a title request from resuming the last programme.
+func (d *Driver) OpenShowPrepared(ctx context.Context, t shows.Title, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
+	if !t.Valid() {
+		return device.Unsupported("open that title")
+	}
+	_, id := t.Parts()
+	var link string
+	switch t.Service {
+	case "Netflix":
+		link = "https://www.netflix.com/title/" + id + "?source=30"
+	case "YouTube":
+		link = "https://www.youtube.com/watch?v=" + id
+	default:
+		return device.Unsupported("open that title")
+	}
+	if d.adb() {
+		tv, err := d.adbDevice(ctx, "opening a show", adbTimeout)
+		if err != nil {
+			return err
+		}
+		a := device.App{ID: apps.Find(t.Service).AndroidTV, Name: t.Service}
+		return prepare(ctx, nil, a, func(ctx context.Context) error {
+			pkg := a.ID
+			// Only this package may handle VIEW. Never retry an unscoped intent.
+			cmd := shellLine([]string{"am", "start", "-a", "android.intent.action.VIEW", "-d", link, "-p", pkg})
+			reply, err := tv.runWith(ctx, tv.timeout, cmd+" </dev/null; exit $?\n", "shell", "sh")
+			if err != nil {
+				return err
+			}
+			if amErrorRe.Match(reply.stdout) || amErrorRe.Match(reply.stderr) {
+				return errAdb("the TV refused the show link")
+			}
+			return nil
+		})
+	}
+	// Remote v2 has no package field. Send only the canonical link above.
+	s, err := d.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return prepare(ctx, s, device.App{ID: apps.Find(t.Service).AndroidTV, Name: t.Service}, func(ctx context.Context) error {
+		return s.launch(ctx, link, "the saved show", nil)
+	})
 }

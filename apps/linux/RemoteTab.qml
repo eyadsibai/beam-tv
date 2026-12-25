@@ -246,28 +246,65 @@ ColumnLayout {
     }
   }
 
+  // Use the favourite row's original height, even for a long name
+  // whose fallback font has taller glyphs. The room for text is horizontal.
+  Button {
+    id: favouriteSize
+    visible: false
+    text: "TV"
+    iconText: "󰻏"
+    fontFamily: remote.fontFamily
+  }
+
   // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
   GridLayout {
     Layout.fillWidth: true
+    id: favourites
+    // Never add a row for shows. Leave the strip, arrows and power
+    // where they were, including when all four spots were taken.
+    readonly property var entries: remote.svc.launchButtons
+    readonly property int capacity: Math.max(1, Math.ceil(remote.svc.appButtons.length / 4)) * 4
+    readonly property bool paging: remote.svc.savedShows.length > 0 && entries.length > capacity
+    readonly property int step: capacity - 1
+    readonly property int pages: Math.ceil(entries.length / step)
+    property int page: 0
+    onEntriesChanged: page = 0
     visible: !remote.keysOnly && appRepeater.count > 0   // CEC can't open apps
-    columns: Math.max(1, Math.min(4, appRepeater.count))
+    columns: Math.max(1, Math.min(4, entries.length))
     columnSpacing: Style.space(4)
     rowSpacing: Style.space(4)
     Repeater {
       id: appRepeater
-      model: remote.svc.appButtons
+      model: favourites.paging ? favourites.entries.slice(favourites.page * favourites.step, (favourites.page + 1) * favourites.step)
+        : favourites.entries
       Button {
         required property var modelData
         Layout.fillWidth: true
         Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        Layout.preferredHeight: favouriteSize.implicitHeight
         text: modelData.label
-        iconText: modelData.icon || "󰻏"   // a TV with a play button when beam has no icon
-        tooltipText: strings.t("remote.app.open").arg(modelData.label)
+        iconText: modelData.show ? "" : modelData.icon || "󰻏"   // a TV with a play button when beam has no icon
+        tooltipText: modelData.show ? strings.t("remote.app.show").arg(modelData.label).arg(modelData.service)
+          : strings.t("remote.app.open").arg(modelData.label)
         bordered: true
         foreground: remote.foreground
         fontFamily: remote.fontFamily
-        onClicked: remote.svc.openApp(modelData.id, modelData.label)
+        onClicked: modelData.show ? remote.svc.openShow(modelData) : remote.svc.openApp(modelData.id, modelData.label)
       }
+    }
+    Button {
+      visible: favourites.paging
+      Layout.fillWidth: true
+      Layout.preferredWidth: 1
+      Layout.minimumWidth: 0
+      Layout.preferredHeight: favouriteSize.implicitHeight
+      text: strings.t("remote.app.more")
+      tooltipText: strings.t("remote.app.next").arg(favourites.page + 1).arg(favourites.pages)
+      bordered: true
+      foreground: remote.foreground
+      fontFamily: remote.fontFamily
+      onClicked: favourites.page = (favourites.page + 1) % favourites.pages
     }
   }
 

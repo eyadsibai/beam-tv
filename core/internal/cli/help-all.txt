@@ -75,6 +75,13 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon apps [--json] [--refresh]
                               your favourite apps (apps in config.toml) and which of them this TV can open
   rimokon apps --all [--json]  the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
+= show: ask this TV to open a saved show
+  rimokon show NAME           open the title, or just its app if this TV can't
+= shows: save, list or remove the shows on the remote
+  rimokon shows               your saved shows and their apps
+  rimokon shows add NAME [--kind movie|series|episode]
+                              paste a public title link at the prompt or on stdin
+  rimokon shows remove NAME   forget the button
 = app: open an app (no name: list them)
   rimokon app [<name|id>] [--params JSON]
                               open an app on the TV (rimokon app netflix); on LG, with no name,

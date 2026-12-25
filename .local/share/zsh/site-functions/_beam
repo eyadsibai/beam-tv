@@ -66,6 +66,8 @@ _beam_commands() { # sets cmds, the caller's, to list $1
       'schedule:recurring actions (Linux)'
       'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)'
       'apps:your favourite apps and which this TV can open'
+      'show:ask this TV to open a saved show'
+      'shows:save, list or remove the shows on the remote'
       'app:open an app (no name: list them)'
       'close:close an app, back to what was on'
       'input:list the TV'\''s inputs, or switch to one'
@@ -578,6 +580,14 @@ _beam_main() {
         compadd migrate move
       elif [[ $words[i+1] == migrate && $PREFIX == -* ]]; then
         compadd -- --print
+      fi ;;
+    shows)
+      if (( n == 1 )); then
+        compadd add remove
+      elif [[ $words[i+1] == add ]]; then
+        if (( n == 3 )); then compadd -- --kind
+        elif (( n == 4 )) && [[ $words[i+3] == --kind ]]; then compadd movie series episode
+        fi
       fi ;;
     library)
       _beam_commands library

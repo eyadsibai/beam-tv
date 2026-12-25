@@ -38,11 +38,13 @@ case "$*" in
     printf '%s\n' "$answer"
     ;;
   *'tv app '*) held app ;;
+  *'show '*) held show ;;
   *'tv youtube --stdin') held youtube ;;
   'speakers --json') cat "$HOME/speakers.json" ;;
   'tvs --json') cat "$HOME/tvs.json" ;;
   *' move ='*) cat "$HOME/move-says"; exit "$(cat "$HOME/move-code")" ;;
-  *'apps --json') echo '{"checked": true, "apps": []}' ;;
+  *'apps --json') if [ -e "$HOME/apps.json" ]; then cat "$HOME/apps.json"; exit 0; fi
+                   echo '{"checked": true, "apps": []}' ;;
   *'tv pipe'*)
     echo '{"target": {"id": "living", "endpoint": "receiver-a:3001"}}'
     echo '{"ready": true}'
@@ -86,6 +88,16 @@ func TestMacFake(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs.Wait().Want(0, `[{"id": "HDMI_1"}]`+"\n", "") // as it was asked for
+	const available = `{"checked":true,"apps":[],"shows":[{"name":"family_night","service":"Netflix","app_only":true}]}`
+	h.File("apps.json", available, 0600)
+	h.Run("rimokon", "-t", "=living", "apps", "--json").Want(0, available, "")
+	h.File("hold-show", "", 0600)
+	opening := h.Program("rimokon", "-t", "=living", "show", "family_night")
+	h.Within(5*time.Second, "the saved title to wait", func() bool { _, err := os.Stat(h.Path("held-show")); return err == nil })
+	if err := os.Remove(h.Path("hold-show")); err != nil {
+		t.Fatal(err)
+	}
+	opening.Wait().Want(0, "", "")
 	h.Run("cast", "next").Want(0, "", "")
 	h.File("cast.json", "{}\n", 0o600)
 	watch := h.Program("cast", "watch")
@@ -102,7 +114,7 @@ func TestMacFake(t *testing.T) {
 		t.Error(err)
 	}
 	const want = "-s =kitchen status --json --target\nstatus --json --target --remote-controls\n-t =living mute\n-t =living move =den\n-t =living tv pipe --target\n" +
-		"-t =living tv input --json\ncast next\n"
+		"-t =living tv input --json\n-t =living apps --json\n-t =living show family_night\ncast next\n"
 	if got := written(t, h.Path("calls")); got != want {
 		t.Errorf("it wrote down %q", got)
 	}
