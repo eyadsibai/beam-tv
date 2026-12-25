@@ -132,7 +132,7 @@ var kindNames = []struct {
 		"shared/config/dict.go Dict.Record: sonos",
 		"shared/config/edit.go LinkSpeaker: sonos sonos",
 		"shared/config/legacy.go convertLegacy: sonos sonos sonos",
-		"shared/config/settings.go linkFields: sonos",
+		"shared/config/merge.go linkFields: sonos",
 		"shared/config/setup.go SpeakerSetting: sonos",
 		"shared/config/toml.go parseRecord: sonos",
 		"shared/config/toml_edit.go editTOMLRecord: sonos sonos sonos",

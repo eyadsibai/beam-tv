@@ -396,19 +396,6 @@ func othersThan(keys []string, text string) []string {
 	return left
 }
 
-// put writes text to path, all of it or none.
-func put(path, text string, mode fs.FileMode) error {
-	tmp, err := beside(path, text, mode)
-	if err != nil {
-		return err
-	}
-	if err := rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
 // restoreTOML restores only the TV and default changed by setup. Unrelated
 // edits made during pairing, including comments, remain in their original form.
 func (f fileBefore) restoreTOML(tv string, use bool, text string, mode fs.FileMode) error {
