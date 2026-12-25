@@ -13,6 +13,8 @@ On Ubuntu, Debian and Fedora there are `.deb` and `.rpm` packages on the release
 
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimokon mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-rimokon-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 
+For a tour without hardware, ask the user to run `rimokon demo` and enter commands at its `demo>` prompt. Its private browser link controls the same simulated TV and speaker. Only the bundled `sample.mp4` plays. The demo never uses real devices or settings. Other terminals still control the user's devices.
+
 When the user asks how to set up another AI assistant, `rimokon agents` shows installed copies. `rimokon agents install` adds or updates this skill and prints MCP settings. Ask before installing or removing anything. Codex, Gemini CLI and OpenCode share a copy, so `rimokon agents remove codex` affects all three.
 
 ## First, look
@@ -107,7 +109,7 @@ If a command fails with "isn't available on ..." or "unknown command", tell the 
 
 For a local message picture, use `rimokon message --save picture.png --stdin` and pass the text on stdin. FFmpeg with libass (on a Mac: `brew install ffmpeg-full`) renders the PNG without reading the TV settings or connecting to a device. Choose `--size small|medium|large`, `--font rounded` or a custom font, and contrasting hex colours if requested.
 
-Only show a full-screen message when the user requests it. Send the approved text on stdin to `rimokon -t living message --stdin`, substituting the exact TV name. The TV must already be on and support DLNA or Google Cast. Playback needs libx264. The default is 15 seconds, with `--for` from `5s` to `10m`. Use `rimokon -t living message --clear` to end it early. Ask before interrupting a film with `--over`. It pauses and resumes a single Rimokon film on that TV and refuses a broadcast. Other apps may need Play again. Exit 3 means the TV was off or unreachable before sending. Leave it off. Exit 1 may mean the message appeared, so don't retry automatically. Do not schedule messages.
+Only show a full-screen message when the user requests it. Send the approved text on stdin to `rimokon -t living message --stdin`, substituting the exact TV name. The TV must already be on and support DLNA or Google Cast. Playback needs libx264. The default is 15 seconds, with `--for` from `5s` to `10m`. Use `rimokon -t living message --clear` to end it early. Ask before interrupting a film with `--over`. It pauses and resumes a single Rimokon film on that TV and refuses a broadcast. Other apps may need Play again. Exit 3 means the TV was off or unreachable before sending. Leave it off. Exit 1 may mean the message appeared, so don't retry automatically. Schedule one only when the user asks for that (Linux): `rimokon schedule add daily 20:50 --zone Europe/London -t '=living' message "TEXT"`. It takes no options and never pauses a film. A TV that was off gives the last result `TV off`.
 
 For a visual screen check, tell the user to run `rimokon test-screen` in a terminal, after finishing any cast and running `rimokon cast quit`. They step through generated patterns by typing next or prev and stop when done. It cannot diagnose or repair panel defects. On LG, `rimokon test-screen --panel-care` opens settings for the user to choose the TV's own panel care.
 

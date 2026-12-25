@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
@@ -172,6 +173,9 @@ func (r *remote) keys(ctx context.Context, read term.Read) (quit bool, err error
 		}
 		if err := flush(); err != nil {
 			return false, err
+		}
+		if k == "\x03" && demomode.Active() != nil {
+			return true, demomode.ErrInterrupted
 		}
 		if k == "\x03" || k == "\x04" {
 			return true, nil
@@ -371,6 +375,9 @@ func (r *remote) run(ctx context.Context, pointer *pointerWatch, input *term.Key
 		r.mu.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err() // the press failed because the sockets were aborted
+		}
+		if errors.Is(err, demomode.ErrInterrupted) {
+			return err
 		}
 		if err != nil && pointerLost() {
 			return pointer.gone()

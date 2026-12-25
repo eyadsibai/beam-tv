@@ -3,11 +3,17 @@
 package caster
 
 import (
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
 	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
@@ -154,4 +160,44 @@ func TestBroadcastKeepsAServiceOfThisBuild(t *testing.T) {
 	equal(t, f.pid(), pid)
 	equal(t, f.services(), []int{pid})
 	equal(t, strings.Count(f.daemonLog(), "cast daemon on :"), 1)
+}
+
+const mediaStop = 86 // KEYCODE_MEDIA_STOP
+
+// TestBroadcastYouTubeOnAnAndroidTV: with no cast setting it opens the link in its own YouTube app, as
+// rimokon tv youtube has it do (#861). The program and the TV are the real one and a simulated one.
+func TestBroadcastYouTubeOnAnAndroidTV(t *testing.T) {
+	f := bareFixture(t)
+	f.Home = f.Home.Without("BEAM_SELF")
+	cert, key, err := remotev2.MakeIdentity("Beam")
+	must(t, err)
+	b, _ := pem.Decode(cert)
+	known, err := x509.ParseCertificate(b.Bytes)
+	must(t, err)
+	tv := contract.NewSim(t, func() (contract.Simulator, error) {
+		return atvremote.Start(atvremote.Options{Host: contract.Loopback(t), Paired: []*x509.Certificate{known}})
+	})
+	sim := tv.Simulator.(*atvremote.Sim)
+	must(t, os.MkdirAll(f.Path("config/beam/keys"), 0o700))
+	f.File("config/beam/keys/androidtv-cert.pem", string(cert), 0o600)
+	f.File("config/beam/keys/androidtv-key.pem", string(key), 0o600)
+	f.ConfigTOML(fmt.Sprintf("default = 'den'\n[tv.den]\nkind = 'androidtv'\nhost = '%s'\napi_port = %d\npair_port = %d\nmac = '%s'\n",
+		sim.Host(), sim.APIPort(), sim.PairPort(), sim.MAC()))
+	t.Cleanup(f.end)
+	f.setPlan(youtubePlan())
+	f.ok("play", youtubeLink, "--to", "den")
+	var state atvremote.State
+	tvs := f.groupStates(object{"den": "playing"})
+	equal(t, tvs["den"]["mode"], any("tvapp"))
+	if tv.State(&state); !slices.Contains(state.Launches, "https://www.youtube.com/watch?v=dQw4w9WgXcQ") {
+		t.Errorf("the TV opened %q", state.Launches)
+	}
+	if runs := f.toolRuns("ffmpeg"); len(runs) != 0 {
+		t.Errorf("it was converted, too: %q", runs)
+	}
+	f.ok("stop")
+	f.Until("the TV to be stopped", func() bool {
+		tv.State(&state)
+		return slices.ContainsFunc(state.Keys, func(k atvremote.Key) bool { return k.Code == mediaStop })
+	})
 }

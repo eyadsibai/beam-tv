@@ -122,7 +122,10 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	if tv == nil {
 		tv = config.NewDict()
 	}
-	if device.About(tv.Value("kind")).NoNetwork {
+	// CAST_HOST is where a cast goes, whatever TV is picked. The wireless screen stays with the TV.
+	castTo := os.Getenv(config.CastAddressVariable)
+	about := device.About(tv.Value("kind"))
+	if about.NoNetwork && castTo == "" {
 		fmt.Fprintf(b.stdout, "%s is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", name)
 		return 0
 	}
@@ -154,96 +157,152 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		return b.die("DLNA_PORT=0 has the caster take any free port as it starts casting, which a firewall rule " +
 			"can't follow: set DLNA_PORT to a port of its own (8765 by default) first")
 	}
-	host := tv.Value("host")
-	if k := tv.Value("kind"); !device.About(k).Remote {
-		host = cmp.Or(config.OtherAddress(k), host)
+	u := &ufw{beam: b, name: name, texts: map[string]string{}}
+	if castTo == "" {
+		ip, ok := b.tvAddress(ctx, name, tv)
+		if !ok {
+			return 1
+		}
+		return u.change(ctx, ip, action, true, about.Moonlight != "" || action == "remove") // (it may have been another kind)
 	}
+	ip, err := netip.ParseAddr(castTo)
+	if err != nil || ip.Zone() != "" {
+		return b.die(fmt.Sprintf("%s is %s; a firewall rule needs an address in numbers", config.CastAddressVariable, discover.Clean(castTo)))
+	}
+	_, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
+	if about.Moonlight == "" || !used && action != "remove" {
+		return u.change(ctx, ip, action, true, false)
+	}
+	its, ok := b.tvAddress(ctx, name, tv)
+	if !ok { // casting needs no more than its own
+		u.change(ctx, ip, action, true, false)
+		return 1
+	}
+	if its == ip {
+		return u.change(ctx, ip, action, true, true)
+	}
+	if code := u.change(ctx, ip, action, true, false); code != 0 {
+		return code
+	}
+	return u.change(ctx, its, action, false, true)
+}
+
+// tvAddress is the TV's own address, as its commands reach it. When there's none a rule can be for,
+// it's said why.
+func (b *beam) tvAddress(ctx context.Context, name string, tv *config.Dict) (ip netip.Addr, ok bool) {
+	host := tv.Value("host")
 	if c := b.openTV(name); c != nil {
-		if l, ok := c.drv.(device.Locator); ok { // an LG TV's may be looked up, or LGTV_HOST
+		if l, ok := c.drv.(device.Locator); ok { // an LG TV's may be looked up, or its variable's
+			var err error
 			if host, err = l.Host(ctx); err != nil {
 				c.say(err)
-				return b.die("can't tell the TV's address")
+				b.die("can't tell the TV's address")
+				return ip, false
 			}
 		}
 	}
 	if host == "" {
-		return b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
+		b.die(fmt.Sprintf("set the TV's host in %s (or run: rimokon setup)", config.ConfigFile()))
+		return ip, false
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil || ip.Zone() != "" {
-		return b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: rimokon setup)",
+		b.die(fmt.Sprintf("%s is set up as %s; a firewall rule needs its address, in numbers (or run: rimokon setup)",
 			cmp.Or(name, "the TV"), discover.Clean(host)))
+		return ip, false
 	}
+	return ip, true
+}
+
+// ufw is one run of beam firewall, with the rules it has read, each file once.
+type ufw struct {
+	*beam
+	name  string
+	texts map[string]string
+}
+
+// change adds or removes the rules for one address: casting's, the wireless screen's, or both.
+func (b *ufw) change(ctx context.Context, ip netip.Addr, action string, casting, screens bool) int {
 	file, anywhere := ufwRules(ip)
-	rules, err := os.ReadFile(file)
-	if err != nil { // Debian and Ubuntu keep them readable only by root
-		var out bytes.Buffer
-		if !b.sudo(ctx, &out, "cat", file) {
-			return b.die("can't read " + file + " to check the rules")
+	rules, read := b.texts[file]
+	if !read {
+		text, err := os.ReadFile(file)
+		if err != nil { // Debian and Ubuntu keep them readable only by root
+			var out bytes.Buffer
+			if !b.sudo(ctx, &out, "cat", file) {
+				return b.die("can't read " + file + " to check the rules")
+			}
+			text = out.Bytes()
 		}
-		rules = out.Bytes()
+		rules = string(text)
+		b.texts[file] = rules
 	}
 	// Whole words: route:allow is about traffic passed on, and in_eth0 about one interface
 	lets := func(proto, port string) bool {
 		rule := " allow " + proto + " " + port + " " + anywhere + " any " + ip.String() + " in "
-		return slices.ContainsFunc(tuples.FindAllString(string(rules), -1), func(t string) bool {
+		return slices.ContainsFunc(tuples.FindAllString(rules, -1), func(t string) bool {
 			return strings.Contains(t+" ", rule)
 		})
 	}
 	if action == "remove" {
-		return b.closeFirewall(ctx, ip, string(rules), lets("any", "any"))
+		return b.closeFirewall(ctx, ip, rules, lets("any", "any"), casting, screens)
 	}
 	if lets("any", "any") {
 		fmt.Fprintf(b.stdout, "the firewall already allows everything from %s\n", ip)
 		return 0
 	}
-	port := strconv.Itoa(discover.CastingPort())
-	rule := []string{"allow", "from", ip.String(), "to", "any", "port", port}
-	what := "rimokon cast (tcp+udp " + port + ")"
-	if lets("any", port) {
-		fmt.Fprintln(b.stdout, "ok:       "+what)
-	} else {
-		fmt.Fprintln(b.stdout, "adding:   "+what)
-		if !b.sudo(ctx, io.Discard, append(append([]string{"ufw"}, rule...), "comment", naming.New+": "+what)...) {
-			return b.die("ufw didn't add it, so the TV still can't reach this machine")
+	if casting {
+		port := strconv.Itoa(discover.CastingPort())
+		what := "rimokon cast (tcp+udp " + port + ")"
+		if lets("any", port) {
+			fmt.Fprintln(b.stdout, "ok:       "+what)
+		} else {
+			fmt.Fprintln(b.stdout, "adding:   "+what)
+			if !b.sudo(ctx, io.Discard, "ufw", "allow", "from", ip.String(), "to", "any", "port", port, "comment", naming.New+": "+what) {
+				return b.die("ufw didn't add it, so the TV still can't reach this machine")
+			}
+			fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)
 		}
-		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)
 	}
-	if device.About(tv.Value("kind")).Moonlight == "" {
+	if !screens {
 		return 0
 	}
-	return b.screenPorts(ctx, name, ip, string(rules), lets)
+	return b.screenPorts(ctx, b.name, ip, rules, lets)
 }
 
-// letIn is what a firewall Rimokon doesn't change has to let in from the TV. Its address is the
-// one that's set; nothing is looked up for it.
+// letIn is what a firewall Rimokon doesn't change has to let in from the TV, and from what's cast
+// to. The addresses are the ones that are set; nothing is looked up for it.
 func letIn(tv *config.Dict) string {
+	kind := tv.Value("kind")
+	about := device.About(kind)
 	host := tv.Value("host")
-	switch kind := tv.Value("kind"); kind {
-	case "lg", "dlna", "chromecast":
+	if !about.NoNetwork { // (HDMI-CEC's variable gives an adapter)
 		host = cmp.Or(config.OtherAddress(kind), host)
 	}
-	from := "the TV"
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
-		from = ip.String()
+	there := func(host string) string {
+		from := "the TV"
+		if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+			from = ip.String()
+		}
+		return "there, let " + from + " reach "
 	}
+	its, castTo := there(host), there(cmp.Or(os.Getenv(config.CastAddressVariable), host))
 	screens := ""
-	if ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir())); used && device.About(tv.Value("kind")).Moonlight != "" {
+	if ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir())); used && about.Moonlight != "" {
 		screens = screen.ListPorts(ports) + " for the wireless screen"
 	}
-	there := "there, let " + from + " reach "
+	says := castTo + fmt.Sprintf("TCP and UDP %d for casting", discover.CastingPort())
+	free := false
 	if n, ok := py.Int(os.Getenv("DLNA_PORT")); ok && n.Sign() == 0 {
-		says := "casting picks a free port each time, which no rule can follow (set cast.dlna_port)"
-		if screens != "" {
-			says += "; " + there + screens
-		}
+		says, free = "casting picks a free port each time, which no rule can follow (set cast.dlna_port)", true
+	}
+	switch {
+	case screens == "":
 		return says
+	case free || its != castTo:
+		return says + "; " + its + screens
 	}
-	there += fmt.Sprintf("TCP and UDP %d for casting", discover.CastingPort())
-	if screens != "" {
-		there += ", and " + screens
-	}
-	return there
+	return says + ", and " + screens
 }
 
 // ourRule is a rule as ufw keeps it, of the shape Rimokon adds: from one address, to ports.
@@ -253,8 +312,9 @@ var ourRule = regexp.MustCompile(`^### tuple ### allow (any|tcp|udp) ([0-9][0-9,
 var ourComment = regexp.MustCompile(`^(?:rimokon: rimokon (?:cast|screen)|beam: beam cast) \(`)
 
 // closeFirewall takes away Rimokon's rules for the TV at ip: those for today's ports, and those
-// with its comment, whatever the ports were then. open is whether another lets everything in.
-func (b *beam) closeFirewall(ctx context.Context, ip netip.Addr, rules string, open bool) int {
+// with its comment, whatever the ports were then: casting's, the wireless screen's, or both. open is
+// whether another lets everything in.
+func (b *beam) closeFirewall(ctx context.Context, ip netip.Addr, rules string, open, casting, screens bool) int {
 	today := map[string]bool{"any " + strconv.Itoa(discover.CastingPort()): true}
 	ports, _ := screen.SunshinePorts(filepath.Dir(config.ConfigDir()))
 	for _, p := range ports {
@@ -267,6 +327,9 @@ func (b *beam) closeFirewall(ctx context.Context, ip netip.Addr, rules string, o
 			continue
 		}
 		proto, port := m[1], m[2]
+		if proto == "any" && !casting || proto != "any" && !screens {
+			continue
+		}
 		if comment, _ := hex.DecodeString(m[5]); !today[proto+" "+port] && !ourComment.Match(comment) {
 			continue
 		}

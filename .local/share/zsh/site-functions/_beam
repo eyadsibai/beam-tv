@@ -194,6 +194,7 @@ _beam_main() {
     'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
+    'demo:try a simulated TV and speaker'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
@@ -255,6 +256,7 @@ _beam_main() {
     explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
+    demo) compadd -- --help ;;
     test-screen) compadd -- --panel-care ;;
     message)
       case $words[CURRENT-1] in

@@ -32,7 +32,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "palette", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "message"}
+	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -76,7 +76,10 @@ type beam struct {
 }
 
 // Main runs beam with its arguments (without the program name) and returns the exit code.
-func Main(args []string) int {
+func Main(args []string) int { return MainContext(context.Background(), args) }
+
+// MainContext runs the command with an explicitly owned lifetime (the demo).
+func MainContext(ctx context.Context, args []string) int {
 	start := time.Now()
 	args = sleepFiring(args)
 	errs := &rimokonlog.LastLine{W: os.Stderr}
@@ -90,7 +93,7 @@ func Main(args []string) int {
 		b.scenes = strings.Split(s, "\n")
 		os.Unsetenv("BEAM_SCENES")
 	}
-	code := b.run(context.Background(), args)
+	code := b.run(ctx, args)
 	// Record the command's result with its existing log component.
 	name, quiet := rimokonlog.Name(b.words, isScene)
 	lastErr := b.logErr

@@ -201,6 +201,9 @@ func TestVolumePolicyAndroidTurnsUpWithinTheLimit(t *testing.T) {
 		{"the limit, steps of 2", to{"volume_step": 2}, []string{"vol", "50"}, 47, "47\n"},
 		{"the limit, steps of 7", to{"volume_step": 7}, []string{"vol", "50"}, 40, "40\n"},
 		{"each level on the way", to{"volume_step": 4, "volume_glide": true}, []string{"vol", "50"}, 45, "45\n"},
+		// The limit is a number on the TV's own scale, as status shows it, not a share of its loudest
+		{"a TV that goes to 60", to{"max": 60, "volume_step": 2}, []string{"vol", "50"}, 47, "47\n"},
+		{"a TV that goes to 15", to{"max": 15}, []string{"vol", "50"}, 15, "15\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := androidLimit(t)
