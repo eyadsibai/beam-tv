@@ -86,6 +86,8 @@ HDMI-CEC), speakers and casting.
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
   rimokon peek [secs]         watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
+  rimokon present TV FOLDER   show local PNG/JPEG photos on one exact saved TV
+                              next, prev, stop at the prompt. Ctrl-C ends it.
   rimokon test-screen [--panel-care]
                               show solid colours and a moving pattern for a visual screen check;
                               next/prev/stop in the terminal; --panel-care opens LG settings

@@ -32,7 +32,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "message"}
+	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "message", "present"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {

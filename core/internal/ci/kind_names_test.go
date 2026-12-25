@@ -24,6 +24,9 @@ var kindNames = []struct {
 	why string
 	in  []string
 }{
+	{"the ContentDirectory library protocol, independent of the receiving TV", []string{
+		"shared/library/library.go DLNAKind: dlna",
+	}},
 	{"how a video is sent, over DLNA or Google Cast, and not a kind", []string{
 		"caster/broadcast.go queuePlayer.newBroadcast: dlna chromecast chromecast",
 		"caster/command.go command.parse: chromecast chromecast",

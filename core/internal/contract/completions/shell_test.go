@@ -177,6 +177,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam -t office help confi", "config")
 	matches(t, c, "beam help test-sc", "test-screen")
+	matches(t, c, "beam pre", "present")
+	matches(t, c, "rimokon present liv", "living_room")
 	matches(t, c, "beam test-screen --panel", "--panel-care")
 	matches(t, c, "beam agen", "agents")
 	matches(t, c, "beam agents ", "install status remove")

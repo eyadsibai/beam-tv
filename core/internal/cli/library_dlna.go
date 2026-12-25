@@ -20,7 +20,7 @@ func (b *beam) libraryAddDLNA(ctx context.Context, args []string) error {
 	if len(args) != 1 && len(args) != 3 {
 		return errors.New(usage)
 	}
-	l := library.Library{Kind: "dlna", Name: "dlna"}
+	l := library.Library{Kind: library.DLNAKind, Name: library.DLNAKind}
 	if len(args) == 3 {
 		if args[1] != "--name" {
 			return errors.New(usage)
@@ -132,7 +132,7 @@ func (b *beam) libraryDLNABrowse(ctx context.Context, args []string) error {
 
 func (b *beam) findDLNALibraries(ctx context.Context, args []string) error {
 	asJSON := len(args) == 2 && args[1] == "--json"
-	if !(asJSON || len(args) == 1) || args[0] != "dlna" {
+	if !(asJSON || len(args) == 1) || args[0] != library.DLNAKind {
 		return errors.New("usage: rimokon library discover dlna [--json]")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

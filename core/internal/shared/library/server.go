@@ -47,7 +47,7 @@ var apis = map[string]api{"jellyfin": jellyfin{}, "plex": plex{}}
 
 // Open is the library's server, with the token saved for it.
 func (l Library) Open() (*Server, error) {
-	if l.Kind == "dlna" {
+	if l.Kind == DLNAKind {
 		return nil, fail("DLNA uses a ContentDirectory, without a token")
 	}
 	s := l.withSavedToken(readToken(l.Name))

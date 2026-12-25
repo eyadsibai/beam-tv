@@ -40,7 +40,7 @@ func Play(ctx context.Context, src string) (*Playable, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.Kind == "dlna" {
+	if l.Kind == DLNAKind {
 		return l.playDLNA(ctx, id)
 	}
 	s, err := l.Open()
@@ -77,7 +77,7 @@ func describe(ctx context.Context, src string, folder bool) ([]Titled, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.Kind == "dlna" {
+	if l.Kind == DLNAKind {
 		return l.describeDLNA(ctx, id, folder)
 	}
 	s, err := l.Open()

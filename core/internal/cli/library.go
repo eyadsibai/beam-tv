@@ -208,7 +208,7 @@ func unknownOption(o string) error {
 }
 
 func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
-	if len(args) > 0 && args[0] == "dlna" {
+	if len(args) > 0 && args[0] == library.DLNAKind {
 		return b.libraryAddDLNA(ctx, args[1:])
 	}
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
@@ -342,7 +342,7 @@ func (b *beam) libraryList(args []string) error {
 		rows := []any{}
 		for _, l := range libs {
 			row := py.NewObject().Set("name", l.Name).Set("kind", l.Kind).Set("url", l.URL).Set("signed_in", l.Token() != "")
-			if l.Kind == "dlna" {
+			if l.Kind == library.DLNAKind {
 				row.Set("verified", l.Server != "").Set("authentication_required", false)
 			}
 			rows = append(rows, row)
@@ -355,7 +355,7 @@ func (b *beam) libraryList(args []string) error {
 	}
 	for _, l := range libs {
 		note := ""
-		if l.Kind != "dlna" && l.Token() == "" {
+		if l.Kind != library.DLNAKind && l.Token() == "" {
 			note = "  (no token: add it again)"
 		}
 		fmt.Fprintf(b.stdout, "  %-14s %-9s %s%s\n", l.Name, l.Kind, l.URL, note)
@@ -491,7 +491,7 @@ func (b *beam) libraryRows(ctx context.Context, cmd string, libs []library.Libra
 }
 
 func browse(ctx context.Context, l library.Library, cmd, query string, limit int) ([]library.Row, error) {
-	if l.Kind == "dlna" {
+	if l.Kind == library.DLNAKind {
 		if cmd == "search" {
 			return l.SearchDLNA(ctx, query, limit)
 		}

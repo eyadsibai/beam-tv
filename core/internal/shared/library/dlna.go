@@ -31,7 +31,7 @@ func (l *Library) VerifyDLNA(ctx context.Context) (string, error) {
 // credentials. A failure to save settings leaves the former library untouched;
 // cleanup failures after the commit are separately reported. Caller holds LockMutation.
 func (l Library) SaveDLNAHeld() (where string, previous *Server, cleanupErr, err error) {
-	if l.Kind != "dlna" || l.Server == "" {
+	if l.Kind != DLNAKind || l.Server == "" {
 		return "", nil, nil, fail("verify the DLNA server before saving it")
 	}
 	snapshot, err := config.ReadDispatchSettings()
@@ -72,7 +72,7 @@ type DLNAPage struct {
 }
 
 func (l Library) DLNABrowse(ctx context.Context, container string, offset, limit int) (DLNAPage, error) {
-	if l.Kind != "dlna" {
+	if l.Kind != DLNAKind {
 		return DLNAPage{}, fail("library browse is available for DLNA libraries")
 	}
 	id, err := l.containerID(container)
@@ -106,7 +106,7 @@ func (l Library) containerID(container string) (string, error) {
 }
 
 func (s Library) SearchDLNA(ctx context.Context, query string, limit int) ([]Row, error) {
-	if s.Kind != "dlna" {
+	if s.Kind != DLNAKind {
 		return nil, fail("not a DLNA library")
 	}
 	client, err := dlna.Open(ctx, s.URL, s.Server)

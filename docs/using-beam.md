@@ -168,6 +168,22 @@ expire on access.
 
 These commands leave saved resume positions alone.
 
+### Present local photos
+
+Use this command with the chosen TV on and its media receiver idle.
+
+```sh
+rimokon present living_room ~/Photos/album
+```
+
+Name one saved TV exactly. Rimokon uses its configured host, pinned to one IPv4 address, regardless of the current TV or address overrides. Finish an existing cast and run `rimokon cast quit` first. A Cast input must be active and awake. Rimokon refuses a receiver with active playback, an occupied Cast app, or an uncertain media identity. DLNA reports the renderer's own playback state, so finish any separate native app or input playback on your TV before starting.
+
+Type `next` or `prev` and press Enter to step through the photos. `stop` or Ctrl-C ends the presentation. The first and last pages stay put at their respective boundaries. The video queue and saved positions stay independent. If another sender takes over, Rimokon leaves that sender's media alone and ends its presentation when you next change pages or stop.
+
+Rimokon accepts regular PNG and JPEG files in the chosen folder in natural order. It skips hidden files, links and subfolders. The limits are 100 photos, 20 MiB per photo, 200 MiB total, 24 megapixels per photo and 8192 pixels on either side. FFmpeg generates a silent H.264 page with the picture fitted inside a 1080p frame. FFprobe verifies that the clip is complete before Rimokon loads it. Rimokon pauses the page and serves only its private clip to the selected TV. The previous page URL is revoked when you move on. The private copies and clips are removed at the end. Select the previous native app or input on the TV yourself afterward.
+
+This transport has been exercised with simulated DLNA and Google Cast receivers. Physical-TV image display, orientation and prolonged paused-frame holding still need directed hardware checks. PDF rendering, slides, phone controls and multi-TV presentations are later work.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

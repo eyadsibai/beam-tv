@@ -20,6 +20,7 @@ When the user asks how to set up another AI assistant, `rimokon agents` shows in
 | Command | What it gives |
 |---|---|
 | `rimokon tvs --json` | The TVs set up: `[{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]` |
+| Present a local PNG/JPEG photo folder | `rimokon present EXACT-TV-NAME FOLDER` with the TV awake and idle. Finish any cast and run `rimokon cast quit` first. The interactive terminal takes `next`, `prev`, `stop` and Ctrl-C. It uses a private clipped page, an independent session and the exact saved host. Actual hardware display still needs verification. |
 | `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos or musiccast |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
