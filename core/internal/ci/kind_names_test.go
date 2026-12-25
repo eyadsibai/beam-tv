@@ -24,6 +24,9 @@ var kindNames = []struct {
 	why string
 	in  []string
 }{
+	{"the ContentDirectory library protocol, independent of the receiving TV", []string{
+		"shared/library/library.go DLNAKind: dlna",
+	}},
 	{"how a video is sent, over DLNA or Google Cast, and not a kind", []string{
 		"caster/broadcast.go queuePlayer.newBroadcast: dlna chromecast chromecast",
 		"caster/command.go command.parse: chromecast chromecast",
@@ -38,7 +41,7 @@ var kindNames = []struct {
 		"caster/tv.go tv.cast: chromecast",
 	}},
 	{"the kinds' and speakers' words in rimokon tv, vol and mute: this is their table", []string{
-		"cli/voice.go voices: lg samsung chromecast chromecast dlna dlna cec androidtv androidtv",
+		"cli/voice.go voices: roku lg samsung chromecast chromecast dlna dlna cec androidtv androidtv",
 		"cli/speaker.go speakerVoices: sonos sonos heos musiccast",
 	}},
 	{"the steps that setup takes the user through to pair each kind; DLNA says it's there by its state", []string{
@@ -52,7 +55,7 @@ var kindNames = []struct {
 	{"an HDMI-CEC TV's address has the adapter and the device on it", []string{
 		"planning/plan.go TVTarget: cec",
 		"sleeptimer/tv.go TVOf: cec",
-		"shared/config/setup.go AddTV: cec",
+		"shared/config/setup.go TVSetup.AddTV: cec",
 	}},
 	{"rimokon status says nothing was wrong while another command has the adapter, or it stalls", []string{
 		"cli/commands.go command.status: cec",
@@ -94,30 +97,30 @@ var kindNames = []struct {
 		"device/volume_policy.go AudioTarget.matches: cec cec musiccast heos",
 	}},
 	{"the IDs of the apps that Rimokon knows, one list for each system", []string{
-		"shared/apps/apps.go App.IDs: samsung androidtv",
+		"shared/apps/apps.go catalogIDs: samsung androidtv roku",
 		"shared/apps/favourites.go Check: lg samsung dlna cec chromecast androidtv samsung lg",
 	}},
 	{"what a device found on the network is", []string{
 		"shared/discover/devices.go Find: chromecast dlna androidtv androidtv samsung androidtv",
 		"shared/discover/devices.go order: chromecast dlna sonos heos musiccast",
-		"shared/discover/devices.go kindOf: lg lg heos musiccast samsung samsung sonos sonos androidtv lg chromecast dlna",
+		"shared/discover/devices.go kindOf: roku lg lg heos musiccast samsung samsung sonos sonos androidtv lg chromecast dlna",
 		"shared/discover/devices.go deviceOf: chromecast chromecast lg androidtv androidtv chromecast lg samsung androidtv lg samsung",
 		"shared/discover/speakers.go speakerDescription: dlna sonos sonos heos heos musiccast musiccast",
 		"shared/discover/speakers.go sonosDescription: sonos",
 	}},
 	{"the names that the settings and the environment have for the kinds", []string{
-		"shared/config/kinds.go OwnKinds: lg samsung androidtv chromecast dlna cec",
+		"shared/config/kinds.go OwnKinds: lg samsung androidtv roku chromecast dlna cec",
 		"shared/config/kinds.go OwnSpeakerKinds: sonos heos musiccast",
+		"shared/config/kinds.go ReceiverKind: denon-avr",
 		"shared/config/kinds.go DefaultKind: lg",
 		"shared/config/kinds.go DefaultSpeakerKind: sonos",
 		"shared/config/kinds.go notCast: dlna",
-		"shared/config/settings.go TVKinds: lg lg lg lg samsung samsung samsung samsung androidtv androidtv androidtv androidtv " +
-			"dlna dlna dlna chromecast chromecast chromecast chromecast cec cec cec cec",
-		"shared/config/settings.go AddressVariable: lg samsung androidtv chromecast dlna cec",
+		"shared/config/settings.go TVKinds: lg lg lg lg samsung samsung samsung samsung androidtv androidtv androidtv androidtv roku roku roku dlna dlna dlna chromecast chromecast chromecast chromecast cec cec cec cec",
+		"shared/config/settings.go AddressVariable: lg samsung androidtv roku chromecast dlna cec",
 		"shared/config/settings.go SpeakerKinds: sonos sonos heos heos heos heos musiccast musiccast musiccast",
 	}},
-	{"which kinds can't be the TV that's already saved", []string{
-		"shared/config/setup.go OtherTV: lg samsung androidtv",
+	{"the vendor in a device-info XML reply", []string{
+		"shared/rokuecp/info.go Info.Valid: roku roku",
 	}},
 	{"a TV's speaker is under sonos in older settings and in status's JSON, when a Sonos was all it could be", []string{
 		"cli/setup_speakers.go beam.offerSpeaker: sonos sonos",

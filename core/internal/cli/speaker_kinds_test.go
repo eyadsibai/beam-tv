@@ -96,7 +96,7 @@ func (loudSession) Volume(context.Context) (device.Volume, error) {
 func (loudSession) Close() error { return nil }
 
 func TestWhatEachSpeakerKindGets(t *testing.T) {
-	checkSpeakers(t, "speakers.txt", []string{"sonos", "heos", "musiccast", "toaster"}, func(k string) string { return k })
+	checkSpeakers(t, "speakers.txt", []string{"sonos", "heos", "musiccast", "denon-avr", "toaster"}, func(k string) string { return k })
 }
 
 // What a new speaker driver gets before anything else knows of its kind: meant to change with

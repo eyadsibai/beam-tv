@@ -17,6 +17,7 @@ struct PanelView: View {
             } else if store.speakerMode {
                 DevicePicker()
                 SpeakerControls()
+                if let next = store.comingUp { comingUp(next) }
                 Divider()
                 PanelRow(symbol: "speaker.wave.2", title: "Remote", detail: "Speaker controls") {
                     closePanel(); openWindow(id: "remote"); bringForward()
@@ -25,6 +26,7 @@ struct PanelView: View {
                 header
                 if store.tvOn && store.screenOff { screenOffRow }
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
+                if let next = store.comingUp { comingUp(next) }
                 if store.tvs.count > 1 { tvPicker }
                 DevicePicker()
                 volume
@@ -95,6 +97,15 @@ struct PanelView: View {
         }
     }
 
+    /// What a schedule does next: "Next: turn off · tomorrow 23:00"
+    private func comingUp(_ next: ComingUp) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "calendar.badge.clock").foregroundStyle(.secondary)
+            Text(next.line()).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+    }
+
     private var tvPicker: some View {
         Picker("TV", selection: Binding(get: { store.currentTV?.id ?? "" },
                                         set: { id in if let tv = store.tvs.first(where: { $0.id == id }) { store.useTV(tv) } })) {
@@ -112,11 +123,18 @@ struct PanelView: View {
             }
             .buttonStyle(.borderless)
             .help(store.hasSonos ? "Mute the \(store.speakerBrand)" : "Mute the TV")
-            Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
-                .opacity(store.muted ? 0.5 : 1)
-            Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
-                .font(.caption.monospacedDigit())
-                .frame(width: 26, alignment: .trailing)
+            if store.stepVolumeOnly {
+                Button { store.nudgeVolume(-1) } label: { Image(systemName: "speaker.minus") }
+                    .accessibilityLabel("Volume down")
+                Button { store.nudgeVolume(1) } label: { Image(systemName: "speaker.plus") }
+                    .accessibilityLabel("Volume up")
+            } else {
+                Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
+                    .opacity(store.muted ? 0.5 : 1)
+                Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
+                    .font(.caption.monospacedDigit())
+                    .frame(width: 26, alignment: .trailing)
+            }
         }
         .disabled(!store.volumeReachable)
     }

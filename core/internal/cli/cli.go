@@ -19,6 +19,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"         // registers the lg driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/roku"       // registers the Roku ECP driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -29,10 +30,10 @@ import (
 
 // commandWords contains every public command, so a command is never taken for a TV name.
 var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes", "schedule",
-	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
+	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "speaker", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
-	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message"}
+	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "palette", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
+	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message", "present"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -250,6 +251,12 @@ func (b *beam) commandLine(args []string) (words []string, ok bool) {
 // withoutSettings answers what doesn't depend on the TV or the speaker: help, the version, windows,
 // and the commands that read the settings themselves, so that they can say what's wrong with them.
 func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, done bool) {
+	if len(words) > 0 && words[0] == "palette" {
+		if len(words) == 2 && (words[1] == "--help" || words[1] == "-h") {
+			return b.helpWithUsage("palette"), true
+		}
+		return b.palette(ctx, words[1:]), true
+	}
 	if len(words) > 0 && words[0] == "agents" {
 		return b.agents(words[1:]), true
 	}

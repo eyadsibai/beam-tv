@@ -215,13 +215,17 @@ func waitPattern(ctx context.Context, r screenCheckReceiver, lg bool) error {
 // LockScreenCheck reserves the caster's session lock without starting or
 // replacing a caster. It is also held while opening the TV's settings.
 func LockScreenCheck() (string, func(), error) {
+	return lockForeground("the screen check")
+}
+
+func lockForeground(activity string) (string, func(), error) {
 	dir, err := runtime.Dir("cast")
 	if err != nil {
 		return "", nil, err
 	}
 	unlock, err := (&Service{dir: dir}).claim(0)
 	if errors.Is(err, errAnother) || errors.Is(err, errSilent) {
-		return "", nil, errors.New("a caster session is running; finish playback and run rimokon cast quit before the screen check")
+		return "", nil, errors.New("a caster session is running; finish playback and run rimokon cast quit before " + activity)
 	}
 	return dir, unlock, err
 }

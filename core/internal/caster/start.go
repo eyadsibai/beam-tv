@@ -159,6 +159,15 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			failed(errors.New("something went wrong in Rimokon; see: rimokon logs"))
 		}
 	}()
+	// Check a media server again at the instant this queue item is selected.
+	// Use the local copy, never retain a signed URL in the queue or history.
+	if it.Kind == "library" {
+		var err error
+		if it.resolved, err = p.prep.resolveLibrary(a.ctx, it, note); err != nil {
+			failed(err)
+			return
+		}
+	}
 	if was.host == "" { // the client didn't say: it's older, or found no TV; or the queue comes from its file
 		t, err := p.finder.where(a.ctx, was.name)
 		if err != nil {

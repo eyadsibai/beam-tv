@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -99,8 +100,32 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 		switch {
 		case cmd == "key" && rest != "":
 			err = s.Key(ctx, device.Key(rest))
+		case cmd == "text" && rest != "":
+			if t, ok := s.(device.Typer); ok {
+				err = t.Type(ctx, rest, false)
+			}
+		case cmd == "del":
+			if _, ok := s.(device.Typer); ok {
+				n := 1
+				if rest != "" {
+					var parseErr error
+					n, parseErr = strconv.Atoi(rest)
+					if parseErr != nil || n < 1 || n > 1000 {
+						return
+					}
+				}
+				for range n {
+					if err = s.Key(ctx, "BACKSPACE"); err != nil {
+						break
+					}
+				}
+			}
 		case cmd == "enter":
-			err = s.Key(ctx, "ENTER")
+			if t, ok := s.(device.Typer); ok {
+				err = t.Type(ctx, "", true)
+			} else {
+				err = s.Key(ctx, "ENTER")
+			}
 		case cmd == "wake":
 			if err = s.Power(ctx, true); err == nil {
 				next.Reset(wakePoll) // (Go 1.23's timers: no stale fire to drain)

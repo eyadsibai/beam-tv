@@ -63,8 +63,37 @@ FloatingWindow {
   property bool libPending: false
   property string libError: ""
   property string libAskedFor: ""   // the source the running search is for
+  readonly property bool dlna: libraries.some(function (l) { return l.name === source && l.kind === "dlna" })
+  property var folders: []
+  property var previousOffsets: []
+  property int offset: 0
+  property int nextOffset: -1
+  function openContainer(row) {
+    if (libStale || query !== "") return
+    if (row) {
+      folders = folders.concat([{ id: row.path, title: row.name, offset: offset, history: previousOffsets }])
+      previousOffsets = []
+      loadPage(0)
+    } else if (folders.length) {
+      const last = folders[folders.length - 1]
+      folders = folders.slice(0, -1)
+      previousOffsets = last.history
+      loadPage(last.offset)
+    }
+  }
+  function loadPage(start) {
+    libItems = []
+    libIndex = 0
+    offset = start
+    nextOffset = -1
+    loadLibrary()
+  }
   function useSource(name) {
     if (name === source) return
+    folders = []
+    previousOffsets = []
+    offset = 0
+    nextOffset = -1
     source = name
     libItems = []
     libError = ""
@@ -79,11 +108,17 @@ FloatingWindow {
     if (!fromLibrary || queryIsLink) { if (!libProc.running) libBusy = false; return }  // nothing to ask
     if (libProc.running) { libPending = true; libProc.running = false; return }
     libAskedFor = source
+    nextOffset = -1
     // A search goes on stdin, as the remote's YouTube search does: never in a command line
     libProc.input = query
     libProc.stdinEnabled = query !== ""
     libProc.command = libProc.stdinEnabled ? ["beam", "library", "search", "--json", "--library", source, "--stdin"]
                                            : ["beam", "library", "recent", "--json", "--library", source]
+    if (dlna && !libProc.stdinEnabled) {
+      const parentID = folders.length ? folders[folders.length - 1].id : "0"
+      libProc.command = ["beam", "library", "browse", "--library", source, "--container", parentID,
+                         "--offset", String(offset), "--json"]
+    }
     libBusy = true
     libProc.running = true
   }
@@ -91,7 +126,8 @@ FloatingWindow {
     var episode = r.type === "episode"
     var where = episode ? (r.season !== null && r.episode !== null ? strings.t("cast.library.episode").arg(I18n.formatNumber(r.season)).arg(I18n.formatNumber(r.episode)) : "")
                         : (r.year ? String(r.year) : "")
-    return { path: r.src, name: episode && r.show ? r.show + " · " + r.title : r.title, folder: where,
+    var directory = r.type === "container"
+    return { path: directory ? r.id : r.src, container: directory, dlna: r.server === "dlna", name: episode && r.show ? r.show + " · " + r.title : r.title, folder: directory ? "▸" : where,
              size: 0, subtitles: r.subtitles, position: r.position || 0, thumb: r.thumb || "",
              duration: r.duration || 0, library: true, episode: episode }
   }
@@ -144,9 +180,16 @@ FloatingWindow {
   }
   // Files and links go on cast's stdin (Service.castInput), never in its arguments
   function playVideo(v, folder) {
+    if (v.library && (libStale || libError)) return
+    if (v.container) {
+      if (folder && !broadcasting) svc.castInput(["play", "--folder"].concat(castArgs()), ["library:" + v.path])
+      else openContainer(v)
+      return
+    }
+    if (!v.path) return
     svc.castInput((folder && !broadcasting ? ["play", "--folder"] : ["play"]).concat(castArgs()), [v.path])
   }
-  function queueVideo(v) { if (!broadcasting) svc.castInput(["add"], [v.path]) }
+  function queueVideo(v) { if (v.path && !v.container && !broadcasting && (!v.library || !libStale)) svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink || add && broadcasting) return
     if (!queryHasVideo) return   // the row says why
@@ -279,12 +322,19 @@ FloatingWindow {
       if (code !== 0) win.svc.logFailure(command, code, libErr.text)
       if (win.libPending) { win.libPending = false; win.loadLibrary(); return }
       win.libBusy = false
-      if (win.libAskedFor !== win.source) return  // the answer for a source no longer shown
+      if (win.libAskedFor !== win.source || win.queryIsLink || win.libTimer.running) return  // the answer for a source no longer shown
       var rows = null
       try { rows = JSON.parse(libOut.text) } catch (e) {}
+      win.nextOffset = -1
+      if (rows && Array.isArray(rows.items)) {
+        if (Number.isInteger(rows.next_offset)) win.nextOffset = rows.next_offset
+        rows = rows.items
+      }
       win.libItems = Array.isArray(rows) ? rows.map(win.libraryRow) : []
       var seen = Object.assign({}, win.libSeen)  // a new object, so playingVideo updates
-      for (let i = 0; i < win.libItems.length; i++) seen[win.libItems[i].path] = win.libItems[i]
+      for (const video of win.libItems) {
+        if (video.path && !video.container) seen[video.path] = video
+      }
       win.libSeen = seen
       // beam's message (the server's address and what went wrong) stays as it sends it
       var lines = String(libErr.text).trim().split("\n")
@@ -469,6 +519,37 @@ FloatingWindow {
             Item { Layout.fillWidth: true }
           }
 
+          RowLayout {
+            visible: win.dlna && win.query === ""
+            Layout.fillWidth: true
+            Button {
+              text: "↑"
+              enabled: win.folders.length > 0 && !win.libStale
+              onClicked: win.openContainer(null)
+            }
+            Text {
+              Layout.fillWidth: true
+              textFormat: Text.PlainText
+              text: [win.source].concat(win.folders.map(function (x) { return x.title })).join(" / ")
+              color: win.dim
+              font.family: win.fontFamily
+              elide: Text.ElideLeft
+            }
+            Button {
+              text: "‹"
+              enabled: win.offset > 0 && !win.libStale
+              onClicked: win.loadPage(win.previousOffsets.pop())
+            }
+            Button {
+              text: "›"
+              enabled: win.nextOffset >= 0 && !win.libStale
+              onClicked: {
+                win.previousOffsets.push(win.offset)
+                win.loadPage(win.nextOffset)
+              }
+            }
+          }
+
           TextField {
             id: search
             Layout.fillWidth: true
@@ -504,7 +585,7 @@ FloatingWindow {
             Text {
               textFormat: Text.PlainText
               text: !win.queryHasVideo ? "󰗃  " + win.svc.youTubeNoVideoMessage(win.query)
-                  : win.youTubeApp ? "󰗃  " + strings.t("cast.link.youtubeHint")
+                  : win.youTubeApp ? "󰗃  " + strings.t(win.svc.tvCasts || win.broadcasting ? "cast.link.youtubeHint" : "remote.link.youtube")
                   : "󰌹  " + strings.t("cast.link.hint")
               color: win.queryHasVideo ? win.foreground : win.urgent
               font.family: win.fontFamily
@@ -522,7 +603,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
-              visible: win.queryHasVideo && !win.broadcasting
+              visible: win.queryHasVideo && !win.broadcasting && win.svc.tvCasts
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true
@@ -627,14 +708,15 @@ FloatingWindow {
                   visible: libRow.hasCursor
                   spacing: Style.space(2)
                   IconButton {
-                    iconText: "󰐊"
-                    tooltipText: strings.t("cast.tip.play")
+                    visible: libRow.modelData.container || !!libRow.modelData.path
+                    iconText: libRow.modelData.container ? "›" : "󰐊"
+                    tooltipText: libRow.modelData.container ? libRow.modelData.name : strings.t("cast.tip.play")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, false)
                   }
                   IconButton {
-                    visible: !win.broadcasting
+                    visible: !win.broadcasting && !libRow.modelData.container && !!libRow.modelData.path
                     iconText: "󰐕"
                     tooltipText: strings.t("cast.tip.addToQueue")
                     foreground: win.foreground
@@ -642,9 +724,9 @@ FloatingWindow {
                     onClicked: win.queueVideo(libRow.modelData)
                   }
                   IconButton {
-                    visible: (!libRow.modelData.library || libRow.modelData.episode) && !win.broadcasting
+                    visible: (!libRow.modelData.library || libRow.modelData.episode || libRow.modelData.dlna && !!libRow.modelData.path) && !win.broadcasting
                     iconText: "󰉋"
-                    tooltipText: libRow.modelData.library ? strings.t("cast.tip.playSeason") : strings.t("cast.tip.playFolder")
+                    tooltipText: libRow.modelData.library && !libRow.modelData.dlna ? strings.t("cast.tip.playSeason") : strings.t("cast.tip.playFolder")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, true)

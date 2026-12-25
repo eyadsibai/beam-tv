@@ -24,6 +24,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/roku"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/sim/cecclient"
 	"github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/roku"
 	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 	"github.com/eyadsibai/rimokon/core/internal/testguard"
@@ -97,6 +99,16 @@ func samsungTV(t *testing.T, state string) aTV {
 	}, func() string { return level(s.State().Volume, s.State().Muted) }}
 }
 
+func rokuTV(t *testing.T, _ string) aTV {
+	t.Helper()
+	s, err := roku.Start(roku.Options{Port: roku.FreePort, SSDPPort: roku.FreePort})
+	must(t, err)
+	t.Cleanup(func() { s.Close() })
+	must(t, s.Set(map[string]any{"volume": 60, "muted": true}))
+	return aTV{device.Config{Kind: "roku", Host: s.Host(), Fields: map[string]string{"api_port": fmt.Sprint(s.Port())}},
+		func() {}, func() string { return level(s.State().Volume, s.State().Muted) }} // it never says its level
+}
+
 func androidTV(t *testing.T, state string) aTV {
 	cert, key := filepath.Join(config.KeysDir(), "androidtv-cert.pem"), filepath.Join(config.KeysDir(), "androidtv-key.pem")
 	_, err := remotev2.EnsureIdentity(cert, key, "Beam", config.WritePrivate)
@@ -158,7 +170,7 @@ func TestVolumeLimitsWithoutALevel(t *testing.T) {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": home + "/config", "XDG_STATE_HOME": home + "/state",
 		"XDG_CACHE_HOME": home + "/cache", "XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "BEAM_TEST_NO_WOL": "1",
-		"LGTV_HOST": "", "SAMSUNGTV_HOST": "", "CAST_HOST": ""} {
+		"LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ROKUTV_HOST": "", "CAST_HOST": ""} {
 		t.Setenv(k, v)
 	}
 	must(t, os.MkdirAll(home+"/run", 0o700))
@@ -195,6 +207,7 @@ func TestVolumeLimitsWithoutALevel(t *testing.T) {
 		{"samsung", "unreachable", samsungTV, says{samsungGone, fmt.Sprintf(samsungKey, "[Errno 111] Connection refused"), dlnaGone, samsungGone}},
 		{"androidtv", "silent", androidTV, refused("", noLevel)}, // its only mute key might unmute
 		{"androidtv", "unreachable", androidTV, says{androidGone, androidGone, androidAgain, androidAgain}},
+		{"roku", "silent", rokuTV, refused("", noLevel)}, // nor has it a mute key that only mutes
 		{"chromecast", "silent", chromecastTV, refused("no answer in 2s", fmt.Sprintf(castMute, "Execution of mute volume timed out after 2 s."))},
 		{"chromecast", "unreachable", chromecastTV, says{castGone, castGone, fmt.Sprintf(castMute, "the connection to it was lost"), castGone}},
 		// A silent DLNA TV and one that's off look the same: the limits hold for both

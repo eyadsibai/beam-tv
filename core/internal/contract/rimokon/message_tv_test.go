@@ -375,6 +375,26 @@ func TestMessageLeavesAChangedAppDuringLoading(t *testing.T) {
 	}
 }
 
+// While a message is on, the app in front is one of the LG's own players, and not someone's
+// choice: which one depends on the model.
+func TestMessageIsShownByAnyOfTheLGsPlayers(t *testing.T) {
+	h, tv := screenHome(t, lg.Load{Held: time.Second, Unknown: time.Second})
+	messageRenderer(t, h)
+	for _, player := range []string{"com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo"} {
+		must(t, tv.Set(map[string]any{"app": "com.webos.app.hdmi1"}))
+		before := len(tv.State().Launches)
+		p := h.Start("message", "--for", "10m", "Dinner")
+		h.Within(15*time.Second, "receiver loading", func() bool { return p.Ended() || tv.State().DLNA.State == "PLAYING" })
+		must(t, tv.Set(map[string]any{"app": player}))
+		waitScreen(t, h, p, "Showing message")
+		h.Beam("message", "--clear").Want(0, "", "")
+		r := p.Wait()
+		if st := tv.State(); r.Code != 0 || r.Err != "" || st.App != "com.webos.app.hdmi1" || len(st.Launches) != before+1 {
+			t.Fatalf("%s: %+v, then %s, %v", player, r, st.App, st.Launches)
+		}
+	}
+}
+
 func messageRendering(t *testing.T) (*contract.Home, *lg.Sim, *contract.Process) {
 	t.Helper()
 	h, tv := screenHome(t)

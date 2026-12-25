@@ -37,7 +37,10 @@ func TestForegroundNeedsProof(t *testing.T) {
 		actions []Action
 	}{
 		{"youtube.leanback.v4", YouTube, []Action{Search}},
+		{"com.webos.app.hdmi1", HDMI, []Action{Inputs}},
 		{"com.webos.app.hdmi2", HDMI, []Action{Inputs}},
+		{"com.webos.app.hdmi3", HDMI, []Action{Inputs}},
+		{"com.webos.app.hdmi4", HDMI, []Action{Inputs}},
 		{"not.youtube.leanback.v4", Basic, nil},
 		{"other.hdmi2", Basic, nil},
 		{"netflix", Basic, nil},
@@ -56,6 +59,8 @@ func TestForegroundNeedsProof(t *testing.T) {
 		change(r.TV)
 		check(t, Decide(r), Basic)
 	}
+	// A kind that doesn't say which app is on isn't believed
+	check(t, Decide(foreground(Target{Output: TV, Name: "bare", Kind: "dlna", Endpoint: "127.0.0.4:1"}, "youtube.leanback.v4")), Basic)
 	// Current Android status has no endpoint or action bits, and an absent
 	// position is indistinguishable from zero. A title is not a capability.
 	droid := Target{Output: TV, Name: "box", Kind: "androidtv", Endpoint: "127.0.0.3:6466"}

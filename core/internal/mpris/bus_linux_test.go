@@ -71,6 +71,20 @@ func TestUpdate_AChangeThatWasntSent(t *testing.T) {
 	}
 }
 
+// A TV with no remote has nothing for the player's keys to do, whatever app is on.
+func TestUpdate_OnlyATVWithARemoteIsShown(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		b, _ := onABus(t)
+		b.o.Remote, b.tv = remote, tvNetflix
+		b.mu.Lock()
+		b.update()
+		b.mu.Unlock()
+		if (b.view != nil) != remote {
+			t.Errorf("with a remote %v: %+v", remote, b.view)
+		}
+	}
+}
+
 // seekeds counts the Seeked signals the caller is sent: the count, once it's want or more,
 // or after a while.
 func seekeds(t *testing.T, caller *dbus.Conn) func(want int) int {

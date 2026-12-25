@@ -519,8 +519,8 @@ func TestFetchSubtitles(t *testing.T) {
 	for _, k := range []struct {
 		sub  *Subtitles
 		want string
-	}{{nil, ""}, {&Subtitles{url + "/subs", h, "srt"}, filepath.Join(dir, "library-subs.srt")},
-		{&Subtitles{url + "/subs", nil, "srt"}, ""}, {&Subtitles{url + "/empty", h, "srt"}, ""}} {
+	}{{nil, ""}, {&Subtitles{nil, url + "/subs", h, "srt"}, filepath.Join(dir, "library-subs.srt")},
+		{&Subtitles{nil, url + "/subs", nil, "srt"}, ""}, {&Subtitles{nil, url + "/empty", h, "srt"}, ""}} {
 		if got, err := FetchSubtitles(context.Background(), k.sub, dir); got != k.want || err != nil {
 			t.Errorf("%v: %q %v", k.sub, got, err)
 		}
@@ -844,7 +844,7 @@ func TestAStopIsntAFailure(t *testing.T) {
 	for what, do := range map[string]func(context.Context) error{
 		"play": func(ctx context.Context) error { _, err := Play(ctx, "jf:m1"); return err },
 		"subtitles": func(ctx context.Context) error {
-			_, err := FetchSubtitles(ctx, &Subtitles{url + "/subs", nil, "srt"}, dir)
+			_, err := FetchSubtitles(ctx, &Subtitles{nil, url + "/subs", nil, "srt"}, dir)
 			return err
 		}} {
 		ctx, cancel := context.WithCancel(context.Background())

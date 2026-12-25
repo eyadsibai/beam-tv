@@ -3,7 +3,7 @@ panel
     2 switches
     says ["\U000f0502" "\U000f0502" "living room" "TV ON" "TV VOLUME" "\U000f057f" "0" "\U000f0379" "TV as a screen (s)" "Wireless 4K, via Moonlight" "\U000f037a" "\U000f0379" "\U000f0454" "Remote (Enter)" "Touchpad, keys, typing, casting"]
     buttons []
-  cec:
+  roku cec:
     1 switches
     says ["\U000f0502" "\U000f0502" "living room" "TV ON" "TV VOLUME" "\U000f057f" "\U000f075e" "\U000f075d" "—" "\U000f0454" "Remote (Enter)" "Keys, power and volume, over HDMI-CEC"]
     buttons []

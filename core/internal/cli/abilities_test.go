@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ import (
 func TestWhatStatusSaysEachKindCanDo(t *testing.T) {
 	invented := screenTestDriver("invented", func(c device.Config) device.Driver { return invented{c} })
 	var lines []string
-	for _, kind := range append(append([]string{}, recordedKinds[:6]...), invented) {
+	for _, kind := range append(slices.DeleteFunc(slices.Clone(recordedKinds), func(k string) bool { return k == "unknown" }), invented) {
 		setupBox(t, "default = 'box'\n[tv.box]\nkind = '"+kind+"'\nhost = '127.0.0.9'\n")
 		_, out, errs, _ := runBeam(t, "status", "--json")
 		var said struct {

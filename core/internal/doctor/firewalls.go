@@ -63,7 +63,7 @@ func (d *Doctor) others(ctx context.Context) (string, error) {
 func unread(running, port string, tvs []*config.Dict) string {
 	casts, screens := false, false
 	for _, tv := range tvs {
-		casts = casts || !device.About(tv.Value("kind")).NoNetwork
+		casts = casts || device.About(tv.Value("kind")).Casts()
 		screens = screens || canBeScreen(tv)
 	}
 	says := "not checked: " + running + ", and Rimokon only reads ufw's rules"

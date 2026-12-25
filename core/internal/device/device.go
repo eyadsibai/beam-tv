@@ -79,6 +79,7 @@ type Status struct {
 	Name     string // the TV's own name and model, for the tv: line; "" when it won't say (LG's)
 	Power    string // the TV's own word (Active, Active Standby, Screen Off, ...); "" when it won't say
 	App      string // the app on screen; "" when it isn't known
+	Input    string // the active input label, when the receiver reports one
 	Volume   Volume
 	Answered Answered
 	// Endpoint is the established connection's address, when the session can

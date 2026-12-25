@@ -75,7 +75,7 @@ func TestNoKind_DoctorSaysHowToWriteIt(t *testing.T) {
 	rows := readDoctorReport(t, h.Home)
 	for _, want := range []doctor.Check{
 		{Group: "config", Title: "den", Status: doctor.Warn, Detail: "no kind, so it's taken for an LG TV",
-			Fix: `write kind = "lg" in [tv.den] in ` + h.Path("config/beam/config.toml") + ", or its own: samsung, androidtv, chromecast, dlna or cec"},
+			Fix: `write kind = "lg" in [tv.den] in ` + h.Path("config/beam/config.toml") + ", or its own: samsung, androidtv, roku, chromecast, dlna or cec"},
 		{Group: "config", Title: "den", Status: doctor.Warn, Detail: "the cast field is ignored on a lg TV (only androidtv takes it)",
 			Fix: `remove cast from [tv.den] or set cast = "no" there`},
 	} {
@@ -83,7 +83,7 @@ func TestNoKind_DoctorSaysHowToWriteIt(t *testing.T) {
 			t.Errorf("doctor says %+v; want %+v in it", doctorGroup(rows, "config"), want)
 		}
 	}
-	checkDoctor(t, rows, "config", "empty", doctor.Fail, "unknown kind ''", "use lg, samsung, androidtv, chromecast, dlna or cec")
+	checkDoctor(t, rows, "config", "empty", doctor.Fail, "unknown kind ''", "use lg, samsung, androidtv, roku, chromecast, dlna or cec")
 	if len(doctorGroup(rows, "tv den")) == 0 {
 		t.Error("doctor didn't ask whether the TV answers")
 	}

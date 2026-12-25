@@ -3,7 +3,7 @@ explain status
     exit 0, status status
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, status status, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -14,7 +14,7 @@ explain status --json
     exit 0, status status
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, status status, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -25,7 +25,7 @@ explain on
     exit 0, on on
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, on on, complete
     tv, box, <kind>, default, configured, supported
   dlna:
@@ -40,13 +40,13 @@ explain off
     exit 0, off off
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, off off, complete
+    tv, box, <kind>, default, configured, supported
   chromecast dlna:
     exit 1, off off
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, off off, complete
-    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, off off
     the selected TV has an unknown kind
@@ -55,7 +55,7 @@ explain vol
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, vol vol, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -66,7 +66,7 @@ explain vol 20
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, vol vol, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -77,7 +77,7 @@ explain mute
     exit 0, mute mute
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, mute mute, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -88,14 +88,14 @@ explain unmute
     exit 0, unmute unmute
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, unmute unmute, complete
     tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, unmute unmute
     the selected TV has an unknown kind
 explain apps
-  lg samsung androidtv chromecast dlna cec unknown:
+  lg samsung androidtv roku chromecast dlna cec unknown:
     exit 0, apps apps
     this command depends on local settings or runtime state
 explain apps --all
@@ -104,14 +104,14 @@ explain apps --all
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, apps apps
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 2, apps apps
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, apps apps
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, apps apps
     the selected TV has an unknown kind
@@ -121,6 +121,10 @@ explain app netflix
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, app app
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, app app
     tv, box, <kind>, default, configured, unsupported
@@ -138,6 +142,10 @@ explain close netflix
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, close close
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, close close
     tv, box, <kind>, default, configured, unsupported
@@ -155,14 +163,14 @@ explain input 1
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, input input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, input input
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, input input
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, input input
     the selected TV has an unknown kind
@@ -172,14 +180,14 @@ explain key UP
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, key key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, key key
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, key key
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, key key
     the selected TV has an unknown kind
@@ -193,6 +201,10 @@ explain notify hello
     exit 2, notify notify
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, notify notify
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, notify notify
     the selected TV has an unknown kind
@@ -202,7 +214,7 @@ explain alert hello
     tv, box, <kind>, default, configured, supported
     pairing and screen state must be checked when the alert is sent
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 2, alert alert
     tv, box, <kind>, default, configured, unsupported
     this TV can't display an alert
@@ -215,6 +227,10 @@ explain open https://example.invalid/
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, open open
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, open open
     tv, box, <kind>, default, configured, unsupported
@@ -232,6 +248,10 @@ explain type hello
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, type type
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, type type
     tv, box, <kind>, default, configured, unsupported
@@ -253,6 +273,10 @@ explain gridtype hello
     exit 2, gridtype gridtype
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, gridtype gridtype
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, gridtype gridtype
     tv, box, <kind>, default, configured, unsupported
@@ -266,6 +290,10 @@ explain shot
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, shot shot
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, shot shot
     tv, box, <kind>, default, configured, unsupported
@@ -283,6 +311,10 @@ explain peek
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, peek peek
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, peek peek
     tv, box, <kind>, default, configured, unsupported
@@ -300,7 +332,7 @@ explain play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, play play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -317,7 +349,7 @@ explain pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, pause pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -334,7 +366,7 @@ explain stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, stop stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -351,14 +383,14 @@ explain ff
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, ff ff
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, ff ff
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, ff ff
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, ff ff
     the selected TV has an unknown kind
@@ -368,26 +400,26 @@ explain rew
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, rew rew
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, rew rew
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, rew rew
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, rew rew
     the selected TV has an unknown kind
 explain seek 10
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, seek seek
     casting targets depend on the caster's options and media capabilities
   unknown:
     exit 1, seek seek
     the selected TV has an unknown kind
 explain pair
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     exit 0, pair pair
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -408,14 +440,14 @@ explain pipe
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, pipe pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, pipe pipe
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, pipe pipe
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, pipe pipe
     the selected TV has an unknown kind
@@ -425,26 +457,26 @@ explain remote
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, remote remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, remote remote
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, remote remote
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, remote remote
     the selected TV has an unknown kind
 explain cast a.mp4
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, cast cast
     casting targets depend on the caster's options and media capabilities
   unknown:
     exit 1, cast cast
     the selected TV has an unknown kind
 explain screen on
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, screen screen
     tv, box, <kind>, default, configured, unknown
     wireless screen setup and availability depend on local and TV state
@@ -452,7 +484,7 @@ explain screen on
     exit 1, screen screen
     the selected TV has an unknown kind
 explain firewall
-  lg samsung androidtv chromecast dlna cec unknown:
+  lg samsung androidtv roku chromecast dlna cec unknown:
     exit 0, firewall firewall
     this command depends on local settings or runtime state
 explain devmode status
@@ -460,7 +492,7 @@ explain devmode status
     exit 0, devmode devmode
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 1, devmode devmode
     tv, box, <kind>, default, configured, unsupported
     Developer Mode is for LG webOS TVs
@@ -472,7 +504,7 @@ explain devmode renew
     exit 0, devmode devmode
     tv, box, <kind>, renewal_candidate, configured, unknown
     the saved LG sessions determine which renewal candidates are used
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 1, devmode devmode
     tv, box, <kind>, default, configured, unsupported
     Developer Mode is for LG webOS TVs
@@ -480,11 +512,11 @@ explain devmode renew
     exit 1, devmode devmode
     the selected TV has an unknown kind
 explain wait-tv
-  lg samsung androidtv chromecast dlna cec unknown:
+  lg samsung androidtv roku chromecast dlna cec unknown:
     exit 0, wait-tv wait-tv
     this command depends on local settings or runtime state
 explain test-screen
-  lg samsung:
+  lg samsung roku:
     exit 0, test-screen test-screen
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -501,7 +533,7 @@ explain youtube https://youtu.be/abcdefghijk
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast:
+  roku chromecast:
     exit 0, youtube youtube
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -517,7 +549,7 @@ explain youtube https://youtu.be/abcdefghijk
     exit 1, youtube youtube
     the selected TV has an unknown kind
 explain youtube search cats
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, youtube youtube
     search depends on the local search provider
   unknown:
@@ -529,21 +561,21 @@ explain youtube search --on-tv cats
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 0, youtube youtube
     search depends on the local search provider
   unknown:
     exit 1, youtube youtube
     the selected TV has an unknown kind
 explain sonos volume
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 1, sonos volume
     pick a speaker or set one up
   unknown:
     exit 1, sonos sonos
     the selected TV has an unknown kind
 explain tv
-  lg samsung androidtv cec:
+  lg samsung androidtv roku cec:
     exit 0, tv tv
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -555,7 +587,7 @@ explain tv
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv help
-  lg samsung androidtv cec:
+  lg samsung androidtv roku cec:
     exit 0, tv help
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -571,7 +603,7 @@ explain tv find
     exit 1, tv find
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
+  roku cec:
     exit 0, tv find
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -579,7 +611,7 @@ explain tv find
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv host
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, tv host
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -591,7 +623,7 @@ explain tv status
     exit 0, tv status
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, tv status, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -602,7 +634,7 @@ explain tv on
     exit 0, tv on
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, tv on, complete
     tv, box, <kind>, default, configured, supported
   dlna:
@@ -617,13 +649,13 @@ explain tv off
     exit 0, tv off
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv off, complete
+    tv, box, <kind>, default, configured, supported
   chromecast dlna:
     exit 1, tv off
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv off, complete
-    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -632,7 +664,7 @@ explain tv vol 20
     exit 0, tv vol
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, tv vol, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -643,7 +675,7 @@ explain tv mute
     exit 0, tv mute
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, tv mute, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -655,6 +687,10 @@ explain tv apps
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv apps
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv apps
     tv, box, <kind>, default, configured, unsupported
@@ -672,6 +708,10 @@ explain tv app netflix
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv app
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv app
     tv, box, <kind>, default, configured, unsupported
@@ -684,7 +724,7 @@ explain tv app netflix
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv launch netflix
-  lg samsung chromecast dlna:
+  lg samsung roku chromecast dlna:
     exit 1, tv launch
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -710,6 +750,10 @@ explain tv foreground
     exit 1, tv foreground
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, tv foreground
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -719,6 +763,10 @@ explain tv close netflix
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv close
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv close
     tv, box, <kind>, default, configured, unsupported
@@ -736,14 +784,14 @@ explain tv input 1
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv input
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv input
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -753,14 +801,14 @@ explain tv hdmi 1
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv hdmi
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv hdmi
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv hdmi
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -770,14 +818,14 @@ explain tv key UP
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv key
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv key
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -791,6 +839,10 @@ explain tv notify hello
     exit 2, tv notify
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, tv notify
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -800,6 +852,10 @@ explain tv open https://example.invalid/
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv open
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv open
     tv, box, <kind>, default, configured, unsupported
@@ -817,6 +873,10 @@ explain tv type hello
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv type
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv type
     tv, box, <kind>, default, configured, unsupported
@@ -838,6 +898,10 @@ explain tv gridtype hello
     exit 2, tv gridtype
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, tv gridtype
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv gridtype
     tv, box, <kind>, default, configured, unsupported
@@ -851,6 +915,10 @@ explain tv shot
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv shot
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv shot
     tv, box, <kind>, default, configured, unsupported
@@ -868,6 +936,10 @@ explain tv peek
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku:
+    exit 0, tv peek
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv peek
     tv, box, <kind>, default, configured, unsupported
@@ -880,7 +952,7 @@ explain tv peek
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv playing
-  lg samsung chromecast dlna cec:
+  lg samsung roku chromecast dlna cec:
     exit 1, tv playing
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -898,7 +970,7 @@ explain tv play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, tv play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -915,7 +987,7 @@ explain tv pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, tv pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -932,7 +1004,7 @@ explain tv stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast cec:
+  roku chromecast cec:
     exit 0, tv stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -944,7 +1016,7 @@ explain tv stop
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv next
-  lg samsung chromecast dlna:
+  lg samsung roku chromecast dlna:
     exit 1, tv next
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -961,7 +1033,7 @@ explain tv next
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv prev
-  lg samsung chromecast dlna:
+  lg samsung roku chromecast dlna:
     exit 1, tv prev
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -978,7 +1050,7 @@ explain tv prev
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv seek 10
-  lg samsung chromecast dlna cec:
+  lg samsung roku chromecast dlna cec:
     exit 1, tv seek
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -991,7 +1063,7 @@ explain tv seek 10
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv pair
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     exit 0, tv pair
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -1012,14 +1084,14 @@ explain tv pipe
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv pipe
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv pipe
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -1029,19 +1101,19 @@ explain tv remote
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  roku cec:
+    exit 0, tv remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv remote
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  cec:
-    exit 0, tv remote
-    tv, box, <kind>, default, configured, unknown
-    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv cast a.mp4
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 0, tv tv
     casting targets depend on the caster's options and media capabilities
   unknown:
@@ -1057,6 +1129,10 @@ explain tv screen off
     exit 2, tv screen
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, tv screen
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   chromecast dlna:
     exit 1, tv screen
     tv, box, <kind>, default, configured, unsupported
@@ -1065,7 +1141,7 @@ explain tv screen off
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv adb status
-  lg samsung chromecast dlna cec:
+  lg samsung roku chromecast dlna cec:
     exit 1, tv adb
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -1078,7 +1154,7 @@ explain tv adb status
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv moonlight
-  lg samsung chromecast dlna cec:
+  lg samsung roku chromecast dlna cec:
     exit 1, tv moonlight
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -1096,7 +1172,7 @@ explain tv youtube https://youtu.be/abcdefghijk
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast:
+  roku chromecast:
     exit 0, tv youtube
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -1121,6 +1197,10 @@ explain tv ytsearch cats
     exit 1, tv ytsearch
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  roku:
+    exit 0, tv ytsearch
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   cec:
     exit 2, tv ytsearch
     tv, box, <kind>, default, configured, unsupported
@@ -1129,7 +1209,7 @@ explain tv ytsearch cats
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv dance
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     exit 1, tv tv
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
@@ -1141,6 +1221,10 @@ cast --plan
     exit 0, cast cast
     tv, box, <kind>, default, configured, supported, unknown, links, library items and manifests are resolved only at execution
     links, library items and manifests are resolved only at execution
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, default, configured, unsupported, skipped, Roku can't take a video
+    Roku can't take a video
   chromecast:
     exit 0, cast cast
     tv, box, <kind>, default, configured, supported, unknown, links, library items and manifests are resolved only at execution
@@ -1158,6 +1242,10 @@ cast --plan --all
     exit 0, cast cast
     tv, box, <kind>, broadcast, configured, supported, unknown, links, library items and manifests are resolved only at execution
     links, library items and manifests are resolved only at execution
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, broadcast, configured, unsupported, skipped, Roku can't take a video
+    none of the selected TVs can take a video
   chromecast:
     exit 0, cast cast
     tv, box, <kind>, broadcast, configured, supported, unknown, links, library items and manifests are resolved only at execution
@@ -1177,6 +1265,9 @@ apps --json
   androidtv:
     exit 0
     {"tv": "box", "kind": "<kind>", "checked": true, "apps": [{"name": "Netflix", "label": "Netflix", "id": "com.netflix.ninja", "available": true, "icon": "󰝆"}, {"name": "YouTube", "label": "YouTube", "id": "com.google.android.youtube.tv", "available": true, "icon": "󰗃"}, {"name": "Prime Video", "label": "Prime Video", "id": "com.amazon.amazonvideo.livingroom", "available": true, "icon": ""}, {"name": "Plex", "label": "Plex", "id": "com.plexapp.android", "available": true, "icon": "󰚺"}]}
+  roku:
+    exit 0
+    {"tv": "box", "kind": "<kind>", "checked": false, "apps": [{"name": "Netflix", "label": "Netflix", "id": "", "available": false, "icon": "󰝆", "reason": "the Roku didn't list its installed channels"}, {"name": "YouTube", "label": "YouTube", "id": "", "available": false, "icon": "󰗃", "reason": "the Roku didn't list its installed channels"}, {"name": "Prime Video", "label": "Prime Video", "id": "", "available": false, "icon": "", "reason": "the Roku didn't list its installed channels"}, {"name": "Plex", "label": "Plex", "id": "", "available": false, "icon": "󰚺", "reason": "the Roku didn't list its installed channels"}]}
   chromecast:
     exit 0
     {"tv": "box", "kind": "<kind>", "checked": true, "apps": [{"name": "Netflix", "label": "Netflix", "id": "", "available": false, "icon": "󰝆", "reason": "a Google Cast device can't open apps"}, {"name": "YouTube", "label": "YouTube", "id": "", "available": false, "icon": "󰗃", "reason": "a Google Cast device can't open apps"}, {"name": "Prime Video", "label": "Prime Video", "id": "", "available": false, "icon": "", "reason": "a Google Cast device can't open apps"}, {"name": "Plex", "label": "Plex", "id": "", "available": false, "icon": "󰚺", "reason": "a Google Cast device can't open apps"}]}
@@ -1193,18 +1284,24 @@ cast a.mp4
   lg samsung androidtv chromecast dlna:
     exit 3
     the caster is run: play a.mp4
+  roku:
+    exit 2
+    rimokon: the box (<kind>) can't cast media
   cec:
     exit 1
     rimokon: box is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 firewall
   lg samsung androidtv chromecast dlna unknown:
     exit 0
     adding:   rimokon cast (tcp+udp 8765)
     done. 127.0.0.9 can now reach this machine for casting.
     running:  sudo ufw allow from 127.0.0.9 to any port 8765 comment 'rimokon: rimokon cast (tcp+udp 8765)'
+  roku:
+    exit 0
+    box uses outgoing requests only. No casting firewall rule is needed.
   cec:
     exit 0
     box is controlled over HDMI-CEC, with no network, so there's nothing to let through.
@@ -1218,6 +1315,9 @@ tv dance
   androidtv:
     exit 1
     <kind>: unknown command 'dance'; see: rimokon tv --help
+  roku:
+    exit 2
+    rimokon: unknown command 'dance'; see: rimokon tv --help
   chromecast:
     exit 1
     rimokon: box is a Google Cast device (kind <kind>): rimokon cast, vol, mute, and rimokon tv play, pause, stop, youtube work; 'dance' doesn't
@@ -1229,7 +1329,7 @@ tv dance
     cectv: unknown command 'dance'; see: rimokon tv --help
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 firewall, with a wireless screen
   lg androidtv:
     exit 0
@@ -1242,18 +1342,21 @@ firewall, with a wireless screen
     adding:   rimokon cast (tcp+udp 8765)
     done. 127.0.0.9 can now reach this machine for casting.
     running:  sudo ufw allow from 127.0.0.9 to any port 8765 comment 'rimokon: rimokon cast (tcp+udp 8765)'
+  roku:
+    exit 0
+    box uses outgoing requests only. No casting firewall rule is needed.
   cec:
     exit 0
     box is controlled over HDMI-CEC, with no network, so there's nothing to let through.
 another firewall than ufw, what it has to let in
   lg androidtv:
     there, let 127.0.0.9 reach TCP and UDP 8765 for casting, and TCP 47984, 47989, 48010 and UDP 47998 to 48000 for the wireless screen
-  samsung chromecast dlna cec unknown:
+  samsung roku chromecast dlna cec unknown:
     there, let 127.0.0.9 reach TCP and UDP 8765 for casting
 screen pair, whether it can
   lg androidtv:
 
-  samsung chromecast dlna cec unknown:
+  samsung roku chromecast dlna cec unknown:
     box is a <kind> TV; the wireless screen needs an LG or Android TV (pick one: rimokon -t <tv> screen pair)
 setup's list
   lg:
@@ -1268,6 +1371,10 @@ setup's list
 
       1) Den — 127.0.0.9  (Android/Google TV: full control)
       2) Den — 127.0.0.9  (Android/Google TV: full control, Google Cast)  [set up as box]
+  roku:
+
+      1) Den — 127.0.0.9  (Roku: control over ECP)
+      2) Den — 127.0.0.9  (Roku: control over ECP)  [set up as box]
   chromecast:
 
       1) Den — 127.0.0.9  (Google Cast: casting, volume)
@@ -1283,12 +1390,12 @@ setup's list
 setup, about the firewall
   lg samsung androidtv chromecast dlna unknown:
     your firewall (ufw) may block casting; to let the TV in, run: rimokon firewall
-  cec:
+  roku cec:
 
 setup, about pairing, key: none
   lg:
     connecting (if the TV asks whether to allow this machine, accept it)...
-  samsung androidtv cec:
+  samsung androidtv roku cec:
 
   chromecast:
     Den is a Google Cast device: rimokon cast, vol and mute work
@@ -1299,7 +1406,7 @@ setup, about pairing, key: saved
     connecting (if the TV asks whether to allow this machine, accept it)...
   samsung:
     checking pairing: if the TV asks, accept the prompt on the TV to let this machine control it...
-  androidtv cec:
+  androidtv roku cec:
 
   chromecast:
     Den is a Google Cast device: rimokon cast, vol and mute work
@@ -1311,7 +1418,7 @@ with no address: explain vol 20
     tv, box, <kind>, default, unconfigured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
     the TV address has to be found at execution
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, vol vol
     tv, box, <kind>, default, unconfigured, supported
     the TV address has to be found at execution
@@ -1324,6 +1431,10 @@ with no address: cast --plan
     tv, box, <kind>, default, unconfigured, supported, unknown, links, library items and manifests are resolved only at execution
     the receiver address or identity needs runtime resolution
     links, library items and manifests are resolved only at execution
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, default, unconfigured, unsupported, skipped, Roku can't take a video
+    Roku can't take a video
   chromecast:
     exit 0, cast cast
     tv, box, <kind>, default, unconfigured, supported, unknown, links, library items and manifests are resolved only at execution
@@ -1342,6 +1453,10 @@ with no address: cast --plan --all
     exit 1, cast cast
     tv, box, <kind>, broadcast, configured, unsupported, skipped, it has no address in the settings
     none of the selected TVs can take a video
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, broadcast, configured, unsupported, skipped, Roku can't take a video
+    none of the selected TVs can take a video
   cec:
     exit 1, cast cast
     tv, box, <kind>, broadcast, configured, unsupported, skipped, it's controlled over HDMI-CEC, which can't take a video
@@ -1352,14 +1467,14 @@ with no address: cast --plan --all
 with no address: somewhere to ask for it
   lg cec unknown:
     true
-  samsung androidtv chromecast dlna:
+  samsung androidtv roku chromecast dlna:
     false
 with a cast field: explain vol 20
   lg samsung androidtv:
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
     no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
-  chromecast dlna cec:
+  roku chromecast dlna cec:
     exit 0, vol vol, complete
     tv, box, <kind>, default, configured, supported
   unknown:
@@ -1375,6 +1490,10 @@ with a cast field: cast --plan
     tv, box, <kind>, default, configured, supported, unknown, links, library items and manifests are resolved only at execution
     Cast receiver model and playback limits are checked at execution
     links, library items and manifests are resolved only at execution
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, default, configured, unsupported, skipped, Roku can't take a video
+    Roku can't take a video
   cec:
     exit 1, cast cast
     tv, box, <kind>, default, configured, unsupported, skipped, HDMI-CEC cannot receive cast media
@@ -1392,6 +1511,10 @@ with a cast field: cast --plan --all
     tv, box, <kind>, broadcast, configured, supported, unknown, links, library items and manifests are resolved only at execution
     Cast receiver model and playback limits are checked at execution
     links, library items and manifests are resolved only at execution
+  roku:
+    exit 1, cast cast
+    tv, box, <kind>, broadcast, configured, unsupported, skipped, Roku can't take a video
+    none of the selected TVs can take a video
   cec:
     exit 1, cast cast
     tv, box, <kind>, broadcast, configured, unsupported, skipped, it's controlled over HDMI-CEC, which can't take a video
@@ -1400,10 +1523,10 @@ with a cast field: cast --plan --all
     exit 1, cast cast
     the selected TV has an unknown kind
 with a cast field: somewhere to ask for it
-  lg samsung androidtv chromecast dlna cec unknown:
+  lg samsung androidtv roku chromecast dlna cec unknown:
     true
 schedule: on
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     on 0 "", its MAC address counts: true
   chromecast dlna:
     unsupported scheduled action; see rimokon help schedule
@@ -1412,7 +1535,7 @@ schedule: on
   unknown:
     the scheduled device has an unsupported kind
 schedule: off
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     off 0 "", its MAC address counts: true
   chromecast dlna:
     unsupported scheduled action; see rimokon help schedule
@@ -1421,14 +1544,14 @@ schedule: off
   unknown:
     the scheduled device has an unsupported kind
 schedule: mute
-  lg samsung androidtv chromecast dlna:
+  lg samsung androidtv roku chromecast dlna:
     mute 0 "", its MAC address counts: true
   cec:
     mute 0 "", its MAC address counts: false
   unknown:
     the scheduled device has an unsupported kind
 schedule: play
-  lg samsung androidtv chromecast:
+  lg samsung androidtv roku chromecast:
     play 0 "", its MAC address counts: true
   dlna:
     unsupported scheduled action; see rimokon help schedule
@@ -1437,21 +1560,21 @@ schedule: play
   unknown:
     the scheduled device has an unsupported kind
 schedule: vol 20
-  lg samsung androidtv chromecast dlna:
+  lg samsung androidtv roku chromecast dlna:
     vol 20 "", its MAC address counts: true
   cec:
     vol 20 "", its MAC address counts: false
   unknown:
     the scheduled device has an unsupported kind
 schedule: wait-tv
-  lg samsung androidtv chromecast dlna:
+  lg samsung androidtv roku chromecast dlna:
     wait-tv 40 "", its MAC address counts: true
   cec:
     wait-tv 40 "", its MAC address counts: false
   unknown:
     the scheduled device has an unsupported kind
 schedule: app netflix
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     app 0 "Netflix", its MAC address counts: true
   chromecast dlna cec:
     unsupported scheduled action; see rimokon help schedule
@@ -1460,63 +1583,63 @@ schedule: app netflix
 schedule: message hello
   lg samsung androidtv chromecast dlna:
     message 0 "", its MAC address counts: true
-  cec:
+  roku cec:
     unsupported scheduled action; see rimokon help schedule
   unknown:
     the scheduled device has an unsupported kind
 schedule, host = 'auto': mute
-  lg samsung androidtv chromecast dlna:
+  lg samsung androidtv roku chromecast dlna:
     mute 0 "", its MAC address counts: true
   cec:
     the scheduled device needs a saved address or explicit CEC adapter
   unknown:
     the scheduled device has an unsupported kind
 notify hello
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 2
     rimokon: the box (<kind>) can't show a message
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 alert hello
-  samsung androidtv chromecast dlna cec unknown:
+  samsung androidtv roku chromecast dlna cec unknown:
     exit 2
     rimokon: the box (<kind>) can't show an alert; that works on an LG only
 youtube search --on-tv cats
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 2
     rimokon: YouTube search on the TV isn't supported for <kind> TVs (LG only); without --on-tv it lists the results here
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 devmode status
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 1
     rimokon: devmode is for LG webOS TVs only
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 screen pair
-  samsung chromecast dlna cec:
+  samsung roku chromecast dlna cec:
     exit 1
     rimokon screen: box is a <kind> TV; the wireless screen needs an LG or Android TV (pick one: rimokon -t <tv> screen pair)
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 test-screen --panel-care
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 2
     rimokon: the box (<kind>) can't open panel care settings with rimokon
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 tv notify hello
-  samsung androidtv chromecast dlna cec:
+  samsung androidtv roku chromecast dlna cec:
     exit 2
     rimokon: the box (<kind>) can't show a message
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 with no address: firewall
   samsung:
     exit 1
@@ -1526,6 +1649,9 @@ with no address: firewall
     exit 1
     <kind>: no TV set up yet. Run: rimokon setup
     rimokon: can't tell the TV's address
+  roku:
+    exit 0
+    box uses outgoing requests only. No casting firewall rule is needed.
   chromecast dlna unknown:
     exit 1
     rimokon: set the TV's host in <home>/config/beam/config.toml (or run: rimokon setup)
@@ -1533,13 +1659,26 @@ with no address: firewall
     exit 0
     box is controlled over HDMI-CEC, with no network, so there's nothing to let through.
 tv cast a.mp4
+  roku:
+    exit 2
+    rimokon: the box (<kind>) can't cast media
   chromecast dlna:
     exit 3
     the caster is run: play a.mp4
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
+test-screen
+  roku cec:
+    exit 2
+    rimokon: the box (<kind>) can't receive screen test patterns
+  unknown:
+    exit 1
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 tv off --in 1h
+  roku:
+    exit 1
+    rimokon: a sleep timer needs rimokon itself
   chromecast:
     exit 1
     rimokon: box is a Google Cast device, which rimokon can't turn off
@@ -1548,7 +1687,7 @@ tv off --in 1h
     rimokon: box is set up for casting only, so rimokon can't turn it off
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 tv find
   chromecast:
     exit 1
@@ -1558,7 +1697,7 @@ tv find
     rimokon: box is set up for casting only (kind <kind>): rimokon cast, vol, mute work; 'find' doesn't
   unknown:
     exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)
+    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, roku, chromecast, dlna or cec)
 with no address: tv cast a.mp4
   chromecast:
     exit 3
@@ -1566,10 +1705,3 @@ with no address: tv cast a.mp4
   dlna:
     exit 1
     rimokon: set the TV's host in <home>/config/beam/config.toml (or run: rimokon setup)
-test-screen
-  cec:
-    exit 2
-    rimokon: the box (<kind>) can't receive screen test patterns
-  unknown:
-    exit 1
-    rimokon: TV 'box' has an unknown kind '<kind>' (lg, samsung, androidtv, chromecast, dlna or cec)

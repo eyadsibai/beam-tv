@@ -1,5 +1,6 @@
 rimokon — your TVs (LG, Samsung, Android/Google TV, Chromecast, any DLNA TV, or one plugged in over
 HDMI-CEC), speakers and casting.
+Roku TVs and players also take remote keys and app commands over ECP.
 
   rimokon [-t TV] [-s SPEAKER] <command>
                               -t picks a TV and -s a speaker by name for this command
@@ -87,6 +88,8 @@ HDMI-CEC), speakers and casting.
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
   rimokon peek [secs]         watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
+  rimokon present TV FOLDER   show local PNG/JPEG photos on one exact saved TV
+                              next, prev, stop at the prompt. Ctrl-C ends it.
   rimokon test-screen [--panel-care]
                               show solid colours and a moving pattern for a visual screen check;
                               next/prev/stop in the terminal; --panel-care opens LG settings
@@ -95,12 +98,17 @@ HDMI-CEC), speakers and casting.
                               playback; with soco-cli installed, any of its commands too
                               state, play, pause, stop and track also work without it, on the
                               whole group through its coordinator
+  rimokon speaker power on|off   turn a Denon/Marantz IP Control receiver on or off
+  rimokon speaker input <name>   select a receiver input (TV, CD, GAME, BD, DVD, ...)
+  rimokon speaker mode <name>    select sound mode (DIRECT, PURE DIRECT, STEREO, ...)
   rimokon vol [N|up|down]     volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
+                              Denon/Marantz IP Control: vol -35.5dB, min, up or down
+                              Above 0 dB, write the plus sign: vol +5dB
   rimokon mute | unmute       mute or unmute the TV or linked speaker
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
-                              Android TV holds in Kitty or a terminal with Kitty key-up events:
+                              Roku and Android TV hold in Kitty or a terminal with Kitty key-up events:
                               RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote
                               Other terminals keep single taps.
   rimokon remote --window [--toggle]
@@ -136,6 +144,10 @@ HDMI-CEC), speakers and casting.
                               set up a Jellyfin or Plex server to cast from (signs in once)
   rimokon library search <query> [--json]
                               find movies and episodes there, to play with rimokon cast --library
+  rimokon library discover dlna  find media servers when discovery is enabled
+  rimokon library add dlna URL   save a description and its verified device ID
+  rimokon library browse --library NAME [--container ID] [--offset N] [--limit N] [--json]
+                              list folders and playable videos on a DLNA server
   rimokon library recent [--json]  what was added last; rimokon library list, remove <name>
   rimokon screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
                               an LG or Android TV as a wireless 4K extra screen, or mirroring
@@ -154,6 +166,10 @@ HDMI-CEC), speakers and casting.
   rimokon scenes              list scenes
   rimokon mpris               show TV playback and casting as a media player (MPRIS), so
                               media keys and the desktop's player widget control the TV
+  rimokon palette             search rooms, apps and scenes on Linux (Quickshell)
+  rimokon palette --json      list local choices without connecting to a device
+  rimokon palette --run ID [--confirm]
+                              recheck a choice and run it; confirm multiple targets
   rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
@@ -201,8 +217,11 @@ Pairing keys are in ~/.config/rimokon/keys/, readable only by you.
 If you had Beam, these folders are called beam until you run rimokon settings move.
 
 Other settings (see the documentation for all fields and defaults):
+  tv.<name>.speaker_power, tv.<name>.speaker_input
+                              opt-in Denon/Marantz IP Control receiver power and input
   video_dirs                  array of video directories
   [library.<name>]            Jellyfin or Plex server (kind, url, user, server)
+                              DLNA library: kind, url and server (UDN)
   cast.hwenc, cast.dlna_port, cast.proxy_dns, cast.debug
                               casting and transcoding
   screen.layout, screen.mode, screen.pos, screen.scale, screen.audio
