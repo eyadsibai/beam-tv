@@ -230,7 +230,11 @@ func lockForeground(activity string) (string, func(), error) {
 		}
 		return "", nil, errors.New("a caster session is running; finish playback and run rimokon cast quit before " + activity)
 	}
-	return dir, unlock, err
+	if err != nil {
+		return "", nil, err
+	}
+	noteForeground(dir)
+	return dir, unlock, nil
 }
 
 var (
