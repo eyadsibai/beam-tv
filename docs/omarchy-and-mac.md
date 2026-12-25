@@ -8,6 +8,7 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 
 | Command | What it does |
 |---|---|
+| `rimokon palette` | Searches rooms, apps and scenes locally. [Choose a shortcut](#find-a-room-app-or-scene) |
 | `rimokon remote --window` | Opens the remote |
 | `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
 | `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
@@ -32,6 +33,22 @@ If an LG TV drops the connection used for buttons and the touchpad, the remote r
 On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
 
 Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
+
+## Find a room, app or scene
+
+Run `rimokon palette` on Linux with Quickshell. Search by room and action together, for example `den YouTube`. The arrows move the selection. Check the name below the action, then press Enter. Escape closes the window. Opening, searching and cancelling use saved data only. Selecting a room opens its Remote without turning it on or changing your default. With speakers alone you can mute or unmute a named speaker.
+
+Favourites come from `apps` in your settings. A saved list from the TV can narrow the choices. **Unverified** and **Old app list** mean installation is uncertain. To ask the TV, run `rimokon -t =den apps --refresh` separately. Only known apps with a launch action for that driver are offered.
+
+The palette accepts the [same safe actions and exact device names as schedules](using-beam.md#recurring-schedules-linux). A scene with no room specified is offered separately for each eligible TV. Lines using `-t` or `-s` name their own targets. For example, a scene containing `-t den mute` and `-s bar mute` shows both destinations. Press Enter a second time to run it, or Escape to cancel. If a device, favourite or scene changed, reopen the palette. If a later step fails, earlier steps can already have run.
+
+Omarchy uses **Super+Shift+Space** for the top bar. If **Super+Alt+P** is free in your bindings, add this line to `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + P", "Rimokon palette", "rimokon palette")
+```
+
+There is no automatic binding. The search stays in the window, with no clipboard integration or saved history. Other launchers can read `rimokon palette --json` and pass the selected row's `id` as one argument to `rimokon palette --run ID`. Show every target. For rows with `confirm: true` ask first, then add `--confirm`. Discard the old list on a refusal. Never substitute search text for the ID.
 
 ## On the Omarchy bar
 
