@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 import qs.Rimokon
 
 // The living-room remote: TV power, speaker volume, scenes, then two tabs. Remote
@@ -30,7 +29,7 @@ FloatingWindow {
   signal openCasterRequested()
 
   // Super+W (or any close by the compositor) hides the window; let the app unload it.
-  onVisibleChanged: if (!visible) { endHold(); padOn = false; closeYouTube(); closeRequested() }
+  onVisibleChanged: if (!visible) { endHold(); padOn = false; youtube.closeYouTube(); closeRequested() }
 
   // ---- its height ----
   // A TV's controls fill 780. A speaker's few get a window that fits them, also when the picker moves
@@ -134,6 +133,7 @@ FloatingWindow {
 
   readonly property RemotePipe pipe: RemotePipe { remote: win }
   readonly property RemoteTyping typing: RemoteTyping { remote: win; child: pipe; box: typeBox }
+  readonly property RemoteYouTube youtube: RemoteYouTube { remote: win }
   // With the touchpad on (c), plain mouse movement over it moves the TV's
   // pointer; no button needs holding. Off, it moves only while dragging.
   property bool padOn: false
@@ -197,100 +197,14 @@ FloatingWindow {
   function playLinkText(link, add) {
     var kind = linkKind(link)
     if (kind === "youtubeNoVideo") {
-      ytFailed = true
-      ytStatus = svc.youTubeNoVideoMessage(link)
-      ytStatusClear.restart()
+      youtube.sayFailed(svc.youTubeNoVideoMessage(link))
     } else if (kind === "youtube" && !add && hasYouTubeApp) {
-      startYouTube(link, strings.t("remote.yt.startingLink"))
+      youtube.startYouTube(link, strings.t("remote.yt.startingLink"))
     } else if (kind !== "") {
       svc.castInput([add ? "add" : "play"], [link])
     }
   }
 
-  // YouTube draws its own letter grid, which typing can't reach, so search from
-  // here (yt-dlp) and send the pick to the TV's YouTube app.
-  property string ytQuery: ""     // non-empty while the results replace the touchpad
-  property var ytResults: []
-  property int ytIndex: 0
-  property string ytStatus: ""
-  property bool ytFailed: false
-  readonly property bool ytShown: ytQuery !== ""
-
-  function searchYouTube(q) {
-    // A link isn't searched for (yt-dlp would find junk): it plays
-    if (linkKind(q) !== "") { playLinkText(String(q).trim(), false); leaveTextBox(); return }
-    ytSearch.running = false
-    ytQuery = q
-    ytResults = []
-    ytIndex = 0
-    ytFailed = false
-    ytStatus = strings.t("remote.yt.searching")
-    restartProc(ytSearch, svc.beam(["tv", "ytsearch", "--stdin"]), q)
-    leaveTextBox()
-  }
-  // Shift+Enter (or the button): the TV's own YouTube app searches, and its results fill
-  // the TV's screen. The remote goes back to its keys, so the arrows pick one there.
-  readonly property bool canSearchOnTv: searchesOnTv && typed !== "" && !typedIsLink && !typing.tvKeyboard && !typing.typingToGrid && !typing.typingUncertain
-  function searchOnTv() {
-    if (!canSearchOnTv || !svc.canControlTV) return
-    var q = typed
-    closeYouTube()
-    typing.fieldCleared()
-    typeBox.text = ""
-    ytFailed = false
-    ytStatus = strings.t("remote.yt.searchingOnTv")
-    ytStatusClear.stop()
-    restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)
-    leaveTextBox()
-  }
-  function playYouTube(v) {
-    if (v) startYouTube(v.id, strings.t("remote.yt.starting").arg(v.title))
-  }
-  // It waits until the app says the video plays: waking the TV and saying it
-  // again past "who's watching?" if need be. What holds it up shows meanwhile.
-  function startYouTube(video, status) {
-    if (!onTv) return
-    ytFailed = false
-    ytStatus = status
-    ytStatusClear.stop()
-    restartProc(ytPlay, svc.beam(["tv", "youtube", "--stdin"]), video)
-  }
-  // Start a search or a play afresh. A run still going is stopped and marked stale: what it
-  // prints and how it ends are ignored, and the new run starts once it has exited, so a
-  // stopped search can't fill in its results or turn the status into an error.
-  // The search or link goes on the command's stdin (its `input`), never in its arguments,
-  // which any program on this computer can read.
-  function restartProc(proc, command, input) {
-    var job = command ? { command: command, input: input || "" } : null
-    if (proc.stale) {          // already stopping: this replaces what runs next (null: nothing)
-      proc.next = job
-    } else if (proc.running) {
-      proc.stale = true
-      proc.next = job
-      proc.running = false
-    } else if (job) {
-      startProc(proc, job)
-    }
-  }
-  function startProc(proc, job) {
-    if (!onTv) return
-    proc.input = job.input
-    proc.command = job.command
-    proc.stdinEnabled = true
-    proc.running = true
-  }
-  // Called first in a process's onExited: true when that run was stopped on purpose.
-  function staleExit(proc) {
-    if (!proc.stale) return false
-    proc.stale = false
-    var next = proc.next
-    proc.next = null
-    if (next) startProc(proc, next)
-    return true
-  }
-  // Outside the results the line is only news: let it go once it's old. Why something
-  // failed stays a minute, to be read.
-  Timer { id: ytStatusClear; interval: win.ytFailed ? 60000 : 5000; onTriggered: if (!win.ytShown) win.ytStatus = "" }
   // Focusing the scope alone would hand focus straight back to a text box,
   // its remembered focus child.
   function leaveTextBox() {
@@ -306,12 +220,6 @@ FloatingWindow {
     leaveTextBox()
     typing.backspaceDeletes = false
     helpShown = !helpShown
-  }
-  function closeYouTube() {
-    restartProc(ytSearch, null)
-    ytQuery = ""
-    ytResults = []
-    ytStatus = ""
   }
   function formatDuration(sec) {
     if (!sec) return ""
@@ -344,83 +252,6 @@ FloatingWindow {
   }
 
   readonly property string volumeGlyph: svc.muted ? "󰝟" : (svc.volume < 34 ? "󰕿" : (svc.volume < 67 ? "󰖀" : "󰕾"))
-
-  Process {
-    id: ytSearch
-    property bool stale: false
-    property var next: null
-    property string input: ""
-    // The input, then the end of stdin
-    onStarted: { write(input + "\n"); stdinEnabled = false }
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (ytSearch.stale) return
-        try { win.ytResults = win.ytResults.concat([JSON.parse(line)]) } catch (e) {}
-      }
-    }
-    stderr: StdioCollector { id: ytSearchErr; waitForEnd: true }
-    onExited: function(code) {
-      if (win.staleExit(ytSearch)) return
-      if (code !== 0) win.svc.logFailure(command, code, ytSearchErr.text)
-      var lines = String(ytSearchErr.text || "").trim().split("\n")
-      win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
-                   : win.ytResults.length === 0 ? strings.t("remote.yt.nothingFound") : ""
-    }
-  }
-  Process {
-    id: ytPlay
-    property bool stale: false
-    property var next: null
-    property string input: ""
-    // The input, then the end of stdin
-    onStarted: { write(input + "\n"); stdinEnabled = false }
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (ytPlay.stale) return
-        if (/turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.waking")
-        else if (/who's watching/.test(line)) win.ytStatus = strings.t("remote.yt.pickAccount")
-      }
-    }
-    stderr: StdioCollector { id: ytPlayErr; waitForEnd: true }
-    onExited: function(code) {
-      if (win.staleExit(ytPlay)) return
-      if (code !== 0) win.svc.logFailure(command, code, ytPlayErr.text)
-      var lines = String(ytPlayErr.text || "").trim().split("\n")
-      win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.startFailed")) : strings.t("remote.yt.playing")
-      ytStatusClear.restart()
-    }
-  }
-
-  Process {
-    id: ytTv
-    property bool stale: false
-    property var next: null
-    property string input: ""
-    property string outcome: ""   // its last line says how it went (beam's ytShown, ytLeft, ytUnsure)
-    // The input, then the end of stdin
-    onStarted: { outcome = ""; write(input + "\n"); stdinEnabled = false }
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (ytTv.stale) return
-        ytTv.outcome = line
-        if (/turning it on/.test(line)) win.ytStatus = strings.t("remote.yt.wakingForSearch")
-      }
-    }
-    stderr: StdioCollector { id: ytTvErr; waitForEnd: true }
-    onExited: function(code) {
-      if (win.staleExit(ytTv)) return
-      if (code !== 0) win.svc.logFailure(command, code, ytTvErr.text)
-      var lines = String(ytTvErr.text || "").trim().split("\n")
-      win.ytFailed = code !== 0
-      win.ytStatus = code !== 0 ? (lines[lines.length - 1] || strings.t("remote.yt.searchFailed"))
-                   : /wasn't sent again/.test(ytTv.outcome) ? strings.t("remote.yt.leftYouTube")
-                   : /didn't say what's on screen/.test(ytTv.outcome) ? strings.t("remote.yt.searchUnsure")
-                   : strings.t("remote.yt.resultsOnTv")
-      ytStatusClear.restart()
-    }
-  }
 
   function send(line) { endHold(); write(line) }
   function write(line) {
@@ -583,7 +414,7 @@ FloatingWindow {
       // back and forth: only the volume, letters deleted and the list of results follow them
       function repeats(event) {
         return "+=-".indexOf(event.text || " ") >= 0 || event.key === Qt.Key_Backspace && typing.backspaceDeletes && typeBox.text !== ""
-          || (event.key === Qt.Key_Up || event.key === Qt.Key_Down) && win.ytShown && win.ytResults.length > 0
+          || (event.key === Qt.Key_Up || event.key === Qt.Key_Down) && youtube.ytShown && youtube.ytResults.length > 0
       }
       function keyDown(event) {
         if (event.isAutoRepeat && !repeats(event)) { event.accepted = true; return }
@@ -602,7 +433,7 @@ FloatingWindow {
         if (win.helpShown) win.helpShown = false
         if (k === Qt.Key_Tab) { if (!win.remoteOnly) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
-          if (win.ytShown) win.closeYouTube()
+          if (youtube.ytShown) youtube.closeYouTube()
           else if (win.padOn) win.padOn = false
           else win.closeRequested()
           event.accepted = true
@@ -620,11 +451,11 @@ FloatingWindow {
         map[Qt.Key_Up] = "UP"; map[Qt.Key_Down] = "DOWN"; map[Qt.Key_Left] = "LEFT"; map[Qt.Key_Right] = "RIGHT"
         map[Qt.Key_Return] = "ENTER"; map[Qt.Key_Enter] = "ENTER"; map[Qt.Key_Backspace] = "BACK"
         map[Qt.Key_Home] = "HOME"
-        if (win.ytShown) {  // the results take arrows and Enter
-          let n = win.ytResults.length
-          if (k === Qt.Key_Down && n) { win.ytIndex = Math.min(n - 1, win.ytIndex + 1); event.accepted = true; return }
-          if (k === Qt.Key_Up && n) { win.ytIndex = Math.max(0, win.ytIndex - 1); event.accepted = true; return }
-          if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { win.playYouTube(win.ytResults[win.ytIndex]); event.accepted = true; return }
+        if (youtube.ytShown) {  // the results take arrows and Enter
+          let n = youtube.ytResults.length
+          if (k === Qt.Key_Down && n) { youtube.ytIndex = Math.min(n - 1, youtube.ytIndex + 1); event.accepted = true; return }
+          if (k === Qt.Key_Up && n) { youtube.ytIndex = Math.max(0, youtube.ytIndex - 1); event.accepted = true; return }
+          if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { youtube.playYouTube(youtube.ytResults[youtube.ytIndex]); event.accepted = true; return }
         }
         if (k === Qt.Key_Space) { win.playPause(); event.accepted = true }
         else if (win.remoteOnly && event.text === "c") { event.accepted = true }
@@ -965,7 +796,7 @@ FloatingWindow {
                 let q = win.typed
                 typing.fieldCleared()
                 text = ""
-                win.searchYouTube(q)
+                youtube.searchYouTube(q)
                 return
               }
               if (typing.typingUncertain) return
@@ -989,8 +820,8 @@ FloatingWindow {
                 win.leaveTextBox()
                 event.accepted = true
               } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                         && (event.modifiers & Qt.ShiftModifier) && win.canSearchOnTv) {
-                win.searchOnTv()
+                         && (event.modifiers & Qt.ShiftModifier) && youtube.canSearchOnTv) {
+                youtube.searchOnTv()
                 event.accepted = true
               } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                 // A one-line box has no use for them: they step out of it onto the
@@ -1058,7 +889,7 @@ FloatingWindow {
             }
           }
           RowLayout {
-            visible: win.canSearchOnTv
+            visible: youtube.canSearchOnTv
             Layout.fillWidth: true
             spacing: Style.space(8)
             Item { Layout.fillWidth: true }
@@ -1069,17 +900,17 @@ FloatingWindow {
               bordered: true
               foreground: win.foreground
               fontFamily: win.fontFamily
-              onClicked: win.searchOnTv()
+              onClicked: youtube.searchOnTv()
             }
           }
           // How a pasted YouTube link is getting on (results show their own)
           Text {
-            visible: !win.ytShown && !win.typedIsLink && win.ytStatus !== ""
+            visible: !youtube.ytShown && !win.typedIsLink && youtube.ytStatus !== ""
             textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "󰗃  " + win.ytStatus
-            color: win.ytFailed ? win.urgent : win.accent
+            text: "󰗃  " + youtube.ytStatus
+            color: youtube.ytFailed ? win.urgent : win.accent
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
           }
@@ -1105,7 +936,7 @@ FloatingWindow {
 
           // ---- YouTube results (in the touchpad's place) ----
           ColumnLayout {
-            visible: win.ytShown
+            visible: youtube.ytShown
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Style.space(140)
@@ -1118,7 +949,7 @@ FloatingWindow {
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: "󰗃  " + win.ytQuery
+                text: "󰗃  " + youtube.ytQuery
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.body
@@ -1129,16 +960,16 @@ FloatingWindow {
                 tooltipText: strings.t("remote.yt.back")
                 foreground: win.foreground
                 fontFamily: win.fontFamily
-                onClicked: win.closeYouTube()
+                onClicked: youtube.closeYouTube()
               }
             }
             Text {
-              visible: win.ytStatus !== ""
+              visible: youtube.ytStatus !== ""
               textFormat: Text.PlainText
               Layout.fillWidth: true
               wrapMode: Text.Wrap
-              text: win.ytStatus
-              color: win.ytFailed ? win.urgent : win.dim
+              text: youtube.ytStatus
+              color: youtube.ytFailed ? win.urgent : win.dim
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -1148,8 +979,8 @@ FloatingWindow {
               Layout.fillHeight: true
               clip: true
               spacing: Style.space(2)
-              model: win.ytResults
-              currentIndex: win.ytIndex
+              model: youtube.ytResults
+              currentIndex: youtube.ytIndex
               boundsBehavior: Flickable.StopAtBounds
               ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
               onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
@@ -1161,13 +992,13 @@ FloatingWindow {
                 width: ytList.width
                 implicitHeight: ytLayout.implicitHeight + Style.spacing.rowPaddingX
                 foreground: win.foreground
-                hasCursor: ytHover.hovered || index === win.ytIndex
+                hasCursor: ytHover.hovered || index === youtube.ytIndex
 
                 HoverHandler { id: ytHover; cursorShape: Qt.PointingHandCursor }
                 MouseArea {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: { win.ytIndex = ytRow.index; win.playYouTube(ytRow.modelData) }
+                  onClicked: { youtube.ytIndex = ytRow.index; youtube.playYouTube(ytRow.modelData) }
                 }
 
                 RowLayout {
@@ -1252,7 +1083,7 @@ FloatingWindow {
 
           // ---- touchpad ----
           Rectangle {
-            visible: !win.ytShown && !win.keysOnly
+            visible: !youtube.ytShown && !win.keysOnly
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Style.space(140)
@@ -1783,12 +1614,12 @@ FloatingWindow {
           }
           // How a link played from here is getting on, or why it didn't
           Text {
-            visible: win.castLink === "" && !win.ytShown && win.ytStatus !== ""
+            visible: win.castLink === "" && !youtube.ytShown && youtube.ytStatus !== ""
             textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "󰗃  " + win.ytStatus
-            color: win.ytFailed ? win.urgent : win.accent
+            text: "󰗃  " + youtube.ytStatus
+            color: youtube.ytFailed ? win.urgent : win.accent
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
           }

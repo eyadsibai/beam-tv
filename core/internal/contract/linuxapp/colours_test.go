@@ -360,16 +360,16 @@ func TestColoursFollowTheDesktop(t *testing.T) {
 	s.set("remote", "padOn", false)
 	s.set("remote.pipe", "error", "")
 
-	s.set("remote", "ytQuery", "ferries")
-	s.set("remote", "ytFailed", true)
-	s.set("remote", "ytStatus", "no answer")
+	s.set("remote.youtube", "ytQuery", "ferries")
+	s.set("remote.youtube", "ytFailed", true)
+	s.set("remote.youtube", "ytStatus", "no answer")
 	both("a failed search", "no answer")
-	s.set("remote", "ytFailed", false)
-	s.set("remote", "ytStatus", "")
-	s.set("remote", "ytResults", []map[string]any{{"id": "a", "title": "The Last Crossing", "channel": "Ferries", "duration": 61, "live": false},
+	s.set("remote.youtube", "ytFailed", false)
+	s.set("remote.youtube", "ytStatus", "")
+	s.set("remote.youtube", "ytResults", []map[string]any{{"id": "a", "title": "The Last Crossing", "channel": "Ferries", "duration": 61, "live": false},
 		{"id": "b", "title": "The harbour", "channel": "Ferries", "duration": 0, "live": true}})
 	both("search results", "The harbour")
-	s.set("remote", "ytQuery", "")
+	s.set("remote.youtube", "ytQuery", "")
 
 	s.set("remote", "helpShown", true)
 	both("the keys", "Keys")

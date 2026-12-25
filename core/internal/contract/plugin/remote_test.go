@@ -27,12 +27,12 @@ func TestTranslation_TheRemoteWakesTheTVOnlyFromTheSwitchOrOnceOnOpening(t *test
 }
 
 func TestTranslation_SearchOnTheTVSendsTheSearchOnStdinForAnLGTVOnly(t *testing.T) {
-	remote := appQML(t, "RemoteWindow")
-	contains(t, remote, `readonly property bool searchesOnTv: svc.tvSearchesYouTube`,
-		"readonly property bool canSearchOnTv: searchesOnTv && ", "Qt.ShiftModifier) && win.canSearchOnTv")
-	contains(t, qmlFunction(t, remote, "searchOnTv"), "if (!canSearchOnTv || !svc.canControlTV) return",
+	remote, youtube := appQML(t, "RemoteWindow"), appQML(t, "RemoteYouTube")
+	contains(t, remote, `readonly property bool searchesOnTv: svc.tvSearchesYouTube`, "Qt.ShiftModifier) && youtube.canSearchOnTv")
+	contains(t, youtube, "readonly property bool canSearchOnTv: remote.searchesOnTv && ")
+	contains(t, qmlFunction(t, youtube, "searchOnTv"), "if (!canSearchOnTv || !svc.canControlTV) return",
 		`restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)`, "leaveTextBox()")
-	equal(t, "Shift+Enter and button calls", strings.Count(remote, "win.searchOnTv()"), 2)
+	equal(t, "Shift+Enter and button calls", strings.Count(remote, "youtube.searchOnTv()"), 2)
 }
 
 func TestTranslation_SearchOnTheTVShowsHowItWent(t *testing.T) {
@@ -47,7 +47,7 @@ func TestTranslation_SearchOnTheTVShowsHowItWent(t *testing.T) {
 	contains(t, lines["ytLeft"], "wasn't sent again")
 	contains(t, lines["ytUnsure"], "didn't say what's on screen")
 	excludes(t, lines["ytShown"], "wasn't sent again", "didn't say what's on screen")
-	contains(t, appQML(t, "RemoteWindow"), "/wasn't sent again/.test(ytTv.outcome)", "/didn't say what's on screen/.test(ytTv.outcome)")
+	contains(t, appQML(t, "RemoteYouTube"), "/wasn't sent again/.test(ytTv.outcome)", "/didn't say what's on screen/.test(ytTv.outcome)")
 	for _, path := range []string{"macos/Sources/Beam/RemoteSession.swift", "core/internal/web/actions.go"} {
 		contains(t, read(t, contract.Repo(path)), "wasn't sent again", "didn't say what's on screen")
 	}
@@ -100,10 +100,10 @@ func TestLink_TheCastSearchPlaysALink(t *testing.T) {
 
 func TestLink_ALinkIsNeverSearchedForOrTyped(t *testing.T) {
 	remote := appQML(t, "RemoteWindow")
-	contains(t, qmlFunction(t, remote, "searchYouTube"), `if (linkKind(q) !== "") { playLinkText(`)
+	contains(t, qmlFunction(t, appQML(t, "RemoteYouTube"), "searchYouTube"), `if (remote.linkKind(q) !== "") { remote.playLinkText(`)
 	contains(t, qmlFunction(t, appQML(t, "RemoteTyping"), "syncText"), `now = ""`)
 	accepted := suffix(t, suffix(t, remote, "id: typeBox"), "onAccepted")
-	link, search := strings.Index(accepted, "win.typedIsLink"), strings.Index(accepted, "win.searchYouTube")
+	link, search := strings.Index(accepted, "win.typedIsLink"), strings.Index(accepted, "youtube.searchYouTube")
 	if link < 0 || search < 0 || link >= search {
 		t.Error("type box does not choose a pasted link before searching")
 	}
@@ -115,7 +115,7 @@ func TestLink_AYoutubeVideoOpensTheAppAndALinkWithNoneSaysSo(t *testing.T) {
 }
 
 func TestLink_AFailureStaysLongEnoughToRead(t *testing.T) {
-	contains(t, lineWith(t, appQML(t, "RemoteWindow"), "id: ytStatusClear"), "win.ytFailed ? 60000")
+	contains(t, lineWith(t, appQML(t, "RemoteYouTube"), "property Timer ytStatusClear"), "youtube.ytFailed ? 60000")
 }
 
 func TestLink_TheCasterOpensAYoutubeVideoInTheApp(t *testing.T) {

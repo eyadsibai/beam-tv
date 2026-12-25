@@ -13,6 +13,7 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	source := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteWindow.qml")...)
 	typing := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteTyping.qml")...)
 	child := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemotePipe.qml")...)
+	youtube := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteYouTube.qml")...)
 	block := func(text, start, end string) string {
 		t.Helper()
 		at := strings.Index(text, start)
@@ -29,14 +30,15 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	field := block(source, "            id: typeBox", "\n          }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
-	for _, name := range []string{"send", "playLink", "searchOnTv", "rebind", "endHold", "hearPlaying"} {
+	for _, name := range []string{"send", "playLink", "rebind", "endHold", "hearPlaying"} {
 		functions.WriteString(block(source, "  function "+name+"(", "\n  }") + "\n")
 	}
 	for _, name := range []string{"hear", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "pipeEnded", "changeTv"} {
 		functions.WriteString(block(typing, "  function "+name+"(", "\n  }") + "\n")
 	}
 	functions.WriteString(block(child, "  function startOver(", "\n  }") + "\n")
-	canSearch := block(source, "readonly property bool canSearchOnTv: ", "\n")
+	functions.WriteString(block(youtube, "  function searchOnTv(", "\n  }") + "\n")
+	canSearch := block(youtube, "readonly property bool canSearchOnTv: ", "\n")
 	functions.WriteString("Object.defineProperty(globalThis, \"canSearchOnTv\", {get: () => (" +
 		strings.TrimSpace(strings.TrimPrefix(canSearch, "readonly property bool canSearchOnTv: ")) + ")});\n")
 	functions.WriteString("var read = " + strings.TrimPrefix(block(child, "onRead: function(line)", "\n    }"), "onRead: ") + "\n")
@@ -46,7 +48,7 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	functions.WriteString("function acceptText() " + strings.TrimPrefix(block(field, "onAccepted: {", "\n            }"), "onAccepted: ") + "\n")
 	functions.WriteString("var textKey = " + strings.TrimPrefix(block(field, "Keys.onPressed: function(event)", "\n            }"), "Keys.onPressed: ") + "\n")
 	const mock = `
-var win = globalThis, typing = globalThis, remote = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false, notPaired = false;
+var win = globalThis, typing = globalThis, remote = globalThis, youtube = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false, notPaired = false;
 var tvKeyboard = false, tvGrid = "", tvInfo = true, gridLeft = 0, gridError = "";
 var error = "", keyError = "", pipeErrors = "", playing = null, restarting = false;
 var backspaceDeletes = false, sentText = "", typingUncertain = false, typingSent = false;
