@@ -179,9 +179,9 @@ rimokon cast seek 0:30
 rimokon cast next
 ```
 
-Local music uses the same queue, playback controls and resume position as video. A folder includes both video and music files, sorted naturally, without hidden files or subfolders. MP3 and AAC in M4A, with the matching codec and container, are sent directly. Attached album artwork stays in the original file. Raw AAC, FLAC, WAV, Ogg audio, Opus, AIFF and WMA are converted to a stereo MP3 stream with ffmpeg. `--transcode` also forces conversion. Converted music seeks by reopening the stream at the requested position.
+Local music has the same queue, controls and resume position as video, also on [several TVs](#one-video-on-several-tvs). A folder gives its video and music files, track 2 before track 10, without hidden files or subfolders. MP3, and AAC in M4A, go to the TV as they are, with the cover that's in them. Raw AAC, FLAC, WAV, Ogg, Opus, AIFF and WMA are converted to stereo MP3 with ffmpeg on the way, and `--transcode` does that to any file.
 
-The receiver uses the audio media type and the file name as its title. The TV's player decides how to display the title or cover artwork. Subtitles are ignored for audio-only files. Local file playback uses DLNA or Google Cast. Actual TV codec and player compatibility, cover display and screen-off playback vary by model and still need hardware checks.
+The TV is told that it's sound, with the file's name as its title. Whether it shows the title or the cover, and whether it goes on to the next track with its screen off, is up to the TV. Subtitles are for video only.
 
 ### One video on several TVs
 

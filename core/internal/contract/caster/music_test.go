@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
@@ -255,4 +256,24 @@ func TestMusicRealDLNADirect(t *testing.T) {
 			mediaEqual(t, got, mediaFileBytes(t, path))
 		})
 	}
+}
+
+// Several TVs get the music as sound too, converted once for those that share a stream.
+func TestMusicOnSeveralTVs(t *testing.T) {
+	f := newFixture(t, "living", "bedroom")
+	f.ok("play", f.video("song.flac", nil, musicProbe("flac", "flac")), "--all")
+	tvs := f.groupStates(object{"living": "playing", "bedroom": "playing"})
+	equal(t, []any{tvs["living"]["mode"], tvs["bedroom"]["mode"]}, []any{"stream", "stream"})
+	if !strings.Contains(f.metadata(), "object.item.audioItem") || !strings.Contains(f.metadata(), "http-get:*:audio/mpeg:") {
+		t.Errorf("the last TV was told %s", f.metadata())
+	}
+	for name, tv := range f.tvs {
+		if uri := tv.State().URI; !strings.Contains(uri, "/audio.mp3?") {
+			t.Errorf("%s was given %q", name, uri)
+		}
+		f.Within(45*time.Second, name+" to have the song", func() bool {
+			return slices.ContainsFunc(tv.State().Fetches, func(got simkit.Fetch) bool { return got.Done && got.Bytes == streamBytes })
+		})
+	}
+	mediaEqual(t, len(f.conversions()), 1)
 }
