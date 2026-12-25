@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // Server hands the TVs their videos, and ffmpeg a link's media.
@@ -109,6 +111,9 @@ func (s *Server) Relay(media []Media, page *Page) ([]string, error) {
 }
 
 func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
+	if demomode.Active() != nil {
+		return nil, demomode.ErrOutside
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.inside == nil {

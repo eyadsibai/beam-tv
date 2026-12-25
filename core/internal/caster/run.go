@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // Error is why a video couldn't be got ready. Its message may name the video; LogMessage is
@@ -55,6 +56,9 @@ func run(ctx context.Context, timeout time.Duration, stdin, name string, args ..
 
 // runIn is run with another environment; nil is this program's.
 func runIn(ctx context.Context, env []string, timeout time.Duration, stdin, name string, args ...string) (ran, error) {
+	if demomode.Active() != nil {
+		return ran{}, demomode.ErrOutside
+	}
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(limited, name, args...)
@@ -93,6 +97,17 @@ func runIn(ctx context.Context, env []string, timeout time.Duration, stdin, name
 
 // Probe asks ffprobe what's in a file.
 func Probe(ctx context.Context, path string) (Info, error) {
+	if demo := demomode.Active(); demo != nil {
+		if !demo.AllowsMediaFile(path) {
+			return Info{}, demomode.ErrOutside
+		}
+		// These parameters describe the bundled offline clip documented
+		// in internal/demo/SAMPLE.md. A demo never invokes a probe.
+		return Info{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 20, Streams: []Stream{
+			{Type: "video", Codec: "h264", PixFmt: "yuv420p", Width: 320, Height: 180, FPS: 24, Default: true},
+			{Index: 1, Type: "audio", Codec: "aac", Default: true},
+		}}, nil
+	}
 	r, err := run(ctx, 60*time.Second, "", "ffprobe", "-v", "error", "-show_entries",
 		"format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate"+
 			":stream_tags=language,title"+
