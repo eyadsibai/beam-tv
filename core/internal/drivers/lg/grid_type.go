@@ -337,10 +337,13 @@ func (t *gridTyper) capture(ctx context.Context) (*image.Shot, error) {
 	return img, err
 }
 
+// A simulator can show the result of a key much sooner than a physical TV.
+var gridSecond = time.Second
+
 // gridSleep is a wait between steps; it ends early when ctx is done, and the next request
 // fails (the caller aborts the connection then).
 func gridSleep(ctx context.Context, secs float64) {
-	t := time.NewTimer(time.Duration(secs * float64(time.Second)))
+	t := time.NewTimer(time.Duration(secs * float64(gridSecond)))
 	defer t.Stop()
 	select {
 	case <-t.C:

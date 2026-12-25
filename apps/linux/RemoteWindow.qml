@@ -20,8 +20,8 @@ FloatingWindow {
   title: strings.t("remote.windowTitle")
   color: background
   implicitWidth: 460
-  implicitHeight: 780
-  minimumSize: Qt.size(400, 680)
+  implicitHeight: speakerMode ? speakerHeight : tvHeight
+  minimumSize: Qt.size(400, speakerMode ? speakerHeight : tvLeast)
 
   required property var svc       // the app's Service: TV and speaker state, casting
 
@@ -31,6 +31,56 @@ FloatingWindow {
 
   // Super+W (or any close by the compositor) hides the window; let the app unload it.
   onVisibleChanged: if (!visible) { endHold(); padOn = false; closeYouTube(); closeRequested() }
+
+  // ---- its height ----
+  // A TV's controls fill 780. A speaker's few get a window that fits them, also when the picker moves
+  // between the two. Quickshell takes implicitHeight only until the window shows; after that its
+  // limits size it (Hyprland goes by a floating window's limits, not by a size it asks for). A height
+  // that wasn't asked for here is a tile's, or the user's: it stays, with the controls in the middle.
+  readonly property int tvHeight: 780
+  readonly property int tvLeast: 680
+  readonly property int noLimit: 16777215
+  // What a speaker's controls need: the most of it since the remote went to one, so a speaker that
+  // stops answering, say, doesn't move the window. The question and the keys come and go
+  property int speakerNeeds: 0
+  readonly property int promptNeeds: switchPrompt.visible ? Math.ceil(switchPrompt.implicitHeight + card.spacing) : 0
+  readonly property int cardNeeds: Math.ceil(card.implicitHeight + 2 * card.anchors.margins) - promptNeeds
+  readonly property int keysNeed: helpShown ? Math.ceil(helpCard.implicitHeight + 2 * helpCard.anchors.margins) : 0
+  readonly property int speakerHeight: Math.max(speakerNeeds + promptNeeds, cardNeeds + promptNeeds, keysNeed)
+  readonly property bool speakerSaid: svc.speakerSaid
+  property var asked: []        // the heights that are ours
+  property bool sizeDue: true   // to be done after the next frame, when the controls have their places
+  property int loosen: 0        // frames until the limits go again: the desktop has them with the first
+  onSpeakerHeightChanged: sizeLater()
+  onSpeakerSaidChanged: sizeLater()
+  onHeightChanged: if (asked.indexOf(height) >= 0) sizeLater()
+  function sizeLater() { sizeDue = true; if (scope.Window.window) scope.Window.window.update() }
+  function limit(least, most) {
+    if (least > maximumSize.height) maximumSize = Qt.size(noLimit, most)
+    minimumSize = Qt.size(400, least)
+    maximumSize = Qt.size(noLimit, most)
+  }
+  function fitHeight() {
+    if (speakerMode && !speakerSaid) return   // there's more to show once it has said what it can do
+    speakerNeeds = speakerMode ? Math.max(speakerNeeds, cardNeeds) : 0
+    let wanted = speakerMode ? speakerHeight : tvHeight
+    loosen = 0
+    if (asked.indexOf(height) < 0) limit(Math.min(speakerMode ? wanted : tvLeast, height), noLimit)
+    else if (speakerMode || height !== wanted) {
+      asked = [tvHeight, wanted]
+      limit(wanted, wanted)
+      if (!speakerMode) { loosen = 2; scope.Window.window.update() }
+    } else limit(tvLeast, noLimit)
+  }
+  Connections {
+    target: scope.Window.window
+    enabled: win.sizeDue || win.loosen > 0
+    function onFrameSwapped() {
+      if (win.sizeDue) { win.sizeDue = false; win.fitHeight() }
+      else if (--win.loosen > 0) scope.Window.window.update()
+      else win.limit(win.tvLeast, win.noLimit)
+    }
+  }
 
   readonly property color foreground: Style.foreground
   readonly property color background: Style.background
@@ -51,7 +101,7 @@ FloatingWindow {
   // goes to the TV then: no key, no pipe, no wake.
   readonly property bool speakerMode: svc.speakerMode
   readonly property bool onTv: svc.canControlTV && !speakerMode
-  onSpeakerModeChanged: if (speakerMode) { tab = "remote"; padOn = false; leaveTextBox() }
+  onSpeakerModeChanged: { if (speakerMode) { tab = "remote"; padOn = false; leaveTextBox() } sizeLater() }
 
   // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
   // pointer, typing, apps, screenshots or casting, so those are hidden.
@@ -571,6 +621,9 @@ FloatingWindow {
   }
 
   Component.onCompleted: {
+    // From here on fitHeight sets these, not what the controls need at any moment
+    asked = [tvHeight, implicitHeight]
+    minimumSize = Qt.size(400, minimumSize.height)
     svc.refreshVideos()
     if (held) { wakeDecided = true; rebinding = true }
     else svc.refreshApps(true)   // picks up a changed apps list in config.toml
@@ -813,9 +866,12 @@ FloatingWindow {
       }
 
       ColumnLayout {
+        id: card
         anchors.fill: parent
         anchors.margins: Style.space(18)
         spacing: Style.space(10)
+        // A speaker's controls, in a window larger than they need: together, as wide as a hand moves
+        readonly property real most: win.speakerMode ? Style.space(460) : Number.POSITIVE_INFINITY
         // Right-to-left languages mirror the card; the D-pad, touchpad, playback
         // buttons and seek bars below opt out, since they stand for the TV's own
         // directions.
@@ -945,10 +1001,20 @@ FloatingWindow {
           }
         }
 
+        // In a taller window they're in the middle, where neither the question nor a status moves them
+        Item {
+          visible: win.speakerMode
+          Layout.fillHeight: true
+          Layout.verticalStretchFactor: 1
+          Layout.maximumHeight: Math.max(0, (win.height - Math.max(win.speakerNeeds, win.cardNeeds)) / 2)
+        }
+
         // ---- more than one TV or speaker: ask for another. It asks first, as a command does ----
         Flow {
           visible: win.svc.devices.length > 1
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           spacing: Style.space(4)
           Repeater {
             model: win.svc.devices
@@ -971,6 +1037,8 @@ FloatingWindow {
           id: switchPrompt
           visible: !!win.svc.pendingSwitch
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
             .arg(win.svc.pendingSwitch.fromLabel).arg(win.svc.pendingSwitch.toLabel) : ""
           acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.pendingSwitch.toLabel) : ""
@@ -985,6 +1053,8 @@ FloatingWindow {
         // ---- Volume: the speaker when one is set up, else the TV's own ----
         RowLayout {
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           spacing: Style.space(10)
           enabled: win.svc.volumeReachable
           opacity: enabled ? 1.0 : 0.5
@@ -1033,6 +1103,8 @@ FloatingWindow {
         RowLayout {
           visible: win.svc.canPlayPause
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           spacing: Style.space(10)
           Button {
             visible: win.svc.canPlay
@@ -1055,7 +1127,7 @@ FloatingWindow {
             onClicked: win.svc.speakerPlay(false)
           }
         }
-        Item { visible: win.speakerMode; Layout.fillHeight: true }
+        Item { visible: win.speakerMode; Layout.fillHeight: true; Layout.verticalStretchFactor: 0 }
 
         // ---- scenes ----
         RowLayout {
@@ -1774,6 +1846,7 @@ FloatingWindow {
                       : s.castState === "paused" ? strings.t("remote.cast.paused")
                       : s.castState === "failed" ? (s.castMessage || strings.t("remote.cast.failed"))
                       : strings.t("remote.cast.playing")]
+                    if (s.castMessage && (s.castState === "playing" || s.castState === "paused")) parts.push(s.castMessage)   // a jump the TV refused, say
                     if (s.queueLength > 1)
                       parts.push(strings.t("remote.cast.position")
                         .arg(I18n.formatNumber(s.cs.index + 1)).arg(I18n.formatNumber(s.queueLength)))
@@ -1783,6 +1856,8 @@ FloatingWindow {
                   color: win.dim
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.caption
+                  wrapMode: Text.Wrap
+                  maximumLineCount: 2
                   elide: Text.ElideRight
                 }
               }
@@ -1983,6 +2058,7 @@ FloatingWindow {
         MouseArea { anchors.fill: parent; onClicked: win.helpShown = false }
 
         ColumnLayout {
+          id: helpCard
           anchors.fill: parent
           anchors.margins: Style.space(18)
           spacing: Style.space(14)

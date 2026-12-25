@@ -157,6 +157,14 @@ HDMI-CEC), speakers and casting.
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
+  rimokon agents [status]     list local copies of the Rimokon skill
+  rimokon agents install [AGENT...]
+                              add or update the skill, or print MCP config
+  rimokon agents remove [AGENT...]
+                              remove only intact copies installed by Rimokon
+                              claude has its own copy. codex, gemini and opencode
+                              share one (shared). Removing it affects all three.
+                              claude-desktop, cursor and vscode: print config only
   rimokon mcp                 an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 

@@ -75,7 +75,7 @@ func (m *member) unplayed(silent bool) {
 	if no := m.g.server.Refused(); no != nil {
 		why = no
 	} else {
-		why, what = unplayed(m.tv.screen.played(), m.reached(), silent), "didn't start"
+		why, what = unplayed(m.tv.screen.played(), m.on.mode != "app", m.reached(), silent), "didn't start"
 	}
 	m.tv.screen.stopOurs() // after that, as it may have the TV answer a Play it held
 	m.fail(why, what)

@@ -49,6 +49,7 @@ type fakeTV struct {
 	closes   int      // and of those it took, the ones that ended
 	noToken  bool     // lets a new client in without issuing a token
 	silent   bool     // keeps its prompt open, or is slow: says nothing to a client
+	shown    []string // the tokens its remote WebSocket was sent
 	onPrompt func()   // run as the TV asks, before it lets the client in
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
 	sent     []string // every message, as it came
@@ -71,6 +72,9 @@ func newFakeTV(t *testing.T) *fakeTV {
 		tv.mu.Lock()
 		on := tv.power == "on"
 		tv.opens++
+		if token := r.URL.Query().Get("token"); token != "" {
+			tv.shown = append(tv.shown, token)
+		}
 		tv.mu.Unlock()
 		if !on {
 			http.Error(w, "standby", http.StatusServiceUnavailable)

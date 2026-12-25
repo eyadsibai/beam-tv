@@ -200,7 +200,7 @@ func TestBroadcastStatesHaveWords(t *testing.T) {
 					t.Errorf("%s has no word for %q", lang, state)
 				}
 				line := fmt.Sprintf("tv %d · %s", i, word)
-				if state == "error" || state == "skipped" {
+				if i >= 2 && state != "stopped" && state != "finished" { // the caster says why, or what the TV refused
 					line += " · why"
 				}
 				want = append(want, line)
@@ -217,6 +217,33 @@ func TestBroadcastStatesHaveWords(t *testing.T) {
 			s.quit()
 		})
 	}
+}
+
+// What the caster says of a video that plays or is paused (a jump the TV refused once it played, #782, or
+// a film that couldn't go on after a message) is shown by both windows, and in a broadcast with the TV it's
+// about, until the caster takes it back.
+func TestTheWindowsShowWhatTheTVRefused(t *testing.T) {
+	s := newControls(t)
+	s.one("testPress", "remote", "Cast")
+	const jump = "The TV didn't take the jump to 12:34"
+	const stays = "couldn't resume the film; it is paused at its place. Try rimokon cast resume"
+	for _, c := range []struct{ title, state, message, group, cast, remote string }{
+		{"one", "playing", jump, "", "Playing on the TV · " + jump, "Playing on the TV · " + jump},
+		{"two", "playing", "", "", "Playing on the TV", "Playing on the TV"},
+		{"three", "paused", stays, "", "Paused · " + stays, "Paused · " + stays},
+		{"four", "playing", "", jump, "den · playing · " + jump, "Playing on the TV"},
+	} {
+		group := ""
+		if c.group != "" {
+			group = fmt.Sprintf(`,"group":[{"name":"den","kind":"dlna","state":"playing","message":%q}]`, c.group)
+		}
+		s.says("cast", fmt.Sprintf(`{"state":%q,"message":%q,"title":%q,"src":"/v/a.mp4","index":0,"position":30,"duration":600,"queue":[{"title":"a","src":"/v/a.mp4"}]%s}`,
+			c.state, c.message, c.title, group))
+		for surface, want := range map[string]string{"cast": c.cast, "remote": c.remote} {
+			s.sees(surface, fmt.Sprintf("%q of %q", want, c.title), func(l looked) bool { return l.text(c.title) && l.text(want) })
+		}
+	}
+	s.quit()
 }
 
 // The subtitle buttons ask for what they say: half a second earlier or later, or none at all.

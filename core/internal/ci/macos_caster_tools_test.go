@@ -16,7 +16,8 @@ func macCasterDASHSetup(t *testing.T) string {
 	if !strings.HasPrefix(caster, "        if: strategy.job-index == 2\n") {
 		t.Fatal("missing the caster's separate Mac test shard")
 	}
-	setup := proofStep(t, before, "brew install ffmpeg-full")
+	_, after, _ := strings.Cut(before, macContractRun) // (message has it installed before, off the PATH)
+	setup := proofStep(t, after, "brew install ffmpeg-full")
 	const start = "        if: strategy.job-index == 2\n        shell: bash\n        run: |\n"
 	script, found := strings.CutPrefix(setup, start)
 	if !found {
@@ -27,6 +28,20 @@ func macCasterDASHSetup(t *testing.T) string {
 		lines = append(lines, strings.TrimPrefix(line, "          "))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Homebrew's normal FFmpeg has no libass, and message finds ffmpeg-full off the PATH: every shard has it
+// there, before any test that draws.
+func TestMacMessageProvisioning(t *testing.T) {
+	job := nativeJob(t, packagingRead(t, "../../../.github/workflows/ci.yml"), "macos-contract-go")
+	before, _ := beforeAndStep(t, job, macContractRun)
+	if got := proofStep(t, before, "brew install ffmpeg-full"); !strings.HasPrefix(got, "        run: brew install ffmpeg-full\n") {
+		t.Errorf("message's FFmpeg on a Mac: %q", got)
+	}
+	before, pictures := beforeAndStep(t, job, "go test ./internal/message/")
+	if strings.Contains(before, "GITHUB_PATH") || !strings.Contains(pictures, `RIMOKON_CONTRACT_STRICT: "1"`) {
+		t.Errorf("the pictures' tests: %q", pictures)
+	}
 }
 
 func TestMacCasterDASHProvisioning(t *testing.T) {

@@ -3,10 +3,10 @@
 package rimokon
 
 import (
+	"context"
 	"net"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
 	dlnasim "github.com/eyadsibai/rimokon/core/internal/sim/dlna"
@@ -24,7 +25,7 @@ import (
 
 func messageRenderer(t *testing.T, h *contract.Home) {
 	t.Helper()
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := message.FFmpeg(context.Background())
 	contract.Need(t, err == nil, "message playback needs FFmpeg")
 	h.Stub("ffmpeg", `printf '%s\n' "$@" >> "$HOME/render-args"
 exec `+py.ShellQuote(ffmpeg)+` "$@"`)
@@ -377,7 +378,7 @@ func TestMessageLeavesAChangedAppDuringLoading(t *testing.T) {
 func messageRendering(t *testing.T) (*contract.Home, *lg.Sim, *contract.Process) {
 	t.Helper()
 	h, tv := screenHome(t)
-	ff, err := exec.LookPath("ffmpeg")
+	ff, err := message.FFmpeg(context.Background())
 	contract.Need(t, err == nil, "message needs FFmpeg")
 	h.Stub("ffmpeg", `touch "$HOME/rendering"
 while ! test -e "$HOME/go"; do sleep 0.05; done

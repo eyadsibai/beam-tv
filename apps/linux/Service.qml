@@ -132,6 +132,7 @@ Item {
   property string pickedSpeaker: String(Quickshell.env("BEAM_WINDOW_SPEAKER") || "")
   property bool speakerChosen: String(Quickshell.env("BEAM_WINDOW_SPEAKER") || "") !== ""   // by a person: a TV set up later doesn't take its place
   property bool speakerGone: false     // out of the settings
+  readonly property bool speakerSaid: speakerGone || sonos.reachable !== undefined   // beam has answered for it
   readonly property bool speakerMode: pickedSpeaker !== ""
   readonly property string playback: String(sonos.playback || "")
   readonly property bool canPlayPause: speakerMode && canControlAudio && sonosReachable && sonos.can_play_pause === true
@@ -549,7 +550,7 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "alert", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "agents", "alert", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
