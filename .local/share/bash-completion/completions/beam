@@ -242,7 +242,7 @@ _beam() {
     setup) _beam_reply "--yes" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
-    web) _beam_reply "--port --new-token --host" ;;
+    web) _beam_reply "--port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke" ;;
     agents)
       if ((n == 1)); then _beam_reply "install status remove"
       elif [[ ${COMP_WORDS[i+1]} == install || ${COMP_WORDS[i+1]} == remove ]]; then

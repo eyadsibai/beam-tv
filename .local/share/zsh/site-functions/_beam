@@ -299,7 +299,7 @@ _beam_main() {
     setup) compadd -- --yes ;;
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
-    web) compadd -- --port --new-token --host ;;
+    web) compadd -- --port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke ;;
     agents)
       if (( n == 1 )); then compadd install status remove
       elif [[ $words[i+1] == install || $words[i+1] == remove ]]; then

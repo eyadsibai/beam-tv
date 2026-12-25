@@ -313,8 +313,11 @@ func sameCECAdapter(a, b string) bool {
 
 // HasQuietHours identifies any rule that can govern this physical output,
 // including a rule whose window has not yet started. Unknown aliases are
-// treated conservatively, as in cap.
+// treated conservatively, as in cap. A caller's ceiling is such a rule for every output.
 func (target AudioTarget) HasQuietHours(ctx context.Context) (bool, error) {
+	if _, ceiling := volumeCeiling(ctx); ceiling {
+		return true, ctx.Err()
+	}
 	settings, err := target.SettingsSnapshot()
 	if err != nil {
 		return false, err
@@ -372,7 +375,7 @@ func (target AudioTarget) guarded(ctx context.Context, mutate volumeMutation, fa
 	if err != nil {
 		return err
 	}
-	if settings.VolumeLimits() == nil {
+	if !Limited(ctx, settings) {
 		return mutate(ctx, 0, false)
 	}
 	apply := func(ctx context.Context) error {
@@ -474,12 +477,16 @@ func (target AudioTarget) currentCap(ctx context.Context) (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
+	ceiling, limited := volumeCeiling(ctx)
 	if settings.VolumeLimits() == nil {
-		return 0, false, ctx.Err()
+		return ceiling, limited, ctx.Err()
 	}
 	resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cap, active := target.cap(resolveCtx, settings, time.Now())
+	if limited && (!active || ceiling < cap) {
+		cap, active = ceiling, true
+	}
 	return cap, active, ctx.Err()
 }
 
@@ -723,4 +730,27 @@ func (target AudioTarget) AppStartup(ctx context.Context, settings *config.Dict,
 		}
 	}
 	return
+}
+
+type volumeCeilingKey struct{}
+
+// WithVolumeCeiling is ctx for changes that mustn't make an output louder than most, whatever the
+// settings allow (a guest's). It's a limit like theirs, and the lowest counts: it's kept where they
+// are, at each write and each retry, in every driver.
+func WithVolumeCeiling(ctx context.Context, most int) context.Context {
+	if outer, set := volumeCeiling(ctx); set {
+		most = min(most, outer)
+	}
+	return context.WithValue(ctx, volumeCeilingKey{}, most)
+}
+
+func volumeCeiling(ctx context.Context) (most int, set bool) {
+	most, set = ctx.Value(volumeCeilingKey{}).(int)
+	return most, set
+}
+
+// Limited says whether anything may limit the volume, now or later: the settings, or ctx's ceiling.
+func Limited(ctx context.Context, settings *config.Dict) bool {
+	_, ceiling := volumeCeiling(ctx)
+	return ceiling || settings.VolumeLimits() != nil
 }

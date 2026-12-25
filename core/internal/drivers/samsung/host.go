@@ -84,7 +84,7 @@ func (d *Driver) find(ctx context.Context, trust time.Duration) (string, whose, 
 		answers = discover.Knock(h, d.infoPort, knockWait)
 		return answers
 	}}
-	if override() == "" && (at.looked.IsZero() || time.Since(at.looked) >= searchEvery) {
+	if override() == "" && !d.pinned && (at.looked.IsZero() || time.Since(at.looked) >= searchEvery) {
 		way.Find = func(ctx context.Context) string {
 			defer func() { at.looked = time.Now() }()
 			return again(ctx, d.proven)

@@ -194,3 +194,20 @@ func TestLinesStopped(t *testing.T) {
 		t.Errorf("the next reader got %q", b[:n])
 	}
 }
+
+// A press whose remote was cut off isn't handed over, however quick it was.
+func TestAPressEndsWithItsContext(t *testing.T) {
+	p := New(func(string) {})
+	defer p.End()
+	k := p.At("up", time.Now())
+	defer k.Done()
+	why := errors.New("the pass has ended")
+	ctx, end := context.WithCancelCause(k.In(context.Background()))
+	end(why)
+	if err := Go(ctx); err != why {
+		t.Errorf("Go: %v", err)
+	}
+	if err := Go(p.At("up", time.Now()).In(context.Background())); err != nil {
+		t.Errorf("the next: %v", err)
+	}
+}

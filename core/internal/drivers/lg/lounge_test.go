@@ -272,7 +272,7 @@ func TestPlayYouTubeNotesTheAppBeforeTheWait(t *testing.T) {
 		noted = append(noted, string(data))
 	}
 	serveLounge(t, f)
-	d := &Driver{conf: tvConf{"den", "127.0.0.1", ""}, port: "3001"}
+	d := &Driver{conf: tvConf{name: "den", host: "127.0.0.1"}, port: "3001"}
 	if err := d.PlayYouTube(t.Context(), "https://youtu.be/"+askedVideo, func(string) {}); err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,9 @@ import (
 type Config struct {
 	Name, Kind, Host string
 	Fields           map[string]string // the k=v fields (mac=, speaker=, ...)
+	// Pinned is a TV that's only ever used at Host: when something else answers there, or nothing does,
+	// it isn't looked for at another address.
+	Pinned bool
 }
 
 // Field is one of the k=v fields, "" when it isn't set.
