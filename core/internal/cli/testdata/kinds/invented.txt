@@ -540,6 +540,9 @@ schedule: wait-tv
 schedule: app netflix
   invented:
     unsupported scheduled action; see rimokon help schedule
+schedule: message hello
+  invented:
+    message 0 "", its MAC address counts: true
 schedule, host = 'auto': mute
   invented:
     mute 0 "", its MAC address counts: true

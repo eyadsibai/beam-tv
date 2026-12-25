@@ -285,7 +285,7 @@ func schedules(t *testing.T, named string, answer func(what, said string)) {
 		}
 		return fmt.Sprintf("%s %d %q, its MAC address counts: %v", a.Command, a.Level, a.App, a.Target.MACRevision != "")
 	}
-	for _, words := range [][]string{{"on"}, {"off"}, {"mute"}, {"play"}, {"vol", "20"}, {"wait-tv"}, {"app", "netflix"}} {
+	for _, words := range [][]string{{"on"}, {"off"}, {"mute"}, {"play"}, {"vol", "20"}, {"wait-tv"}, {"app", "netflix"}, {"message", "hello"}} {
 		answer("schedule: "+strings.Join(words, " "), take("127.0.0.9", words...))
 	}
 	answer("schedule, host = 'auto': mute", take("auto", "mute")) // an adapter to be found, or a TV of that name
