@@ -255,6 +255,10 @@ func (c *command) launchApp(ctx context.Context, args []string, notice string) i
 			return code
 		}
 	}
+	return c.startApp(ctx, s, a, params, notice)
+}
+
+func (c *command) startApp(ctx context.Context, s device.Session, a device.App, params device.Params, notice string) int {
 	if err := c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error {
 		return s.Launch(ctx, a, params)
 	}); err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
@@ -114,10 +115,30 @@ func (c *command) show(ctx context.Context, args []string) int {
 		return c.die(err.Error())
 	}
 	a := apps.Find(s.Service)
-	if a == nil || !device.About(c.kind).OpensApps || len(a.IDs(c.kind)) == 0 {
+	if a == nil || !device.About(c.kind).OpensApps || (len(a.IDs(c.kind)) == 0 && !device.About(c.kind).ListsApps) {
 		return c.die("this TV has no known app for " + s.Service)
 	}
 	if notice := whyOnlyApp(s, c.kind); notice != "" {
+		if len(a.IDs(c.kind)) == 0 {
+			// A set can list an app for which there is no catalogue ID.
+			// The interactive app command also accepts substrings. A saved
+			// button mustn't open e.g. "Shahid Extras" when Shahid isn't there.
+			tv, code := c.connect(ctx, c.stderr)
+			if code != 0 {
+				return code
+			}
+			defer tv.Close()
+			listed, err := tv.Apps(ctx)
+			if err != nil {
+				return c.gone("apps", err)
+			}
+			for _, installed := range listed {
+				if installed.ID != "" && serviceName(a, installed.Name) {
+					return c.startApp(ctx, tv, installed, nil, notice)
+				}
+			}
+			return c.die("this TV didn't list " + s.Service)
+		}
 		return c.launchApp(ctx, []string{s.Service}, notice)
 	}
 	if w, ok := c.drv.(device.Prompter); ok {
@@ -147,4 +168,13 @@ func (c *command) show(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintf(c.stdout, "Asked %s to open it.\n", s.Service)
 	return 0
+}
+
+func serviceName(a *apps.App, label string) bool {
+	for _, name := range a.Names() {
+		if strings.EqualFold(name, label) {
+			return true
+		}
+	}
+	return false
 }

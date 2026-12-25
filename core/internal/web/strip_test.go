@@ -177,6 +177,18 @@ assert.deepEqual(row.children.map(k=>k.dataset.media),["pause"]);
 assert.equal(calls.length,0);
 show("speaker",["volume_up"],5);assert(row.hidden);
 show("basic",[],6);assert(!row.hidden);assert.equal(row.children.length,4);
+// Reuse the name in two rooms. The button must follow the TV even if
+// its label and "app only" tag did not change.
+const family={name:"family",service:"Netflix",app_only:true};
+for (const id of ["living","den"]){
+ render({tv:{id,backend:"samsung"},shows:[family]});
+ const btn=$("shows").children[0];
+ assert(btn.textContent.includes("family") && btn.textContent.includes("app only"));
+ btn.click();
+ assert.deepEqual(calls.pop(),["show",{tv:id,name:"family"}]);
+}
+render({tv:{id:"other"}});
+assert($("shows").hidden && !$("shows").children.length);
 // Switching to a fresh server starts its sequence again at one.
 render({tv:{id:"new"},contextual:{instance:"new-server",mode:"hdmi",source:"new",sequence:1,controls:[{action:"inputs",enabled:true}]}});
 assert(row.children.some(k=>k.textContent==="Inputs"));

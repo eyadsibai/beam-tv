@@ -257,6 +257,9 @@ func showButtons(settings *config.Dict, names []string, tv *apps.TV, listed []ap
 	rows := []any{}
 	for _, name := range names {
 		title, _ := config.Show(settings, name)
+		if a := apps.Find(title.Service); a != nil && len(a.IDs(tv.Kind)) == 0 && !slices.ContainsFunc(listed, func(l apps.Listed) bool { return serviceName(a, l.Name) }) {
+			continue
+		}
 		one := apps.Check([]string{title.Service}, tv, listed, checked)
 		choices, _ := one.Get("apps").([]any)
 		if len(choices) != 1 {

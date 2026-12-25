@@ -301,6 +301,14 @@ _beam() {
       elif [[ ${COMP_WORDS[i+1]} == migrate && $_beam_cur == -* ]]; then
         _beam_reply "--print"
       fi ;;
+    shows)
+      if ((n == 1)); then
+        _beam_reply "add remove"
+      elif [[ ${COMP_WORDS[i+1]} == add ]]; then
+        if ((n == 3)); then _beam_reply "--kind"
+        elif ((n == 4)) && [[ ${COMP_WORDS[i+3]} == --kind ]]; then _beam_reply "movie series episode"
+        fi
+      fi ;;
     library)
       if ((n == 1)); then
         _beam_reply "$_beam_library_cmds"
