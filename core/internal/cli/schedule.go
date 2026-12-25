@@ -34,7 +34,7 @@ func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 	// Arguments and device replies from a scheduled operation are never logged.
 	b.logAs = "-"
 	store := schedule.UserStore()
-	timer := schedule.Systemd{Dir: store.Dir, Launcher: b.launcher()}
+	timer := schedule.UserTimer(store.Dir, b.launcher(), false)
 	bad := func(err error) int { fmt.Fprintln(b.stderr, naming.Command()+": "+err.Error()); return 2 }
 	if len(args) == 0 {
 		return bad(errors.New(scheduleUsage))
@@ -104,12 +104,17 @@ func (b *beam) scheduleCommand(ctx context.Context, args []string) int {
 func (b *beam) scheduleWorker(ctx context.Context) int {
 	b.logAs = "-"
 	store := schedule.UserStore()
-	timer := schedule.Systemd{Dir: store.Dir, Launcher: b.launcher()}
-	if goruntime.GOOS != "linux" {
-		return b.die("recurring schedules currently require Linux with a systemd user manager")
+	timer := schedule.UserTimer(store.Dir, b.launcher(), true)
+	if goruntime.GOOS != "linux" && goruntime.GOOS != "darwin" {
+		return b.die("recurring schedules need Linux with a systemd user manager, or a Mac")
 	}
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
+	if goruntime.GOOS == "darwin" { // systemd ends one that hangs by itself (TimeoutStartSec), launchd doesn't
+		var ended context.CancelFunc
+		ctx, ended = context.WithTimeout(ctx, 5*time.Minute)
+		defer ended()
+	}
 	now := b.scheduleClock
 	if now == nil {
 		now = time.Now

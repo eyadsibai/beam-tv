@@ -33,7 +33,7 @@ type scheduleTrial struct {
 // This is the only entry to the live user manager. No manager command,
 // including a read or cleanup, is allowed before the hosted job checks.
 func TestHostedSchedules(t *testing.T) {
-	bin, err := trialExecutable(os.Getenv)
+	bin, err := trialExecutable(os.Getenv, "Linux", "schedules")
 	if err != nil {
 		t.Fatal("schedule trial requires the dedicated GitHub-hosted Linux job and its built executable")
 	}
