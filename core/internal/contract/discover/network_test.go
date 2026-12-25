@@ -107,6 +107,31 @@ func TestNetwork_TheSwitchKeepsEveryPacketHome(t *testing.T) {
 	}
 }
 
+// A Roku's `tv find` searches the network too, and what keeps it home is the search itself.
+func TestNetwork_TheSwitchKeepsARokusFindHome(t *testing.T) {
+	h := newHome(t)
+	h.write("[tv.box]\nkind = 'roku'\nhost = '192.0.2.10'\n")
+	asked := func(in *contract.Home) (n int) {
+		r := h.lab.Beam(in, house, "tv", "find", "--json")
+		if r.Code != 0 {
+			t.Errorf("exit %d, %q", r.Code, r.Err)
+		}
+		for _, heard := range r.Heard {
+			n += len(heard.SSDP) + len(heard.MDNS) + len(heard.HTTP)
+			for _, connected := range heard.TCP {
+				n += connected
+			}
+		}
+		return n
+	}
+	if n := asked(h.Home); n > 0 { // BEAM_NO_DISCOVERY=1, as every home has it
+		t.Errorf("the devices heard %d things with the search off", n)
+	}
+	if asked(h.on()) == 0 {
+		t.Error("the devices heard nothing with the search on")
+	}
+}
+
 // askedFrom are the ports the devices were searched from.
 func askedFrom(heard map[string]contract.Heard) map[int]bool {
 	from := map[int]bool{}
