@@ -24,13 +24,15 @@ type mediaPlan struct {
 	Link     json.RawMessage            `json:"link"`
 	Encoders []string                   `json:"encoders"`
 	Stream   struct {
-		Bytes *int     `json:"bytes"`
-		Fails []string `json:"fails"`
-		Hold  bool     `json:"hold"`
-		Pace  int      `json:"pace"` // milliseconds between its 4 KB parts, as a conversion that runs in real time; 0 for all at once
+		Bytes  *int     `json:"bytes"`
+		Fails  []string `json:"fails"`
+		Hold   bool     `json:"hold"`
+		Breaks bool     `json:"breaks"` // it fails, once it has written that
+		Pace   int      `json:"pace"`   // milliseconds between its 4 KB parts, as a conversion that runs in real time; 0 for all at once
 	} `json:"stream"`
-	Subs string   `json:"subs"`
-	Hold []string `json:"hold"`
+	Subs    string   `json:"subs"`
+	Hold    []string `json:"hold"`
+	NoPulse bool     `json:"no_pulse"` // an ffmpeg built without PulseAudio input
 }
 
 func mediaTool(name string) func([]string) int {
@@ -111,6 +113,12 @@ func runMediaTool(dir, name string, args []string, stdin io.Reader, stdout io.Wr
 		return mediaAnswer(stdout, answer)
 	case "ffmpeg":
 		switch {
+		case last == "demuxer=pulse":
+			if plan.NoPulse {
+				fmt.Fprintln(stdout, "Unknown format 'pulse'.")
+			} else {
+				fmt.Fprintln(stdout, "Demuxer pulse [Pulse audio input]:")
+			}
 		case last == "pipe:1":
 			for _, bad := range plan.Stream.Fails {
 				if slices.Contains(args, bad) {
@@ -123,6 +131,9 @@ func runMediaTool(dir, name string, args []string, stdin io.Reader, stdout io.Wr
 			}
 			if err := writeStream(pacedWriter(stdout, plan.Stream.Pace), n); err != nil {
 				return err
+			}
+			if plan.Stream.Breaks {
+				return fmt.Errorf("the source has gone")
 			}
 			for plan.Stream.Hold { // until killed or the home is removed
 				if _, err := os.Stat(dir); err != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/connect"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -332,7 +333,10 @@ func (tv *TV) checkPeer(conn *ws.Conn) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	mac := macOf(peer.AddrPort().Addr().Unmap().String())
+	var mac string
+	if !route.Marked(tv.host) {
+		mac = macOf(peer.AddrPort().Addr().Unmap().String())
+	}
 	if tv.conf.mismatch(mac) {
 		return "", errOtherLG
 	}

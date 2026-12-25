@@ -49,11 +49,11 @@ func fieldKind(table, key string) string {
 	switch table {
 	case "tv":
 		switch key {
-		case "kind", "host", "mac", "speaker", "cast", "speaker_input":
+		case "kind", "host", "mac", "speaker", "cast", "speaker_input", "wake_relay":
 			return "string"
 		case "addr":
 			return "cec-address"
-		case "adb", "sdb", "speaker_power":
+		case "adb", "sdb", "speaker_power", "remote":
 			return "bool"
 		case "adbport", "api_port", "pair_port":
 			return "port"
@@ -96,7 +96,7 @@ func environmentKey(key string) bool {
 			return false
 		}
 	}
-	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER", "BEAM_STARTED"}, key)
+	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SCENE_WORDS", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER", "BEAM_STARTED"}, key)
 }
 
 // IsUsersVariable says whether an environment variable is one that people set, not one of a

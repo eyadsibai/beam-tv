@@ -19,6 +19,7 @@ More
   demo       try Rimokon with a simulated TV and speaker
   screen     the TV as a wireless extra screen
   library    cast from Jellyfin or Plex
+  activity   start a scene and track your changes
   scenes     run several commands at once
   schedule   run recurring actions (Linux)
   web        a remote for your phone

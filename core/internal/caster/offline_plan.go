@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -55,7 +56,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.Kind, t.Capability = "unknown", "unknown"
 				plan.Incomplete("a selected broadcast TV has an unknown kind")
 			}
-			if why := groupRefusal(kind, d.Value("host")); why != "" {
+			if why := groupRefusal(kind, d.Value("host"), d.Value("remote") == "1"); why != "" {
 				t.Capability, t.Mode, t.Reason = "unsupported", "skipped", why
 				plan.Targets = append(plan.Targets, t)
 				targets = append(targets, Target{})
@@ -135,7 +136,15 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 		unknownMedia(&plan, "input contents need runtime resolution")
 		return plan, 0
 	}
-	source := inputs[0]
+	source, audio := inputs[0], flags["--audio"]
+	if audio && source == computerSound {
+		if runtime.GOOS == "darwin" {
+			plan.Refuse(errMacSound.Error())
+			return plan, 1
+		}
+		goesAs(&plan, "convert", asMP3Stream)
+		return plan, 0
+	}
 	// Recognize DASH manifests without opening them, including signed URL queries.
 	path, _, _ := strings.Cut(source, "?")
 	path, _, _ = strings.Cut(path, "#")
@@ -147,7 +156,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 	local := py.ExpandUser(source)
 	st, err := os.Stat(local)
 	if errors.Is(err, os.ErrNotExist) {
-		plan.Refuse("local video file is missing")
+		plan.Refuse("local file is missing")
 		return plan, 1
 	}
 	if err != nil {
@@ -168,18 +177,35 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 		unknownMedia(&plan, "manifests are resolved only at execution")
 		return plan, 0
 	}
-	if !IsVideo(source) {
+	formats := videoFormats
+	if isAudioFile(source) {
+		formats = musicFormats
+	} else if !IsVideo(source) {
 		unknownMedia(&plan, "the local media format needs runtime resolution")
 		return plan, 0
 	}
-	info, err := probeLocal(ctx, local)
+	info, err := probeAs(ctx, local, formats)
 	if errors.Is(err, os.ErrNotExist) {
-		plan.Refuse("local video file is missing")
+		plan.Refuse("local file is missing")
 		return plan, 1
 	}
+	if music := err == nil && info.audioOnly(); music || isAudioFile(source) || audio {
+		switch {
+		case err != nil || info.Format == "":
+			unknownMedia(&plan, "a bounded local media probe could not determine the sound's format")
+		case info.first("audio") == nil || !music && !audio:
+			plan.Refuse("the local file has no sound, or isn't only sound")
+			return plan, 1
+		case music && !flags["--transcode"] && info.directMusic(source):
+			goesAs(&plan, "direct", "the TV plays this sound as it is")
+		default:
+			goesAs(&plan, "convert", asMP3Stream)
+		}
+		return plan, 0
+	}
 	plan.HDR = info.HDR
-	video, audio := info.first("video"), info.first("audio")
-	if err != nil || info.Format == "" || video == nil || video.Codec == "" || audio != nil && audio.Codec == "" {
+	video, sound := info.first("video"), info.first("audio")
+	if err != nil || info.Format == "" || video == nil || video.Codec == "" || sound != nil && sound.Codec == "" {
 		unknownMedia(&plan, "a bounded local media probe could not determine the video format and streams")
 		return plan, 0
 	}
@@ -219,13 +245,20 @@ func offlineTarget(tv *config.Dict) Target {
 	return Target{}
 }
 
-func unknownMedia(plan *planning.Plan, reason string) {
-	plan.Incomplete(reason)
+const asMP3Stream = "the sound goes out as an MP3 stream"
+
+// goesAs is how sound goes, the same to every TV.
+func goesAs(plan *planning.Plan, mode, reason string) {
 	for i := range plan.Targets {
 		if plan.Targets[i].Mode != "skipped" {
-			plan.Targets[i].Mode, plan.Targets[i].Reason = "unknown", reason
+			plan.Targets[i].Mode, plan.Targets[i].Reason = mode, reason
 		}
 	}
+}
+
+func unknownMedia(plan *planning.Plan, reason string) {
+	plan.Incomplete(reason)
+	goesAs(plan, "unknown", reason)
 }
 
 func mediaDecision(job Job, t Target) (mode, reason string) {
@@ -245,10 +278,20 @@ func mediaDecision(job Job, t Target) (mode, reason string) {
 	return "convert", "the selected transport needs a different video or audio encoding"
 }
 
+// What ffprobe may take a file for, by its name
+const (
+	videoFormats = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mpegts,mpeg,avi,asf,flv"
+	musicFormats = "mp3,aac,flac,ogg,wav,w64,aiff,asf,mov,mp4,m4a,3gp,3g2,mj2"
+)
+
 // Probe a regular, open file descriptor without handing the child a source
 // path, URL, headers, or Beam's settings environment. Limit demuxers to media
 // containers (never playlist/concat/DASH/HLS) and permit just the file protocol.
 func probeLocal(ctx context.Context, name string) (Info, error) {
+	return probeAs(ctx, name, videoFormats)
+}
+
+func probeAs(ctx context.Context, name, formats string) (Info, error) {
 	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return Info{}, err
@@ -259,7 +302,7 @@ func probeLocal(ctx context.Context, name string) (Info, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mpegts,mpeg,avi,asf,flv", "-show_entries", "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,color_transfer", "-of", "json", "/dev/fd/3")
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", formats, "-show_entries", "format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate,color_transfer:stream_disposition=attached_pic", "-of", "json", "/dev/fd/3")
 	cmd.ExtraFiles = []*os.File{f}
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=C", "HOME=/dev/null", "XDG_CONFIG_HOME=/dev/null"}
 	cmd.Stderr = io.Discard

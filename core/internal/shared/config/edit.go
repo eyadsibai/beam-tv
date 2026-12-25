@@ -25,20 +25,6 @@ func readOnly(sets string) error {
 		ConfigFile(), sets))
 }
 
-// Unreadable is the error for a file or folder that's there and can't be read.
-// ReadSettings takes a config or learned file that can't be read for empty, as tvcommon does;
-// the bash beam stopped at it.
-type Unreadable struct {
-	Path string
-	Err  error
-}
-
-func (e Unreadable) Error() string {
-	return fmt.Sprintf("can't read %s: %s", e.Path, pathErr(e.Err))
-}
-
-func (e Unreadable) Unwrap() error { return e.Err }
-
 // Unremovable is the error for a pairing key that couldn't be removed, with any error from
 // putting the settings back.
 type Unremovable struct {
@@ -77,20 +63,6 @@ func pathErr(err error) error {
 		return pe.Err
 	}
 	return err
-}
-
-// Readable says whether the settings files can be read: nil, or an Unreadable. Each is read,
-// not only opened: a folder where one should be opens, but can't be read (#387).
-func Readable() error {
-	if err := requireTOML(); err != nil {
-		return err
-	}
-	for _, p := range []string{LearnedFile(), ConfigFile()} {
-		if _, err := os.ReadFile(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return Unreadable{p, err}
-		}
-	}
-	return nil
 }
 
 // requireEditable fails, before anything is changed, when the read-only config itself sets

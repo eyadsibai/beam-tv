@@ -358,7 +358,7 @@ func (b *bridge) handle(m *dbus.Message) {
 	switch m.Member {
 	case "Raise":
 		if canRaise() {
-			b.spawnCommand(func() []string { return []string{"omarchy-shell", omarchy.PreferredID(b.ctx), "remote"} })
+			b.spawnCommand("", func() []string { return []string{"omarchy-shell", omarchy.PreferredID(b.ctx), "remote"} })
 		}
 	case "Quit":
 	case "Seek":
@@ -371,8 +371,10 @@ func (b *bridge) handle(m *dbus.Message) {
 		if strings.HasPrefix(uri, "file://") {
 			target = unquote(uri[len("file://"):])
 		}
-		if strings.HasPrefix(target, "/") || strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
-			b.spawn(b.o.Cast, "play", target)
+		// cast reads one a line
+		if !strings.ContainsAny(target, "\r\n") && (strings.HasPrefix(target, "/") ||
+			strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://")) {
+			b.spawnCommand(target+"\n", func() []string { return []string{b.o.Cast, "play", "--stdin"} })
 		}
 	default:
 		b.act(m.Member)
@@ -481,10 +483,12 @@ func (b *bridge) poke() {
 
 // spawn runs a command in the background; a failure is noted. (It mustn't wait for mu.)
 func (b *bridge) spawn(argv ...string) {
-	b.spawnCommand(func() []string { return argv })
+	b.spawnCommand("", func() []string { return argv })
 }
 
-func (b *bridge) spawnCommand(args func() []string) {
+// spawnCommand runs a command with input on its stdin: a link or a file goes there, since any program on the
+// computer can read a command line.
+func (b *bridge) spawnCommand(input string, args func() []string) {
 	if b.ctx.Err() != nil { // the end: nothing new
 		return
 	}
@@ -493,7 +497,7 @@ func (b *bridge) spawnCommand(args func() []string) {
 		defer b.work.Done()
 		argv := args()
 		var errs strings.Builder
-		code, err := b.command(commandWait, io.Discard, &errs, argv...)
+		code, err := b.command(commandWait, input, io.Discard, &errs, argv...)
 		what := what(argv)
 		switch {
 		case b.ctx.Err() != nil: // killed at the end, as asked
@@ -502,7 +506,6 @@ func (b *bridge) spawnCommand(args func() []string) {
 		case code != 0:
 			lines := strings.Split(strings.TrimSpace(errs.String()), "\n")
 			last := lines[len(lines)-1]
-			// The log names the command by its verb (an OpenUri's file never)
 			b.logSafe(strings.Join(argv[1:], " ")+" failed: "+last, fmt.Sprintf("%s: exit %d", what, code), last)
 		}
 	}()
@@ -510,10 +513,13 @@ func (b *bridge) spawnCommand(args func() []string) {
 
 // command runs argv in a session of its own, and kills all of that if it runs past wait or
 // beam mpris ends first. It waits for the command's output to close only reapWait after that.
-func (b *bridge) command(wait time.Duration, stdout, stderr io.Writer, argv ...string) (int, error) {
+func (b *bridge) command(wait time.Duration, stdin string, stdout, stderr io.Writer, argv ...string) (int, error) {
 	ctx, cancel := context.WithTimeout(b.ctx, wait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.Env = append(os.Environ(), pair.NoAsking)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -615,7 +621,7 @@ func (b *bridge) watchTV() {
 	off := newBackoff(tvOffBackoff[0], tvOffBackoff[1])
 	for b.ctx.Err() == nil {
 		var out strings.Builder
-		code, err := b.command(statusWait, &out, io.Discard, b.o.Beam, "tv", "status")
+		code, err := b.command(statusWait, "", &out, io.Discard, b.o.Beam, "tv", "status")
 		if b.ctx.Err() != nil {
 			return
 		}

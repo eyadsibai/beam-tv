@@ -236,18 +236,20 @@ func TestTriesAgain(t *testing.T) {
 func TestWhileItTries(t *testing.T) {
 	for _, c := range []struct {
 		name   string
+		code   int
 		do     func(h *home)
 		remain bool
 	}{
-		{"cancelled", func(h *home) {
+		{"cancelled", 1, func(h *home) {
 			if was, err := Cancel(context.Background(), "living"); !was || err != nil {
 				t.Error(was, err)
 			}
 		}, false},
-		{"another", func(h *home) { h.set("living", 600) }, true},
+		{"another", 1, func(h *home) { h.set("living", 600) }, true},
+		{"another, and this one worked", 0, func(h *home) { h.set("living", 600) }, true},
 	} {
 		h := setUp(t, true)
-		h.stub("beam", `echo x >> "$HOME/beam-runs"; while [ ! -e "$HOME/go" ]; do read -r _ < /dev/null; done; exit 1`)
+		h.stub("beam", fmt.Sprintf(`echo x >> "$HOME/beam-runs"; while [ ! -e "$HOME/go" ]; do read -r _ < /dev/null; done; exit %d`, c.code))
 		r := h.set("living", 60)
 		done := make(chan int)
 		go func() { done <- h.fire("living", r.Token) }()
@@ -257,7 +259,7 @@ func TestWhileItTries(t *testing.T) {
 		}
 		c.do(h)
 		os.WriteFile(filepath.Join(h.root, "go"), nil, 0o600)
-		if code := <-done; code != 1 || len(h.runs("beam")) != 1 || (h.record("living") != nil) != c.remain {
+		if code := <-done; code != c.code || len(h.runs("beam")) != 1 || (h.record("living") != nil) != c.remain {
 			t.Error(c.name, code, h.runs("beam"), h.record("living"))
 		}
 		if got := h.runs("systemctl"); len(got) != 0 {
@@ -514,7 +516,7 @@ func TestTheClock(t *testing.T) {
 
 func TestWaitOnlyForItsOwn(t *testing.T) {
 	h := setUp(t, true)
-	r := h.set("living", 1)
+	r := h.set("living", 600) // it doesn't wait for another's time either
 	if code := Wait(context.Background(), "living", "abc", &bytes.Buffer{}); code != 0 || len(h.runs("beam")) != 0 || h.record("living") == nil {
 		t.Error(code, h.runs("beam"), r)
 	}

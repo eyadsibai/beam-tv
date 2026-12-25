@@ -25,38 +25,14 @@ func TestPage_SaysWhyACastFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(kept)), "\n")
-	if len(lines) != 5 {
-		t.Fatalf("%d lines from the caster, want 5", len(lines))
+	if len(lines) != 6 {
+		t.Fatalf("%d lines from the caster, want 6", len(lines))
 	}
 	text := pageText(t)
 	code := pageSection(t, text, "function el(tag", "let switching") + pageSection(t, text, "// ---- the cast", "// ---- end of the cast")
-	const setup = `
-let writes = 0;
-class E {
-  constructor() { this.kids = []; this.own = ""; this.attrs = {}; this.style = {}; this.hidden = false; this.classes = new Set();
-    this.classList = { toggle: (c, on) => { this.classes[on ? "add" : "delete"](c); } }; }
-  set textContent(v) { this.own = String(v); this.kids = []; writes++; }
-  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(""); }
-  set innerHTML(_) { throw new Error("text from outside went in as HTML"); }
-  insertAdjacentHTML() { throw new Error("text from outside went in as HTML"); }
-  append(...k) { this.kids.push(...k.map((x) => typeof x === "string" ? Object.assign(new E(), { own: x }) : x)); }
-  replaceChildren(...k) { this.own = ""; this.kids = []; this.append(...k); writes++; }
-  setAttribute(k, v) { this.attrs[k] = v; }
-  querySelector() { return this.use ??= new E(); }
-  querySelectorAll() { return buttons; }
-}
-globalThis.document = { createElement: () => new E() };
-const buttons = ["prev", "toggle", "next", "stop", "resync"].map((cast) => Object.assign(new E(), { dataset: { cast } }));
-const all = { "now-toggle": buttons[1] }, $ = (id) => all[id] ??= new E();
-const card = () => $("now").hidden ? null : {
-  state: $("now-state").textContent, title: $("now-title").textContent,
-  why: $("now-why").hidden ? "" : $("now-why").textContent, failed: $("now").classes.has("failed"),
-  time: $("now-time").hidden ? "" : $("now-time").textContent, bar: !$("now-bar-box").hidden,
-  toggle: $("now-toggle").attrs["aria-label"], buttons: buttons.filter((b) => !b.hidden).map((b) => b.dataset.cast).join(" "),
-  tvs: $("now-group").hidden ? [] : $("now-group").kids.length ? $("now-group").kids.map((k) => k.textContent) : [$("now-group").textContent] };
-`
+	const setup = pageCard
 	const exercise = `
-const [preparing, refused, failed, oneOfTwo, none] = lines, out = [];
+const [preparing, refused, failed, oneOfTwo, none, radio] = lines, out = [];
 const show = (c) => { showCast(c); out.push(card()); };
 show(failed); show(preparing); show(refused); show(oneOfTwo); show(none);
 show({ state: "paused", title: "a.mp4", message: refused.message, position: 60, duration: 600 });
@@ -65,6 +41,7 @@ show({ state: "error", title: "", message: "" });
 show({ state: "stopped", title: "a.mp4", message: "Lost the TV" });
 show({});
 show({ state: "error", title: "<img src=x>", message: "<img src=x onerror=alert(1)>", group: [{ name: "<b>", state: "error", message: "<i>" }] });
+show(radio);
 showCast(failed); writes = 0; $("now-why").textContent; const before = $("now-why");
 const set = Object.getOwnPropertyDescriptor(E.prototype, "textContent").set; let again = 0;
 Object.defineProperty(before, "textContent", { get() { return this.own; }, set(v) { again++; set.call(this, v); } });
@@ -105,6 +82,8 @@ console.log(JSON.stringify(out));
 		null,
 		{"state": "Couldn't play", "title": "<img src=x>", "why": "<img src=x onerror=alert(1)>", "failed": true,
 		 "time": "", "bar": false, "toggle": "Try again", "buttons": "toggle", "tvs": ["<b> error: <i>"]},
+		{"state": "Casting", "title": "Radio", "why": "", "failed": false,
+		 "time": "Live", "bar": false, "toggle": "Pause", "buttons": "prev toggle next stop", "tvs": []},
 		0]`), &want); err != nil {
 		t.Fatal(err)
 	}
@@ -124,3 +103,30 @@ console.log(JSON.stringify(out));
 		}
 	}
 }
+
+// pageCard stands in for the document around the cast card.
+const pageCard = `
+let writes = 0;
+class E {
+  constructor() { this.kids = []; this.own = ""; this.attrs = {}; this.style = {}; this.hidden = false; this.classes = new Set();
+    this.classList = { toggle: (c, on) => { this.classes[on ? "add" : "delete"](c); } }; }
+  set textContent(v) { this.own = String(v); this.kids = []; writes++; }
+  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(""); }
+  set innerHTML(_) { throw new Error("text from outside went in as HTML"); }
+  insertAdjacentHTML() { throw new Error("text from outside went in as HTML"); }
+  append(...k) { this.kids.push(...k.map((x) => typeof x === "string" ? Object.assign(new E(), { own: x }) : x)); }
+  replaceChildren(...k) { this.own = ""; this.kids = []; this.append(...k); writes++; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  querySelector() { return this.use ??= new E(); }
+  querySelectorAll() { return buttons; }
+}
+globalThis.document = { createElement: () => new E() };
+const buttons = ["prev", "toggle", "next", "stop", "resync"].map((cast) => Object.assign(new E(), { dataset: { cast } }));
+const all = { "now-toggle": buttons[1] }, $ = (id) => all[id] ??= new E();
+const card = () => $("now").hidden ? null : {
+  state: $("now-state").textContent, title: $("now-title").textContent,
+  why: $("now-why").hidden ? "" : $("now-why").textContent, failed: $("now").classes.has("failed"),
+  time: $("now-time").hidden ? "" : $("now-time").textContent, bar: !$("now-bar-box").hidden,
+  toggle: $("now-toggle").attrs["aria-label"], buttons: buttons.filter((b) => !b.hidden).map((b) => b.dataset.cast).join(" "),
+  tvs: $("now-group").hidden ? [] : $("now-group").kids.length ? $("now-group").kids.map((k) => k.textContent) : [$("now-group").textContent] };
+`

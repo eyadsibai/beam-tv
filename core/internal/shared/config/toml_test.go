@@ -124,6 +124,9 @@ func TestTOMLDanglingLinkDoesNotTreatConfigAsAbsent(t *testing.T) {
 	if _, err := ReadDispatchSettings(); err == nil {
 		t.Fatal("dangling config link was treated as empty settings")
 	}
+	if _, err := ReadSettings(ConfigFile()); err == nil {
+		t.Fatal("dangling config link was read as empty settings")
+	}
 }
 
 func TestTOMLFirstSetupCreatesPrivateConfig(t *testing.T) {

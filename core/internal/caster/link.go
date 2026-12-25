@@ -71,6 +71,7 @@ type Link struct {
 	dash          bool    // in pieces that a manifest names: ffmpeg would fetch them by itself
 	webFormats    bool    // every selected format is a file or HLS, for a DASH retry
 	dynamicRange  string  // HDR, SDR or unknown, as reported for the selected picture
+	silent        bool    // it's known to have no sound
 	qualityNotice string  // a known reduction in resolution, frame rate or dynamic range
 	mediaID       string  // extractor's media identity, kept private
 	extractorID   string  // extractor key (or its name when no key is supplied)
@@ -89,6 +90,14 @@ type Media struct {
 // ResolveLink asks yt-dlp for the best streams of a link: H.264 up to 1080p where there is one,
 // as any TV plays it; else the best, up to 4K when this computer has an HEVC encoder for it.
 func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, error) {
+	height := 1080
+	if encoder.hevc() {
+		height = 2160
+	}
+	return resolveBest(ctx, url, func(noDASH bool) string { return linkFormat(height, noDASH) })
+}
+
+func resolveBest(ctx context.Context, url string, format func(noDASH bool) string) (*Link, error) {
 	// A line break in it (only from a command line: stdin's lines are split at them) would
 	// make two entries of yt-dlp's batch file
 	if strings.ContainsAny(url, "\r\n") {
@@ -97,12 +106,8 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	if !IsURL(url) {
 		return nil, errors.New("a link starts with http:// or https://")
 	}
-	height := 1080
-	if encoder.hevc() {
-		height = 2160
-	}
 	started := time.Now()
-	l, err := resolveFormat(ctx, url, linkFormat(height, false), "")
+	l, err := resolveFormat(ctx, url, format(false), "")
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +117,7 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 		// Both selections share the original look-up budget.
 		retry, cancel := context.WithDeadline(ctx, started.Add(90*time.Second))
 		defer cancel()
-		other, err := resolveFormat(retry, url, linkFormat(height, true), l.Title)
+		other, err := resolveFormat(retry, url, format(true), l.Title)
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
 		}
@@ -125,10 +130,12 @@ func ResolveLink(ctx context.Context, url string, encoder *Encoder) (*Link, erro
 	return l, nil
 }
 
+const notDASH = "[protocol!*=http_dash_segments][protocol~='^(https?|m3u8(_native)?)$']"
+
 func linkFormat(height int, noDASH bool) string {
 	filter := ""
 	if noDASH {
-		filter = "[protocol!*=http_dash_segments][protocol~='^(https?|m3u8(_native)?)$']"
+		filter = notDASH
 	}
 	// Apply the filter to every selector, including both separate media
 	// streams and each fallback, with the original ordering and limits.
@@ -246,7 +253,7 @@ func resolveFormat(ctx context.Context, url, format, title string) (*Link, error
 func linkOf(o *py.Object, page string) *Link {
 	l := &Link{Duration: "0", Live: py.Truthy(o.Get("is_live")), webFormats: true,
 		mediaID: text(o.Get("id")), extractorID: asciiLower(text(o.Get("extractor_key"))),
-		liveStatus: asciiLower(text(o.Get("live_status"))), identityValid: true}
+		liveStatus: asciiLower(text(o.Get("live_status"))), identityValid: true, silent: true}
 	for _, key := range []string{"id", "extractor_key", "extractor", "live_status"} {
 		if value := o.Get(key); value != nil {
 			if _, ok := value.(string); !ok {
@@ -296,6 +303,7 @@ func linkOf(o *py.Object, page string) *Link {
 		default:
 			l.webFormats = false
 		}
+		l.silent = l.silent && f.Get("acodec") == "none"
 		if video == nil && has(f, "vcodec") {
 			video = f
 		}

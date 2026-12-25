@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -154,6 +155,9 @@ func (p *queuePlayer) targets(from, to string) (moveTargets, error) {
 		pair.identity[i] = config.FormatTV(line)
 		*target = tv{name: name, host: line.Value("host"), via: (&command{stderr: io.Discard}).via(name)}
 	}
+	if remoteReceiver(to, pair.to.host) {
+		return pair, route.ErrMedia
+	}
 	mac := tvs[from].Value("mac")
 	if from == to || strings.EqualFold(pair.from.host, pair.to.host) || mac != "" && strings.EqualFold(mac, tvs[to].Value("mac")) {
 		return pair, errors.New("choose two different TVs for a move")
@@ -242,7 +246,7 @@ func (p *queuePlayer) movePlayback(ctx context.Context, from, to string) error {
 		return errors.New("check both TVs and use rimokon cast stop before another move")
 	}
 	if p.group != nil || p.state != "playing" || !p.on.played || it == nil ||
-		p.attempt == nil || p.attempt.uri == "" || !slices.Contains([]string{"file", "library", "url"}, it.Kind) {
+		p.attempt == nil || p.attempt.uri == "" || !slices.Contains([]string{"file", "library", "url", computerSound}, it.Kind) {
 		return errors.New("move needs one playing video or song cast by Rimokon")
 	}
 	if p.attempt.video.live() {
@@ -287,7 +291,7 @@ func (p *queuePlayer) movePlayback(ctx context.Context, from, to string) error {
 	var link *found
 	if it.Kind == "url" {
 		q.items[0].noApp = true // its place there couldn't be checked
-		if link, err = p.prep.lookUp(ctx, it.Src); err != nil {
+		if link, err = p.prep.lookUpItem(ctx, *it); err != nil {
 			return errors.New("can't look the link up again for the second TV")
 		}
 	}

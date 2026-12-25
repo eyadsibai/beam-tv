@@ -5,12 +5,14 @@ package simkit
 import (
 	"bufio"
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
 	"syscall"
@@ -550,5 +552,83 @@ func TestListenWaitsForAPortJustClosed(t *testing.T) {
 	defer l.Close()
 	if other, err := Listen("127.0.0.1", port); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Errorf("a port that stays taken: %v, %v", other, err)
+	}
+}
+
+// film is an MP4's boxes, as far as a player needs them to know its length: 90 kHz, with the index
+// before or after the pictures.
+func film(length time.Duration, version byte, indexFirst bool) []byte {
+	box := func(name string, in ...[]byte) []byte {
+		body := bytes.Join(in, nil)
+		return append(append(binary.BigEndian.AppendUint32(nil, uint32(8+len(body))), name...), body...)
+	}
+	const scale = 90000
+	units := uint64(length.Seconds() * scale)
+	head := []byte{version, 0, 0, 0}
+	if version == 1 {
+		head = binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint32(append(head, make([]byte, 16)...), scale), units)
+	} else {
+		head = binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(append(head, make([]byte, 8)...), scale), uint32(units))
+	}
+	index := box("moov", box("udta", []byte("a note")), box("mvhd", head, make([]byte, 80)))
+	pictures := box("mdat", bytes.Repeat([]byte("moovmvhd"), 20000))
+	if indexFirst {
+		return bytes.Join([][]byte{box("ftyp", []byte("isom")), index, pictures}, nil)
+	}
+	return bytes.Join([][]byte{box("ftyp", []byte("isom")), pictures, index}, nil)
+}
+
+// A TV reads a video's length from the video, and stops by itself at its end.
+func TestPlayer_AVideoEnds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file []byte
+		ends bool
+	}{
+		"index first":        {film(90*time.Second, 0, true), true},
+		"index last":         {film(90*time.Second, 0, false), true},
+		"long numbers":       {film(90*time.Second, 1, true), true},
+		"no length in it":    {film(0, 0, true), false},
+		"not an MP4":         {[]byte("0123456789"), false},
+		"cut off":            {film(90*time.Second, 0, true)[:40], false},
+		"a box of no length": {append([]byte{0, 0, 0, 3}, "moov"...), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(tc.file) }))
+			defer srv.Close()
+			p := NewPlayer("127.0.0.1")
+			defer p.Close()
+			now := time.Unix(0, 0)
+			p.now = func() time.Time { return now }
+			p.Do("SetAVTransportURI", "<CurrentURI>"+srv.URL+"/a.mp4</CurrentURI>")
+			p.Do("Play", "")
+			for end := time.Now().Add(10 * time.Second); !p.State().Fetches[0].Done; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("it isn't fetched")
+				}
+			}
+			state := func(after time.Duration) string {
+				now = time.Unix(0, 0).Add(after)
+				_, said := p.Do("GetTransportInfo", "")
+				if st := p.State().State; !strings.Contains(said, ">"+st+"<") {
+					t.Errorf("it says %s, and is %s", said, st)
+				}
+				return p.State().State
+			}
+			if got := state(89 * time.Second); got != "PLAYING" {
+				t.Errorf("%s before its end", got)
+			}
+			p.ClockStands(true)
+			if got := state(100 * time.Second); got != "PLAYING" {
+				t.Errorf("%s while its clock stands", got)
+			}
+			p.ClockStands(false)
+			want := map[bool]string{true: "STOPPED", false: "PLAYING"}[tc.ends]
+			if got := state(90 * time.Second); got != want {
+				t.Errorf("%s at its end, want %s", got, want)
+			}
+			if _, said := p.Do("GetPositionInfo", ""); strings.Contains(said, "<TrackDuration>0:01:30</TrackDuration>") != tc.ends {
+				t.Errorf("its length: %s", said)
+			}
+		})
 	}
 }

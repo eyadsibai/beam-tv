@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/screensetup"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // beam screen, beam headless and the compatibility tv-screen command share the screen
@@ -102,6 +104,9 @@ func (b *beam) screenDie(code int, who string, err error) int {
 
 // screen runs beam screen <args> with the TV, and its settings as setting has them.
 func (b *beam) screen(ctx context.Context, args []string, tv *config.Dict, setting func(string) string) int {
+	if (len(args) == 0 || !slices.Contains([]string{"status", "off", "stop", "help", "-h", "--help"}, args[0])) && remoteTV(tv) {
+		return b.screenDie(1, naming.Command(), route.ErrMedia)
+	}
 	if !screenHere() {
 		return b.screenDie(1, naming.Command(), errors.New("rimokon screen needs Linux (Hyprland, Sunshine and Moonlight)"))
 	}

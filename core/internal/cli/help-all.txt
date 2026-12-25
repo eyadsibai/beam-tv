@@ -9,23 +9,37 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon <tv> <command>      the same, naming the TV first: rimokon bedroom vol 20 (the start
                               of its name does, when no other TV's starts the same: rimokon bed off)
 
+= version: installed Rimokon version
   rimokon version | --version  installed Rimokon version
+= demo: try a simulated TV and speaker
   rimokon demo                try Rimokon with a simulated TV and speaker
+= setup: find, pair, name and save TVs and speakers
   rimokon setup [ip]          find the TVs and speakers on the network, pair, name and save them
   rimokon setup --yes [ip]    accept the LG Developer Mode renewal timer offer
+= tvs: the TVs set up
+= speakers: the speakers set up
   rimokon tvs | speakers      what's set up (* marks the TV commands go to)
   rimokon tvs [--json]        machine-readable list; rimokon speakers also accepts --json
+= use: make this the TV commands go to
   rimokon use <tv>            make this the TV commands go to
+= link: send the TV's volume and mute to this speaker
   rimokon link <speaker|none>  send the current TV's volume and mute to this speaker
+= forget: remove a TV
   rimokon forget <tv>         remove a TV, its pairing key and its sleep timer
+= discover: list the TVs and speakers on the network
   rimokon discover [--json]   just list the TVs and speakers found on the network
+= adapters: list the HDMI-CEC adapters on this computer
   rimokon adapters [--json]   the HDMI-CEC adapters on this computer (Linux): what a TV it's
                               plugged into is controlled through
+= status: TV power, app and volume
   rimokon status [--json]     TV power/app/volume + speaker volume (--json: for the bar widget)
                               --all [--json] shows every configured TV and speaker without waking or pairing
+= doctor: check the setup and say what to fix
   rimokon doctor [--json]     check the whole setup and say what to fix (changes nothing)
+= explain: show the intended target without running a command
   rimokon explain [--json] <command...>
                               show the intended target and capability without running the command
+= logs: what Rimokon did and why it failed
   rimokon logs [-f] [-n N] [--component NAME] [--level LEVEL]
                               what Rimokon did and why it failed, from the bar, the remotes, the
                               Mac app and AI apps too (~/.local/state/rimokon/beam.log)
@@ -34,11 +48,15 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               (IPv4 kept with --keep-ips), host names and TV names taken out
   rimokon logs --debug-on|--debug-off
                               DEBUG lines in the log, kept on (or RIMOKON_DEBUG=1 for one command)
+= on: turn the TV on
+= off: turn the TV off
   rimokon on | off            turn the TV on (Wake-on-LAN where it needs it) or off
+= tv: control the TV
   rimokon tv <args>           the remote: on, off, key, app, input, youtube, ... (rimokon tv --help)
   rimokon tv off --in <time>  a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                               even after the terminal closes (a new one replaces it)
   rimokon tv off --cancel     stop the TV's sleep timer
+= schedule: recurring actions (Linux)
   rimokon schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION
                               recurring actions on Linux, with an exact saved device or scene
                               (on/off, mute/unmute, vol N, play/pause/stop, wait-tv, app NAME;
@@ -46,28 +64,36 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon schedule list [--json]  show recurring schedules, next run and named time zone
   rimokon schedule disable|remove ID
                               stop a recurring schedule or delete it
+= youtube: play a YouTube video, or search YouTube | zsh: play a YouTube video, or search YouTube (--on-tv: on the TV)
   rimokon youtube <url|id>    play a YouTube video on the TV (--stdin: the link on stdin)
   rimokon youtube search [--on-tv] <query>
                               search YouTube: one JSON line per video (any TV, or none), or
                               with --on-tv, in the TV's own YouTube app, its results filling
                               the screen to pick with the arrows (LG); --stdin takes the search
                               from stdin
+= apps: your favourite apps and which this TV can open
   rimokon apps [--json] [--refresh]
                               your favourite apps (apps in config.toml) and which of them this TV can open
   rimokon apps --all [--json]  the apps on the TV (--json: [{"id", "title"}]; Android TV: with network debugging)
+= app: open an app (no name: list them)
   rimokon app [<name|id>] [--params JSON]
                               open an app on the TV (rimokon app netflix); on LG, with no name,
                               list the TV's apps
+= close: close an app, back to what was on
   rimokon close [--home] <app>  close an app; when it was on screen, go back to what was on
                               before rimokon opened it (--home: stay on the Home screen)
+= input: list the TV's inputs, or switch to one
   rimokon input [<n|name>]    list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
+= key: press remote keys
   rimokon key <key>...        press remote keys: up, down, left, right, enter, back, home, ...
   rimokon key --hold <duration> <key>
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
+= notify: a message on the TV
   rimokon notify <message>    show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
                               the TV must be paired; --wake turns it on first, if it's off
                               exits 3 if the TV is off or can't be reached
+= alert: a message with an OK button
   rimokon alert [--for <duration>] [--wake] <message>
                               a small window with an OK button, low on the screen (LG);
                               it stays until someone presses OK
@@ -76,36 +102,58 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               use -- before a literal message starting with a dash
                               the TV must already be paired; --wake turns it on first, if it's off
                               exits 3 if the TV is off or can't be reached
+= open: open a link in the TV's browser
   rimokon open <url>          open a link in the TV's web browser (--stdin: the link on stdin)
+= type: type into the TV's keyboard
   rimokon type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin
+= gridtype: type on an app's letter grid (Plex, Prime Video, Shahid)
   rimokon gridtype [--replace] <text>
                               type on Plex's, Prime Video's or Shahid's own letter grid, their
                               search open (LG); --replace clears their search box first
+= play: play | zsh:
+= pause: pause | zsh:
+= stop: stop | zsh:
+= ff: fast forward
+= rew: rewind
   rimokon play | pause | stop | ff | rew
                               the TV's media keys
+= shot: a screenshot of the TV
   rimokon shot [file|-]       a screenshot of the TV (PNG, or JPEG for a .jpg; default
                               ~/Pictures/tv-<time>.png; - writes a PNG to stdout)
+= peek: watch the TV's screen in a window
   rimokon peek [secs]         watch the TV's screen in a window (mpv), a new frame every
                               secs (default 1); protected video (Netflix, live TV) is black
-  rimokon present TV FOLDER   show local PNG/JPEG photos on one exact saved TV
-                              next, prev, stop at the prompt. Ctrl-C ends it.
+= present: show photos, a PDF or slides on TVs
+  rimokon present TV[,TV2] FOLDER|FILE
+                              show a folder of photos, a PDF or slides on one TV or several,
+                              a page at a time; TVs by their full saved names
+  rimokon present next|prev|N|stop|status [--json]
+                              turn its pages from another terminal or a key binding
+= test-screen: show patterns for a visual screen check
   rimokon test-screen [--panel-care]
                               show solid colours and a moving pattern for a visual screen check;
                               next/prev/stop in the terminal; --panel-care opens LG settings
+= pair: pair with the TV again
   rimokon pair                pair with the TV again (accept the prompt on the TV)
+= sonos: control the Sonos speaker
   rimokon sonos <command>     Sonos control: volume [N], relative_volume N, mute [on|off],
                               playback; with soco-cli installed, any of its commands too
                               state, play, pause, stop and track also work without it, on the
                               whole group through its coordinator
+= speaker: Denon/Marantz IP Control receiver | zsh: control a receiver
   rimokon speaker power on|off   turn a Denon/Marantz IP Control receiver on or off
   rimokon speaker input <name>   select a receiver input (TV, CD, GAME, BD, DVD, ...)
   rimokon speaker mode <name>    select sound mode (DIRECT, PURE DIRECT, STEREO, ...)
+= vol: volume: the TV, or its speaker
   rimokon vol [N|up|down]     volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
                               Denon/Marantz IP Control: vol -35.5dB, min, up or down
                               Above 0 dB, write the plus sign: vol +5dB
+= mute: mute | zsh:
+= unmute: unmute | zsh:
   rimokon mute | unmute       mute or unmute the TV or linked speaker
+= remote: a remote in this terminal
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
                               Roku and Android TV hold in Kitty or a terminal with Kitty key-up events:
@@ -117,14 +165,17 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               whether it can open here; with -t NAME it's for that TV, with
                               -s NAME for a speaker on its own, and one already running on
                               another asks before it switches
+= pipe: a live connection for the bar
   rimokon pipe                one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
+= message: show a full-screen message or save a preview | zsh: save a local message picture
   rimokon message [--for 15s] [--over] <text>|--stdin
                               show a full-screen message without waking the TV
                               exit 3 if off or unreachable before sending, 1 if delivery is uncertain
                               --over pauses and resumes a single Rimokon film
   rimokon message --clear     end this TV's message early
   rimokon message --save <png>  save a local full-screen message preview (FFmpeg with libass)
+= cast: play videos on the TV
   rimokon cast <file|dir|url>...  play videos on the TV, with subtitles, in a queue that resumes
                               local music files and album folders use the same queue
   rimokon cast --plan [--json] <file> [--to A,B | --all]
@@ -134,19 +185,27 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               control what's being cast and its queue (all: rimokon cast --help)
   rimokon cast --from-start <file|url>...
                               play it from its start, not from where it was stopped
+  rimokon cast --audio <file|url>...
+                              only the sound: a video link's, a radio station's, a film's
+  rimokon cast --audio desktop  what this computer plays, live and some seconds behind (Linux)
   rimokon cast history [--clear]
                               where each video was stopped, or forget it all
+= move: go on watching on another TV
   rimokon move =TO [--off]    go on watching on another TV: rimokon -t =FROM move =TO
                               (a cast and its queue, YouTube, or the same app; --off: the first TV off then)
   rimokon cast --library <id>...  play from a Jellyfin or Plex library (ids from rimokon library)
   rimokon cast <file|url> --to A,B | --all
                               one video on several TVs at once, or on every TV, of any make;
                               pause, seek, stop then go to all of them, and resync lines them up
+= seek: jump to a point in what's cast
   rimokon seek <secs|M:SS|H:MM:SS>
                               jump to a point in what's being cast
+= videos: recent videos, as JSON
   rimokon videos              recent videos to cast, as JSON (for the bar widget)
   rimokon cast --window       the caster window: library, queue, links (Linux, with Quickshell)
+= gui: open the caster window
   rimokon gui                 open the caster window (library, queue, links)
+= library: a Jellyfin or Plex library to cast from | zsh: a Jellyfin, Plex or DLNA library to cast from
   rimokon library add <jellyfin|plex> <url>
                               set up a Jellyfin or Plex server to cast from (signs in once)
   rimokon library search <query> [--json]
@@ -156,28 +215,44 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon library browse --library NAME [--container ID] [--offset N] [--limit N] [--json]
                               list folders and playable videos on a DLNA server
   rimokon library recent [--json]  what was added last; rimokon library list, remove <name>
+= screen: the TV as a wireless screen
   rimokon screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
                               an LG or Android TV as a wireless 4K extra screen, or mirroring
                               this one (Sunshine + Moonlight)
   rimokon screen setup        the screen's one-time setup, guided: checks each piece, says
                               what's next, pairs (rimokon screen pair: type the TV's PIN here)
+= headless: just the virtual TV monitor
   rimokon headless [on|off|toggle]
                               toggle just the virtual Hyprland `TV` monitor
+= devmode: LG Developer Mode
   rimokon devmode [renew|status|fetch|set <tok>|gui]
                               LG Developer Mode session renewal & webOS Dev Manager
   rimokon devmode install moonlight  install over LG Developer Mode SSH
+= wait-tv: wait until the TV answers
   rimokon wait-tv [secs]      wait until the TV answers (default 40s)
+= firewall: let the TV reach this machine
   rimokon firewall [remove]   let the TV reach this machine for casting (asks for sudo)
                               and for the wireless screen, once it has been used
   rimokon <scene>             run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
+= activity: start a scene and put settings back later
+  rimokon activity NAME [--plan]
+                              start a scene, and remember what it changed
+  rimokon activity status|stop [--keep]
+                              say what it changed; put back what's still as it left it, or keep it all
+  rimokon activity forget ID  forget this record and leave the devices alone
+= scenes: list scenes
   rimokon scenes              list scenes
+= mpris: the TV as a media player for media keys
   rimokon mpris               show TV playback and casting as a media player (MPRIS), so
                               media keys and the desktop's player widget control the TV
+= palette: search saved rooms, apps and scenes on Linux
   rimokon palette             search rooms, apps and scenes on Linux (Quickshell)
   rimokon palette --json      list local choices without connecting to a device
   rimokon palette --run ID [--confirm]
                               recheck a choice and run it; confirm multiple targets
+= menu: the TV submenu in the Omarchy menu
   rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space)
+= web: a remote for phones on your network
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
@@ -185,6 +260,7 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               a link for a guest: one TV, until then, no louder than that
   rimokon web --guest-list | --guest-revoke ID
                               the guest links there are; end one now
+= agents: install the Rimokon skill for AI agents
   rimokon agents [status]     list local copies of the Rimokon skill
   rimokon agents install [AGENT...]
                               add or update the skill, or print MCP config
@@ -193,15 +269,19 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               claude has its own copy. codex, gemini and opencode
                               share one (shared). Removing it affects all three.
                               claude-desktop, cursor and vscode: print config only
+= mcp: an MCP server, for AI apps to control the TV
   rimokon mcp                 an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 
+= help: command help and settings
   rimokon help <command>      details and options for one command (or rimokon <command> --help)
                               --help and -h after a command show help without acting.
                               Use -- before literal text (rimokon tv type -- --help)
   rimokon help all            every command, including advanced ones
   rimokon help config         the config file
+= volume: alias for vol
   rimokon volume [N|up|down]  alias for rimokon vol
+= log: write a log line
   rimokon log COMPONENT LEVEL [--stdin|MESSAGE...]
                               write a line to Rimokon's log (for external components)
   rimokon --complete tvs|speakers|libraries|help
@@ -222,6 +302,7 @@ Settings: ~/.config/rimokon/config.toml (TOML; `rimokon setup` writes the TV and
   [speaker.arc]
   kind = "sonos"
   host = "<ip>"
+= settings: move the folders to their new name, or convert the former config
   rimokon settings migrate [--print]  convert a plain config from before v0.11.0
   rimokon settings move       give the settings, state and cache folders their new name, rimokon
 Pairing keys are in ~/.config/rimokon/keys/, readable only by you.

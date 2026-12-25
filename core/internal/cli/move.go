@@ -42,6 +42,11 @@ func (b *beam) movePlayback(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintf(b.stdout, "Moving playback from %s to %s…\n", from, to)
 	return b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
+		for _, name := range []string{from, to} {
+			if p, err := caster.ControlPresentation(ctx, "status"); err == nil && slices.Contains(p.TVs, name) {
+				return b.die(name + " shows a presentation; end it with: rimokon present stop")
+			}
+		}
 		var note string
 		var err error
 		if on, inApp := caster.On(from); on && !inApp {

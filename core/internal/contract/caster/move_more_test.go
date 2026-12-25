@@ -3,6 +3,7 @@
 package caster
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -68,5 +69,39 @@ func TestMovePlaybackCarriesALink(t *testing.T) {
 		if st := f.status(); r.Code != 0 || f.tv.State().State != "STOPPED" || bed.State().State != "PLAYING" || !inRange(st["position"], 100, 116) || st["title"] != "A song" {
 			t.Errorf("exit %d, %q; living %s, bed %s, %v", r.Code, r.Err, f.tv.State().State, bed.State().State, subset(st, "title", "position"))
 		}
+	}
+}
+
+// A cast of only the sound stays one: the picture isn't asked for on the way.
+func TestMovePlaybackCarriesTheSound(t *testing.T) {
+	f := newMediaLinksOn(t, "living", "bed")
+	mediaEqual(t, f.soundLink("/media.mp4", object{"duration": 600})["state"], "playing")
+	asked, converted := len(f.toolRuns("yt-dlp")), len(f.conversions())
+	if r := f.Run("rimokon", "-t", "=living", "move", "=bed"); r.Code != 0 || f.tv.State().State != "STOPPED" || f.tvs["bed"].State().State != "PLAYING" {
+		t.Fatalf("exit %d, %q; living %s, bed %s", r.Code, r.Err, f.tv.State().State, f.tvs["bed"].State().State)
+	}
+	runs := f.toolRuns("yt-dlp")
+	if len(runs) == asked {
+		t.Fatal("the link wasn't looked up for the second TV")
+	}
+	for _, run := range runs[asked:] {
+		args := mediaArgs(t, run)
+		mediaEqual(t, args[slices.Index(args, "-f")+1], "ba[acodec^=mp4a]/ba/b")
+	}
+	onlySound(t, f.conversion(converted))
+}
+
+// What this computer plays has no place to go on from.
+func TestMovePlaybackLeavesThisComputersSound(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("not cast from a Mac")
+	}
+	f := newFixture(t, "living", "bed")
+	f.setPlan(object{"stream": object{"hold": true}})
+	f.ok("play", "--audio", "desktop")
+	f.until(object{"state": "playing"})
+	r := f.Run("rimokon", "-t", "=living", "move", "=bed")
+	if r.Code == 0 || !strings.Contains(r.Err, "a live stream can't be moved") || f.status()["state"] != "playing" {
+		t.Errorf("exit %d, %q; %v", r.Code, r.Err, f.status()["state"])
 	}
 }

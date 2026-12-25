@@ -30,7 +30,7 @@ import (
 )
 
 // commandWords contains every public command, so a command is never taken for a TV name.
-var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes", "schedule",
+var commandWords = []string{"", "-h", "--help", "help", "version", "--version", "settings", "setup", "discover", "tvs", "speakers", "scenes", "activity", "schedule",
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "speaker", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "palette", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
@@ -62,9 +62,10 @@ type beam struct {
 	explicitSpSet                    bool   // -s, --speaker or --sonos, even if empty
 	// A scene's line for the scene's TV (BEAM_SCENE_TV, from sceneLine): sceneTV is the TV the
 	// scene was told, none for the current one, which its commands go by once BEAM_TV's found
-	inScene  bool
-	sceneTV  string
-	scenes   []string // the scenes this runs in, outermost first: BEAM_SCENES
+	inScene bool
+	sceneTV string
+	scenes  []string // the scenes this runs in, outermost first: BEAM_SCENES
+
 	settings *config.Dict
 	words    []string       // the command, past the options and a TV's name: for the log's line
 	logErr   string         // the error for the log's line, when stderr's names what mustn't be logged
@@ -367,7 +368,7 @@ func (b *beam) beforeMigration(ctx context.Context, words []string) (code int, d
 	if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
 		switch words[0] {
 		case "tv":
-			fmt.Fprint(b.stdout, tvHelpText)
+			fmt.Fprint(b.stdout, lgHelp())
 			return 0, true
 		case "cast":
 			return b.casterWords(ctx, words), true

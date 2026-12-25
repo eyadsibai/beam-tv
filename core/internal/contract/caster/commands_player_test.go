@@ -3,10 +3,12 @@
 package caster
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -398,4 +400,22 @@ func count(rows []string, value string) int {
 		}
 	}
 	return n
+}
+
+// With nothing done to the TV: it comes to a video's end by itself, and the queue goes on.
+func TestPlayerQueueGoesOnByItself(t *testing.T) {
+	f := newFixture(t)
+	const seconds = 4
+	// As much of an MP4 as a TV needs to know its length: moov with an mvhd of 1000 units a second
+	head := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(make([]byte, 12), 1000), seconds*1000)
+	mvhd := append(append(binary.BigEndian.AppendUint32(nil, uint32(8+len(head))), "mvhd"...), head...)
+	film := append(append(binary.BigEndian.AppendUint32(nil, uint32(8+len(mvhd))), "moov"...), mvhd...)
+	probe := func() object {
+		p := mediaDefault()
+		p["format"].(object)["duration"] = strconv.Itoa(seconds)
+		return p
+	}
+	f.play(f.video("a.mp4", film, probe()), f.video("b.mp4", film, probe()))
+	f.until(object{"state": "playing", "index": 1, "title": "b.mp4"})
+	f.until(object{"state": "idle", "message": "Finished", "index": 1})
 }

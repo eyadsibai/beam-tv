@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -28,6 +29,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
@@ -36,7 +38,7 @@ import (
 var usage string
 
 // Help returns the same usage text as cast --help.
-func Help() string { return usage }
+func Help() string { return commandlist.Text(usage) }
 
 // command is one run of cast.
 type command struct {
@@ -112,7 +114,7 @@ func port() (int, error) {
 
 func (c *command) run(args []string, play func(*Service, string) player) error {
 	if len(args) == 0 || slices.Contains([]string{"-h", "--help", "help"}, args[0]) {
-		fmt.Fprint(c.stdout, usage)
+		fmt.Fprint(c.stdout, Help())
 		return nil
 	}
 	cmd, args := args[0], args[1:]
@@ -293,6 +295,9 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 			// With no address it would play on whichever TV the service has now
 			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
 		}
+		if (cmd == "play" || cmd == "add") && remoteReceiver(name, host) && !allForApp(args, py.Truthy(opts.Get("transcode")), usesCast(tvLine(name))) {
+			return nil, nil, route.ErrMedia
+		}
 		opts.Set("host", host).Set("tv", name)
 		if c.via(name) == "chromecast" {
 			opts.Set("via", "chromecast")
@@ -302,6 +307,12 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 }
 
 const wantsTVs = "--to takes the TVs' names, with commas between them: --to living,bedroom"
+
+// The options of cast play and add. LinksOnStdin goes by these too: it refuses a link beside any other.
+var (
+	playFlags  = []string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start", "--audio"}
+	playValues = []string{"--to"} // --to A or --to=A
+)
 
 func playOptions(args []string) ([]string, map[string]bool, *string, bool, error) {
 	var to *string
@@ -331,7 +342,7 @@ func playOptions(args []string) ([]string, map[string]bool, *string, bool, error
 		return nil, nil, nil, false, errors.New("--to or --all, not both")
 	}
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
-		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start"}, f) {
+		if !slices.Contains(playFlags, f) {
 			return nil, nil, nil, false, fmt.Errorf("unknown option %s", f)
 		}
 	}
@@ -360,11 +371,14 @@ func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]strin
 	if len(targets) == 0 {
 		return nil, fmt.Errorf("usage: cast %s <file|dir|url>...  (or --stdin: one a line on stdin)", cmd)
 	}
-	srcs, start, titles, err := c.expand(targets, piped, flags["--folder"], flags["--library"])
+	srcs, start, titles, err := c.expand(targets, piped, flags["--folder"], flags["--library"], flags["--audio"])
 	if err != nil {
 		return nil, err
 	}
 	opts.Set("transcode", flags["--transcode"]).Set("no_subs", flags["--no-subs"]).Set("start", start)
+	if flags["--audio"] {
+		opts.Set("audio", true)
+	}
 	if flags["--from-start"] {
 		opts.Set("from_start", true)
 	}
@@ -398,7 +412,7 @@ func looksLikeURL(s string) bool { return urlRe.MatchString(s) }
 // expand makes files, folders, links and a library's videos into one list. With folder, the rest
 // of the file's folder goes in too, and start is where the file itself is. An error about a
 // target that came on stdin (from piped on) names its line: what's on it may hold a token.
-func (c *command) expand(targets []string, piped int, folder, library bool) (srcs []string, start int, titles *py.Object, err error) {
+func (c *command) expand(targets []string, piped int, folder, library, audio bool) (srcs []string, start int, titles *py.Object, err error) {
 	titles = py.NewObject()
 	for i, t := range targets {
 		what := t
@@ -418,6 +432,13 @@ func (c *command) expand(targets []string, piped int, folder, library bool) (src
 				titles.Set(v.Src, v.Title)
 				srcs = append(srcs, v.Src)
 			}
+			continue
+		}
+		if audio && t == computerSound {
+			if _, err := soundTaker(context.Background()); err != nil {
+				return nil, 0, nil, err
+			}
+			srcs = append(srcs, t)
 			continue
 		}
 		if looksLikeURL(t) {
@@ -652,7 +673,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 		if kind == "" {
 			kind = config.DefaultKind
 		}
-		why = groupRefusal(kind, host)
+		why = groupRefusal(kind, host, route.To(host, known[name].Value("remote")).Remote())
 		if why != "" {
 			skipped = append(skipped, py.NewObject().Set("name", name).Set("kind", kind).Set("why", why))
 			fmt.Fprintf(c.stderr, "cast: skipping %s: %s\n", name, why)
@@ -666,9 +687,11 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 	return members, skipped, nil
 }
 
+const remoteSkip = "it's reached over a remote route"
+
 // groupRefusal is the offline condition that excludes a configured TV from
 // a broadcast, shared by the actual caster and its plan.
-func groupRefusal(kind, host string) string {
+func groupRefusal(kind, host string, remote bool) string {
 	switch {
 	case device.About(kind).ControlOnly:
 		return device.About(kind).Name + " can't take a video"
@@ -676,6 +699,8 @@ func groupRefusal(kind, host string) string {
 		return "it's controlled over HDMI-CEC, which can't take a video"
 	case host == "":
 		return "it has no address in the settings"
+	case remote:
+		return remoteSkip
 	default:
 		return ""
 	}
@@ -708,6 +733,9 @@ func (c *command) printStatus(st *py.Object) {
 	}
 	going := func(o *py.Object) bool { s := text(o.Get("state")); return s == "playing" || s == "paused" }
 	b.WriteString(text(st.Get("state")))
+	if going(st) && st.Get("live") == true {
+		b.WriteString("  live")
+	}
 	if going(st) && py.Truthy(st.Get("duration")) {
 		b.WriteString("  " + clock(st.Get("position")) + " / " + clock(st.Get("duration")))
 	}
