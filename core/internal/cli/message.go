@@ -15,6 +15,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 func messageHelp() string {
@@ -81,6 +82,9 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 		if r == nil {
 			return code
 		}
+	}
+	if path == "" && !clear && r != nil && remoteTV(r.tv) {
+		return b.failed(route.ErrMedia)
 	}
 	return b.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
 		if stdin {

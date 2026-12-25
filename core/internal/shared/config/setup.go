@@ -52,12 +52,30 @@ func AddTV(name, kind, host string) error {
 	if kind != "cec" && !hostRe.MatchString(host) { // cec: a port, /dev/ttyACM0
 		return fmt.Errorf("not an address: %q", host)
 	}
+	return addTV(name, kind, host, false)
+}
+
+// AddRemoteTV stores the exact owner-specified endpoint. Never carry a
+// neighbour or broadcast wake address across the route boundary.
+func AddRemoteTV(name, kind, host string) error {
+	if !hostRe.MatchString(host) {
+		return fmt.Errorf("not an address: %q", host)
+	}
+	return addTV(name, kind, host, true)
+}
+
+func addTV(name, kind, host string, remote bool) error {
 	return changeSettings(func(c *change) error {
 		s, err := c.settings()
 		if err != nil {
 			return err
 		}
-		if err := c.saveTV(name, NewTV(s, name, kind, host)); err != nil {
+		tv := NewTV(s, name, kind, host)
+		if remote {
+			tv.Delete("mac")
+			tv.Set("remote", "1")
+		}
+		if err := c.saveTV(name, tv); err != nil {
 			return err
 		}
 		if s.Value("BEAM_TV") != "" {

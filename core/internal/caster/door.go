@@ -20,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // door is one listener, shared by those that need its address.
@@ -124,6 +125,11 @@ func withHolder(err error) error {
 }
 
 func (s *Server) letTV(facing string, tv []string) (base string, done func(), err error) {
+	for _, host := range tv {
+		if route.Remote(host) {
+			return "", nil, route.ErrMedia
+		}
+	}
 	ip, err := netip.ParseAddr(facing)
 	// Without its zone: "::%lo" is every address too, and IsUnspecified says it isn't
 	if ip = ip.WithZone("").Unmap(); err != nil || ip.IsUnspecified() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {

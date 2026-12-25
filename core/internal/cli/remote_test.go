@@ -1,0 +1,80 @@
+package cli
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+)
+
+const remoteRoom = "default = 'den'\n[tv.den]\nkind = 'lg'\nhost = '127.0.0.1'\nremote = true\n"
+
+func TestRemoteRefusesBeforeServing(t *testing.T) {
+	for _, args := range [][]string{{"cast", "play", "movie.mp4"}, {"screen", "mirror"}, {"on"}} {
+		t.Run(args[0], func(t *testing.T) {
+			setupBox(t, remoteRoom)
+			code, out, errout, _ := runBeam(t, args...)
+			if code == 0 || !strings.Contains(errout, "remote route") {
+				t.Fatalf("exit %d %s %s", code, out, errout)
+			}
+		})
+	}
+}
+
+func TestRemoteSetupStaysAtOneHost(t *testing.T) {
+	setupBox(t, "")
+	findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) {
+		t.Fatal("unexpected search")
+		return nil, false, nil
+	}
+	code, _, errout, _ := runBeam(t, "setup", "--remote", "127.0.0.1", "--kind", "lg")
+	if code == 0 || !strings.Contains(errout, "didn't answer") || configNow(t) != "" {
+		t.Fatalf("exit %d %s %s", code, errout, configNow(t))
+	}
+}
+
+func TestRemoteSetupNameNeverReusesAnotherDevice(t *testing.T) {
+	setupBox(t, remoteRoom)
+	code, _, stderr, _ := runBeam(t, "setup", "--remote", "den.tail.example", "--kind", "lg", "--name", "den")
+	if code == 0 || !strings.Contains(stderr, "another device") || configNow(t) != remoteRoom {
+		t.Fatalf("exit %d %s", code, stderr)
+	}
+}
+
+func TestRemoteControlUsesOnlyItsHost(t *testing.T) {
+	setupBox(t, remoteRoom)
+	code, out, stderr, _ := runBeam(t, "tv", "host")
+	if code != 0 || strings.TrimSpace(out) != "127.0.0.1" {
+		t.Fatalf("host = %d %q %s", code, out, stderr)
+	}
+}
+
+func TestRemoteNames(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		ok   bool
+	}{{"tv", true}, {"tv.example", true}, {"tv.local", false}, {"--flag", false}, {"tv:111", false}, {"a/path", false}, {"bad,good", false}, {"bad..name", false}, {"127.0.0.1", true}, {"::1", true}, {"224.0.0.1", false}} {
+		if validEndpoint(tc.host) != tc.ok {
+			t.Errorf("host %q", tc.host)
+		}
+	}
+}
+
+func TestRemoteOffStillWorks(t *testing.T) {
+	setupBox(t, remoteRoom)
+	code, _, errout, _ := runBeam(t, "screen", "off")
+	if strings.Contains(errout, "remote route") {
+		t.Fatalf("exit %d %s", code, errout)
+	}
+}
+
+func TestRemoteSetupNeverPairsAnotherHost(t *testing.T) {
+	setupBox(t, "")
+	t.Setenv("LGTV_HOST", "127.0.0.1")
+	code, _, stderr, _ := runBeam(t, "setup", "--remote", "den.ts.example", "--kind", "lg")
+	if code == 0 || !strings.Contains(stderr, "override") || configNow(t) != "" {
+		t.Fatalf("exit %d %s", code, stderr)
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 var notHex = regexp.MustCompile(`[^0-9a-fA-F]`)
@@ -83,6 +84,9 @@ var openSocket = func() (packetWriter, error) {
 // BEAM_NO_DISCOVERY set, only to those on loopback (discover.Allowed), and ErrSuppressed
 // when that leaves none.
 func Send(mac, host string) error {
+	if route.Remote(host) {
+		return route.ErrWake
+	}
 	if demomode.Active() != nil {
 		return demomode.ErrOutside
 	}

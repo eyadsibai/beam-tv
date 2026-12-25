@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // Which TV answers at the address, and where this one is when it isn't there any more (#187). A TV is
@@ -69,7 +70,7 @@ func (d *Driver) find(ctx context.Context, try func(h string, wait time.Duration
 		return err
 	}
 	key := d.fingerprint()
-	if key == "" || override() != "" || discover.Off() || !d.mayLook() {
+	if key == "" || override() != "" || discover.Off() || route.Remote(d.host) || !d.mayLook() {
 		return try(h, 0)
 	}
 	var first error

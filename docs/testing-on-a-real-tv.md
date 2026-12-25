@@ -221,3 +221,13 @@ Ask whoever owns the speaker first: these change its volume, and turning the TV 
 | A soundbar on HDMI: `rimokon off`, wait, then `rimokon on` | The soundbar goes off with the TV and comes back with it | `rimokon on` |
 
 If anything here doesn't work, `rimokon logs` says what Rimokon did, and [Troubleshooting](troubleshooting.md) has fixes.
+
+## Directed routes (#191, lead only)
+
+With the owner’s permission, try a subnet router and then a receiver with its own
+tailnet address. Check pairing and denial, the selected name after a disconnect,
+volume and app control, a route change, and a failed pairing with no key reuse.
+Check `via`, no discovery, no wake broadcasts, no media or display listener,
+a refused relay login and an explicit wake via the owner’s saved SSH alias.
+Verify that receiver-to-laptop access is independently restricted even when the
+control session works. Repeat the normal home flow with the VPN disconnected.

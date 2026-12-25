@@ -23,6 +23,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // statusJSON is beam status --json, for the bar, the Mac app and the web remote: the TV,
@@ -96,9 +97,16 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	via := route.Unknown
+	if tv != nil {
+		via = route.To(tv.Value("host"), tv.Value("remote") == "1")
+	}
 	about := device.About(or(c.kind, config.DefaultKind))
-	t.Set("kind_name", about.Name).Set("can_cast", !about.NoNetwork).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
+	t.Set("kind_name", about.Name).Set("can_cast", !about.NoNetwork && !via.Remote()).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
 		Set("can_youtube", about.YouTube).Set("can_youtube_search", about.YouTubeSearch).Set("can_level", !about.NoLevel)
+	if via.Remote() {
+		t.Set("via", string(via))
+	}
 	if notPaired {
 		t.Set("paired", false)
 	}
@@ -151,7 +159,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		}
 		name := d.Value("name")
 		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
-			Set("can_cast", !device.About(d.Value("kind")).NoNetwork).Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
+			Set("can_cast", !device.About(d.Value("kind")).NoNetwork && d.Value("remote") != "1").Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
 			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}

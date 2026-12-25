@@ -59,6 +59,7 @@ Run `rimokon setup` again for each other TV. It saves the speakers it finds by i
 
 - **TV changed address?** Rimokon can find an LG or Samsung TV again by its saved MAC address, and an Android TV by its certificate's key. If a different device answers and the TV can't be found, check the TV's address and run `rimokon setup`.
 - **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
+- **Away from home?** [Control a TV over a trusted private route](docs/using-beam.md#away-from-home) by its exact address or DNS name.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
 - **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
 - **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel, the Linux remote and the Mac app then show the speaker's controls, with a button or a list to pick another.

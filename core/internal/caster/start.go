@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // forget is what was known of the video that was last on, and of a jump to its place. Two things stay:
@@ -166,6 +167,11 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			return
 		}
 		was = t
+	}
+	// A queued item may start hours after it was added.
+	if remoteReceiver(was.name, was.host) && !forApp(it, was.cast()) {
+		failed(route.ErrMedia)
+		return
 	}
 	var link *found
 	if it.Kind == "url" && !forApp(it, was.cast()) {

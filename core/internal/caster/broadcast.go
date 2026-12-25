@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // broadcast is one video on several TVs at once, of any make.
@@ -149,6 +150,11 @@ func (g *broadcast) start() {
 
 // ready is the video for the TVs reached this way. The first that asks gets it ready.
 func (g *broadcast) ready(cast bool, note func(string)) (*format, error) {
+	for _, member := range g.members {
+		if remoteReceiver(member.name, member.host) {
+			return nil, route.ErrMedia
+		}
+	}
 	f := g.formats[cast]
 	f.once.Do(func() {
 		f.err = errors.New("something went wrong in Rimokon; see: rimokon logs") // unless it gets to the end of this

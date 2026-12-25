@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/previous"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 const mdnsName = "LGwebOSTV.local"
@@ -187,7 +188,7 @@ func (c tvConf) anotherTV(host string) bool {
 // remember stores the TV's address and MAC after a successful connection, unless
 // LGTV_HOST is in use.
 func (c tvConf) remember(host, mac string) {
-	if demomode.Active() != nil || override() != "" {
+	if demomode.Active() != nil || override() != "" || route.Marked(c.host) {
 		return
 	}
 	if config.NormMAC(c.mac) != "" {

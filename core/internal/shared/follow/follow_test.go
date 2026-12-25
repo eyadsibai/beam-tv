@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 func TestUse(t *testing.T) {
@@ -76,5 +78,21 @@ func TestUseStopped(t *testing.T) {
 	w.Find = func(context.Context) string { t.Error("looked after it was stopped"); return "" }
 	if err := w.Use(ctx, use); !errors.Is(err, ErrAnother) {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestRemoteStaysPut(t *testing.T) {
+	t.Setenv(route.Selected, "den.tail.example")
+	w := Way{Saved: "den.tail.example", Answers: func() bool { t.Fatal("extra probe"); return false }, Find: func(context.Context) string { t.Fatal("tried to relocate"); return "" }}
+	calls := 0
+	err := w.Use(context.Background(), func(host string) error {
+		calls++
+		if host != w.Saved {
+			t.Fatal(host)
+		}
+		return ErrAnother
+	})
+	if calls != 1 || err != ErrAnother {
+		t.Fatalf("%d %v", calls, err)
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
@@ -278,11 +279,19 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 		}
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
+		if cmd == "play" || cmd == "add" {
+			if target := tvLine(""); target != nil && route.To(target.Value("host"), target.Value("remote") == "1").Remote() {
+				return nil, nil, route.ErrMedia
+			}
+		}
 		// The service may be casting to another TV: this command means this one (beam -t sets BEAM_TV)
 		name, host, err := tvTarget(context.Background())
 		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
 			// With no address it would play on whichever TV the service has now
 			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
+		}
+		if (cmd == "play" || cmd == "add") && route.Remote(host) {
+			return nil, nil, route.ErrMedia
 		}
 		opts.Set("host", host).Set("tv", name)
 		if c.via(name) == "chromecast" {
@@ -628,6 +637,9 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 		kind, host, why := known[name].Value("kind"), known[name].Value("host"), ""
 		if kind == "" {
 			kind = config.DefaultKind
+		}
+		if route.To(host, known[name].Value("remote") == "1").Remote() {
+			return nil, nil, route.ErrMedia
 		}
 		why = groupRefusal(kind, host)
 		if why != "" {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -457,6 +458,9 @@ func parseClock(s string) (d time.Duration, relative, ok bool) {
 // tvCast is beam tv cast <file|dir|url>...: Beam's player (cast play), which this
 // process becomes.
 func (c *command) tvCast(args []string) int {
+	if route.Remote(c.drv.Info().Host) {
+		return c.say(route.ErrMedia)
+	}
 	if len(args) == 0 {
 		return c.usage("usage: " + c.voice().named() + " cast <file|dir|url>...   (see: cast --help)")
 	}

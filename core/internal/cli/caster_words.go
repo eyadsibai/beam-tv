@@ -14,6 +14,7 @@ import (
 	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -45,6 +46,9 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 			return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all"
 		}) {
 		return b.die(os.Getenv("BEAM_TV") + " is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...")
+	}
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all" }) && route.Remote(os.Getenv("BEAM_TV_HOST")) {
+		return b.failed(route.ErrMedia)
 	}
 	if args[0] != "play" && args[0] != "add" {
 		args = append([]string{"play"}, args...)
