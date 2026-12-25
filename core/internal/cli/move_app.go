@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -102,6 +103,31 @@ func (c *command) session(ctx context.Context) (device.Session, error) {
 	return s, nil
 }
 
+// openID opens an app by its ID alone: whatever another TV said, it can't be read as a name or a link.
+func (c *command) openID(ctx context.Context, id string) error {
+	if !c.isAppID(id) {
+		return errors.New("that isn't an app's ID")
+	}
+	if o, ok := c.drv.(device.AppIDOpener); ok {
+		if w, ok := c.drv.(device.Prompter); ok {
+			w.PromptTo(c.stderr)
+		}
+		return o.OpenAppID(ctx, id, c.appWithStartupVolume)
+	}
+	s, err := c.session(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	a := device.App{ID: id, Name: id}
+	return c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error { return s.Launch(ctx, a, nil) })
+}
+
+func (c *command) isAppID(id string) bool {
+	is := device.About(c.kind).AppID
+	return is != nil && is.MatchString(id)
+}
+
 // movedApp is an app on the first TV's screen.
 type movedApp struct {
 	id, name string
@@ -141,6 +167,9 @@ func (c *command) movable(ctx context.Context, s device.Session) (movedApp, erro
 		return movedApp{}, fmt.Errorf("%s didn't say what's on its screen: %w", c.tv, err)
 	}
 	id := fg.ID
+	if id != "" && !c.isAppID(id) {
+		return movedApp{}, fmt.Errorf("what %s says is on its screen isn't an app's ID, so nothing was opened", c.tv)
+	}
 	name, builtin := apps.ScreenName(id)
 	input := strings.HasPrefix(name, "HDMI ") || slices.Contains(about.HDMIApps, id) || strings.HasPrefix(id, "com.webos.app.externalinput")
 	switch {
@@ -160,6 +189,20 @@ func (c *command) movable(ctx context.Context, s device.Session) (movedApp, erro
 // moveApp moves what Rimokon didn't cast: the video in a TV's YouTube app, or another app. The first
 // TV is left alone until the second shows it.
 func (b *beam) moveApp(ctx context.Context, from, to string, off bool) (string, error) {
+	said, err := b.movingApp(ctx, from, to, off)
+	if err != nil {
+		err = printable{err}
+	}
+	return speaker.Printable(said), err
+}
+
+// printable is an error whose words may be a TV's, for a terminal.
+type printable struct{ error }
+
+func (p printable) Error() string { return speaker.Printable(p.error.Error()) }
+func (p printable) Unwrap() error { return p.error }
+
+func (b *beam) movingApp(ctx context.Context, from, to string, off bool) (string, error) {
 	m, err := b.movePair(from, to)
 	if err != nil {
 		return "", err
@@ -338,18 +381,23 @@ func (m *movePair) until(ctx context.Context, is func() bool) (bool, error) {
 // app opens the first TV's app on the second one. Which show it's at is known only to the app.
 func (m *movePair) app(ctx context.Context, s device.Session, app movedApp, off bool) (string, error) {
 	from, to := m.from.tv, m.to.tv
-	name, err := m.appThere(ctx, app)
+	id, err := m.appThere(ctx, app)
 	if err != nil {
 		return "", err
 	}
 	if err := m.free(ctx); err != nil {
 		return "", err
 	}
-	if m.to.app(ctx, []string{name}) != 0 {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", fmt.Errorf("%s didn't open %s, and %s goes on: %s", to, app.name, from, m.why())
+	if id != "" {
+		err = m.to.openID(ctx, id)
+	} else if m.to.app(ctx, []string{app.known.Label}) != 0 { // the driver tries each of its IDs
+		err = errors.New(m.why())
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return "", fmt.Errorf("%s didn't open %s, and %s goes on: %w", to, app.name, from, err)
 	}
 	opened := false
 	if device.About(m.to.kind).SaysApp {
@@ -360,7 +408,7 @@ func (m *movePair) app(ctx context.Context, s device.Session, app movedApp, off 
 		defer there.Close()
 		opened, err = m.until(ctx, func() bool {
 			fg, err := there.Foreground(ctx)
-			return err == nil && (fg.ID == name || app.is(fg.ID, m.to.kind))
+			return err == nil && (id != "" && fg.ID == id || app.is(fg.ID, m.to.kind))
 		})
 		if err != nil {
 			return "", err
@@ -384,7 +432,8 @@ func (m *movePair) app(ctx context.Context, s device.Session, app movedApp, off 
 	return m.done(ctx, said, err, off)
 }
 
-// appThere is what to open the app by on the second TV, or an error when it hasn't got it.
+// appThere is the app's ID on the second TV, or an error when it hasn't got it: "" for one that Rimokon
+// knows by several, which that TV doesn't say it has.
 func (m *movePair) appThere(ctx context.Context, app movedApp) (string, error) {
 	about := device.About(m.to.kind)
 	if !about.OpensApps {
@@ -414,8 +463,8 @@ func (m *movePair) appThere(ctx context.Context, app movedApp) (string, error) {
 		if len(ids) == 0 {
 			return "", hasnt
 		}
-		if app.known != nil { // the driver tries each of its IDs
-			return app.known.Label, nil
+		if app.known != nil {
+			return "", nil
 		}
 		return ids[0], nil
 	}

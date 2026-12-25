@@ -6,19 +6,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
+	"github.com/eyadsibai/rimokon/core/internal/sim/atvremote"
 	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
+	lgsim "github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // tube is YouTube's lounge, with the app on each screen: what it plays, which its links are told.
@@ -216,6 +221,7 @@ type room struct {
 type roomState struct {
 	log     []string
 	app     string           // on its screen
+	name    string           // and what it calls that
 	videos  []device.Playing // what its YouTube app says, a look at a time; the last goes on
 	plays   *device.Playing  // what it says once it was given a video
 	playErr error
@@ -270,7 +276,7 @@ func (roomSession) Status(context.Context) (device.Status, error) {
 	return device.Status{Power: "Active", Answered: device.Answered{Power: true}}, nil
 }
 func (s roomSession) Foreground(context.Context) (device.App, error) {
-	return device.App{ID: s.app}, nil
+	return device.App{ID: s.app, Name: s.name}, nil
 }
 func (s roomSession) Media(_ context.Context, action string) error {
 	s.log = append(s.log, action)
@@ -363,7 +369,7 @@ func TestMoveYouTubeNeedsProof(t *testing.T) {
 // Nor for an app that the second TV doesn't say is on its screen.
 func TestMoveAppNeedsProof(t *testing.T) {
 	const pkg = "netflix"
-	says := device.Kind{Remote: true, OpensApps: true, SaysApp: true}
+	says := device.Kind{Remote: true, OpensApps: true, SaysApp: true, AppID: regexp.MustCompile(`^[a-z.]+$`)}
 	quiet := says
 	quiet.SaysApp = false
 	for _, c := range []struct {
@@ -391,4 +397,113 @@ func TestMoveAppNeedsProof(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What a TV says is on its screen can be anything. It's opened on another TV only as the ID of an app,
+// never as a link, and nothing it says reaches the terminal as it is.
+func TestMoveDoesntTrustWhatATVSays(t *testing.T) {
+	box := func(host, mac string) *atvremote.Sim {
+		t.Helper()
+		s, err := atvremote.Start(atvremote.Options{Host: host, MAC: mac})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	living, bed, lg, other := box("127.0.0.31", "02:00:00:00:00:31"), box("127.0.0.32", "02:00:00:00:00:32"), lgSim(t), lgSim(t)
+	conf := "default = 'living'\n"
+	for name, s := range map[string]*atvremote.Sim{"living": living, "bed": bed} {
+		conf += fmt.Sprintf("[tv.%s]\nkind = 'androidtv'\nhost = '%s'\napi_port = %d\npair_port = %d\n", name, s.Host(), s.APIPort(), s.PairPort())
+	}
+	for name, s := range map[string]*lgsim.Sim{"den": lg, "attic": other} {
+		conf += fmt.Sprintf("[tv.%s]\nkind = 'lg'\nhost = '%s'\n", name, s.Host())
+	}
+	sandbox(t, conf)
+	for name, s := range map[string]*atvremote.Sim{"living": living, "bed": bed} {
+		drv, err := device.Open(device.Config{Name: name, Kind: "androidtv", Host: s.Host(),
+			Fields: map[string]string{"api_port": strconv.Itoa(s.APIPort()), "pair_port": strconv.Itoa(s.PairPort())}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, typed := io.Pipe()
+		defer in.Close()
+		if _, err := drv.(device.CodePairer).PairWithCode(t.Context(), "", in, codeTyper{s, typed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"den", "attic"} {
+		if code, _, errs, _ := runBeam(t, "-t", name, "tv", "status"); code != 0 {
+			t.Fatalf("pair %s: %s", name, errs)
+		}
+	}
+	moveOpens, moveLook = 100*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { moveOpens, moveLook = 25*time.Second, time.Second })
+	appOn := func(app string) {
+		raw, _ := json.Marshal(app)
+		if err := living.Set(map[string]json.RawMessage{"app": raw}); err != nil {
+			t.Fatal(err)
+		}
+		if err := lg.Set(map[string]any{"app": app}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, app := range []string{"https://example.com/x", "market://details?id=com.example.app", "intent:#Intent;component=a/.b;end", "tel:123",
+		"com.example.app&url=https://example.com", "com.example.app\x1b]0;x\x07", "com.example.app\nliving is paused.", "\x1b[2J", "../x", "com.example.app/.Main", "--params"} {
+		appOn(app)
+		for from, to := range map[string]string{"living": "bed", "den": "attic"} {
+			said, err := moveIt(t, from, to, false)
+			if err == nil || !strings.Contains(err.Error(), "isn't an app's ID") {
+				t.Errorf("%q on %s: %q, %v", app, from, said, err)
+			}
+			if err != nil && strings.IndexFunc(err.Error(), unicode.IsControl) >= 0 {
+				t.Errorf("%q on %s is said as it is: %q", app, from, err)
+			}
+		}
+		if got := bed.State().Launches; len(got) > 0 {
+			t.Fatalf("%q: bed was told to open %q", app, got)
+		}
+		if got := other.State().Launches; len(got) > 0 {
+			t.Fatalf("%q: attic was told to open %q", app, got)
+		}
+	}
+	// An app that Rimokon doesn't know is opened by its ID
+	appOn("com.example.app")
+	if said, err := moveIt(t, "living", "bed", false); err != nil || !strings.Contains(said, "is open on bed") {
+		t.Errorf("%q, %v", said, err)
+	}
+	if got := bed.State().Launches; !slices.Equal(got, []string{"market://launch?id=com.example.app"}) {
+		t.Errorf("bed was told to open %q", got)
+	}
+	// What the second TV says that it plays, and why it doesn't open one
+	esc := "\x1b[2J\nliving is paused."
+	from, to := roomState{app: "netflix"}, roomState{videos: []device.Playing{{App: "Player" + esc, State: "playing"}}}
+	says := device.Kind{Remote: true, OpensApps: true, SaysApp: false, AppID: regexp.MustCompile(`^[a-z.]+$`)}
+	first := says
+	first.SaysApp = true
+	rooms(t, first, says, &from, &to, false)
+	_, playing := moveIt(t, "living", "bed", false)
+	to = roomState{opens: func(*roomState, string) error { return errors.New("no" + esc) }}
+	_, refused := moveIt(t, "living", "bed", false)
+	from.app, from.name = "tvinput.x", "Input"+esc
+	_, input := moveIt(t, "living", "bed", false)
+	for want, err := range map[string]error{"already plays something": playing, "didn't open": refused, "which can't be moved": input} {
+		if err == nil || !strings.Contains(err.Error(), want) || strings.IndexFunc(err.Error(), unicode.IsControl) >= 0 {
+			t.Errorf("%s: %q", want, err)
+		}
+	}
+}
+
+// codeTyper types the code that the TV shows, when it's asked for.
+type codeTyper struct {
+	tv *atvremote.Sim
+	w  io.Writer
+}
+
+func (c codeTyper) Write(b []byte) (int, error) {
+	if string(b) == "code: " {
+		code := c.tv.State().Code
+		go io.WriteString(c.w, code+"\n")
+	}
+	return len(b), nil
 }

@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -39,8 +40,11 @@ import (
 func init() {
 	device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001,
 		Name: "Samsung", SetupWords: "Samsung: full control", Key: tokenKey,
-		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, YouTube: true})
+		Remote: true, MediaKeys: true, OpensApps: true, AppID: appID, ListsApps: true, YouTube: true})
 }
+
+// appID is an app's ID on Tizen: a number, or the package's and the app's names.
+var appID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // The TV's ports: REST over HTTP, and REST and the remote WebSocket over TLS.
 const (

@@ -382,6 +382,12 @@ type PreparedAppOpener interface {
 	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
 }
 
+// AppIDOpener is an AppOpener that also opens an app by its ID (Kind.AppID) alone: what another TV said,
+// say. Anything else is refused, and never read as a name or a link. prepare is as OpenAppPrepared's.
+type AppIDOpener interface {
+	OpenAppID(ctx context.Context, id string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
+}
+
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
 type AppLaunchPreparer interface {
 	PrepareAppLaunch(ctx context.Context, say func(string)) error
