@@ -283,6 +283,11 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
 		// The service may be casting to another TV: this command means this one (beam -t sets BEAM_TV)
+		if cmd == "play" || cmd == "add" {
+			if name := controlOnlyTarget(); name != "" {
+				return nil, nil, fmt.Errorf("%s: %s can't take a video", name, device.About(tvLine(name).Value("kind")).Name)
+			}
+		}
 		name, host, err := tvTarget(context.Background())
 		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
 			// With no address it would play on whichever TV the service has now
@@ -654,6 +659,8 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 // a broadcast, shared by the actual caster and its plan.
 func groupRefusal(kind, host string) string {
 	switch {
+	case device.About(kind).ControlOnly:
+		return device.About(kind).Name + " can't take a video"
 	case device.About(kind).NoNetwork:
 		return "it's controlled over HDMI-CEC, which can't take a video"
 	case host == "":

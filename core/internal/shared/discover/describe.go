@@ -138,6 +138,7 @@ type description struct {
 	name, maker, model string
 	plays              bool // it has AVTransport: a video can be cast to it
 	heos, musicCast    bool
+	roku               bool // verified ECP at the answering address
 }
 
 var (

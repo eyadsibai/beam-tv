@@ -3,13 +3,16 @@ package discover
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	drivers "github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // Device is a TV or a speaker found on the network. Its texts are what it says about itself.
@@ -100,9 +103,23 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	go func() {
 		defer wg.Done()
 		defer stopProbes()
-		open = openPorts(probeCtx, nets, lgPort, samsungPort, androidPort, castPort, sonosPort, heosPort, musicCastPort)
+		ports := []int{lgPort, samsungPort, androidPort, castPort, sonosPort, heosPort, musicCastPort}
+		if len(nets) == 1 && nets[0].Search.Bits() == 32 {
+			ports = append(ports, rokuPort)
+		}
+		open = openPorts(probeCtx, nets, ports...)
 	}()
 	wg.Wait()
+	// Keep the Roku-specific advertisements from their original answering
+	// addresses. Relocation of a verified UPnP description can move other
+	// service evidence, but cannot establish the ECP identity of a blocked
+	// receiver from a claimant's own reply.
+	rokuLocations := map[netip.Addr]string{}
+	for ip, h := range said {
+		if h.roku {
+			rokuLocations[ip] = h.rokuLocation
+		}
+	}
 	var described map[netip.Addr]description
 	if ctx.Err() == nil {
 		described = relocate(ctx, nets, said) // a TV with two addresses, at its description's
@@ -141,7 +158,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 			return 0
 		}
 		ports := open[ip]
-		if said[ip] != nil || ports[lgPort] || ports[samsungPort] || ports[androidPort] || ports[castPort] {
+		if said[ip] != nil || ports[lgPort] || ports[samsungPort] || ports[androidPort] || ports[castPort] || ports[rokuPort] {
 			return 0
 		}
 		if _, had := speakerAds[ip]; had || ports[sonosPort] || ports[heosPort] {
@@ -174,6 +191,11 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 				h = &heard{}
 			}
 			desc, had := described[ip]
+			if h.roku || open[ip][rokuPort] {
+				if roku, ok := rokuDescription(ctx, ip, rokuLocations[ip]); ok {
+					desc, had = roku, true
+				}
+			}
 			if !had && h.location != "" && ctx.Err() == nil {
 				desc = describe(ask(ctx, h.location, ip))
 			}
@@ -183,7 +205,20 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 				cast = &c
 			}
 			cast = setupCast(ctx, ip, cast, open[ip][castPort])
-			kind := kindOf(h, open[ip], desc, cast)
+			ports := open[ip]
+			// Probe only a matching device description. Don't scan receiver ports
+			// across the network or treat an open socket as proof of identity.
+			if !h.act && !desc.heos && Allowed(ip.String()) {
+				if _, k, ok := receiverProtocol(desc.maker); ok && k.Probe(ctx, ip, k.Port) {
+					ports = maps.Clone(ports)
+					if ports == nil {
+						ports = make(map[int]bool)
+					}
+					ports[k.Port] = true
+				}
+			}
+			kind := kindOf(h, ports, desc, cast)
+
 			kind, desc, groups[i] = speakerDescription(ctx, ip, kind, desc, open[ip], speakerAds[ip])
 			android, advertised := androids[ip]
 			if advertised && (kind == "" || kind == "chromecast" || kind == "dlna") {
@@ -227,18 +262,36 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 }
 
 // order is which kinds come first.
-var order = map[string]int{"chromecast": 1, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2}
+var order = map[string]int{"chromecast": 1, "dlna": 1, "sonos": 2, "heos": 2, "musiccast": 2, config.ReceiverKind: 2}
+
+// receiverProtocol checks the description without opening another socket.
+func receiverProtocol(maker string) (string, drivers.SpeakerKind, bool) {
+	if maker != "" {
+		for _, kind := range drivers.SpeakerKinds() {
+			k := drivers.AboutSpeaker(kind)
+			if k.Probe != nil && k.ProbeMaker != nil && k.ProbeMaker(py.Lower(maker)) {
+				return kind, k, true
+			}
+		}
+	}
+	return "", drivers.SpeakerKind{}, false
+}
 
 // kindOf is the kind of device these tell of, or "". An Android TV that's a Cast device too is
 // still an Android TV, and a speaker that is (a Google Home) isn't a TV.
 func kindOf(h *heard, open map[int]bool, d description, c *Cast) string {
 	maker := py.Lower(d.maker)
+	receiver, protocol, recognised := receiverProtocol(maker)
 	switch {
+	case d.roku:
+		return "roku"
 	case h.webOS, open[lgPort] && (strings.Contains(maker, "lg") || strings.Contains(h.server, "webos")),
 		strings.Contains(maker, "lg electronics") && d.plays:
 		return "lg"
 	case h.act || d.heos: // a Denon or Yamaha receiver plays too, but it's no TV
 		return "heos"
+	case recognised && open[protocol.Port]:
+		return receiver
 	case d.musicCast:
 		return "musiccast"
 	case strings.Contains(maker, "samsung") || h.samsung || open[samsungPort]:
@@ -278,7 +331,10 @@ func deviceOf(ip netip.Addr, kind string, d description, c *Cast) Device {
 	if screen && (kind == "androidtv" || kind == "chromecast") {
 		dev.Cast = cmp.Or(c.ID, "yes")
 	}
-	dev.CanControl = kind == "lg" || kind == "samsung" || kind == "androidtv"
-	dev.CanCast = d.plays || dev.Cast != "" || kind == "lg" || kind == "samsung"
+	dev.CanControl = kind == "lg" || kind == "samsung" || kind == "androidtv" || d.roku
+	// A sender may advertise both an audio endpoint and a renderer.
+	// Follow the registered receiver policy without losing that renderer.
+	controlOnly := d.roku || slices.Contains(drivers.SpeakerKinds(), kind) && drivers.AboutSpeaker(kind).ControlOnly
+	dev.CanCast = !controlOnly && (d.plays || dev.Cast != "" || kind == "lg" || kind == "samsung")
 	return dev
 }

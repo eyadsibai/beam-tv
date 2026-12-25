@@ -41,16 +41,9 @@ func (c *Conn) Load(ctx context.Context, app ReceiverStatus, v Video) (OurMedia,
 
 // OnMedia asks the app that's on for the addresses of what it has: none when that's nothing.
 func (c *Conn) OnMedia(ctx context.Context, app ReceiverStatus) (contents []string, err error) {
-	asking, enough := context.WithTimeout(ctx, ownAskWait)
-	defer enough()
-	o := &OwnedMedia{conn: c, transport: app.TransportID, appSession: app.SessionID}
-	answer, err := o.request(asking, Payload{"type": "GET_STATUS"})
+	rows, err := c.mediaRows(ctx, app)
 	if err != nil {
 		return nil, err
-	}
-	rows, isList := answer["status"].([]any)
-	if Type(answer) != "MEDIA_STATUS" || !isList {
-		return nil, ErrOwnedMediaUnconfirmed
 	}
 	for _, row := range rows {
 		for _, media := range mediaRecords(asPayload(row)) {
@@ -60,6 +53,31 @@ func (c *Conn) OnMedia(ctx context.Context, app ReceiverStatus) (contents []stri
 		}
 	}
 	return contents, nil
+}
+
+// MediaIdle requires an explicitly empty list from this app. Even
+// paused media without a contentId still belongs to another sender.
+func (c *Conn) MediaIdle(ctx context.Context, app ReceiverStatus) bool {
+	if app.AppID != MediaReceiver || app.TransportID == "" || app.SessionID == "" || app.Inactive {
+		return false
+	}
+	rows, err := c.mediaRows(ctx, app)
+	return err == nil && len(rows) == 0
+}
+
+func (c *Conn) mediaRows(ctx context.Context, app ReceiverStatus) ([]any, error) {
+	asking, enough := context.WithTimeout(ctx, ownAskWait)
+	defer enough()
+	o := &OwnedMedia{conn: c, transport: app.TransportID, app: app.AppID, appSession: app.SessionID}
+	answer, err := o.request(asking, Payload{"type": "GET_STATUS"})
+	if err != nil {
+		return nil, err
+	}
+	rows, ok := answer["status"].([]any)
+	if Type(answer) != "MEDIA_STATUS" || !ok {
+		return nil, ErrOwnedMediaUnconfirmed
+	}
+	return rows, nil
 }
 
 // StopOurs stops what's on the device if it's one of these, and otherwise leaves it alone (ErrOtherMedia).
@@ -126,4 +144,24 @@ func (c *Conn) StopOurs(ctx context.Context, all ...OurMedia) error {
 		return ErrOtherMedia // ours isn't on it any more
 	}
 	return err
+}
+
+// Observe checks the receiver and the actual media reply, not fields kept
+// from a previous poll. A Cast move binds STOP to this exact media session.
+func (v OurMedia) Observe(ctx context.Context, c *Conn) (*OwnedMedia, string, float64, bool, error) {
+	if !v.Known || v.Content == "" || v.AppSession == "" || v.Transport == "" {
+		return nil, "", 0, false, ErrOtherMedia
+	}
+	app, err := c.GetStatus(ctx)
+	if err != nil || app.Inactive || app.AppID != MediaReceiver || app.TransportID != v.Transport || app.SessionID != v.AppSession {
+		return nil, "", 0, false, ErrOtherMedia
+	}
+	o := &OwnedMedia{conn: c, app: app.AppID, transport: v.Transport, appSession: v.AppSession, content: v.Content, mediaSession: v.Session}
+	answer, err := o.status(ctx)
+	if err != nil {
+		return nil, "", 0, false, err
+	}
+	state := str(answer, "playerState")
+	at, known := number(answer["currentTime"])
+	return o, state, at.Value, known, nil
 }

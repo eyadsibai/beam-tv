@@ -16,7 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("dlna", device.Kind{New: New, Name: "DLNA"}) }
+func init() { device.Register("dlna", device.Kind{New: New, Name: "DLNA", GenericRenderer: true}) }
 
 // Driver is one TV, as set up.
 type Driver struct {

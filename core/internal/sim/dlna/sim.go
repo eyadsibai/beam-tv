@@ -69,6 +69,7 @@ type Sim struct {
 	volume                          int
 	muted                           bool
 	transitionFrom, transitionUntil int
+	ignoreStop                      bool
 	loading                         string                  // what it says while it plays (SaysLoading)
 	names                           func(uri string) string // how it names what's on (Names)
 }
@@ -180,6 +181,12 @@ func (s *Sim) Ends(near int) { s.player.Ends(near) }
 // GoesOnLate has the clock of the video that's playing go on from where it is d from now.
 func (s *Sim) GoesOnLate(d time.Duration) { s.player.GoesOnLate(d) }
 
+// ReportsOnly suppresses the media request while the transport reports playback.
+func (s *Sim) ReportsOnly(on bool) { s.player.ReportsOnly(on) }
+
+// IgnoreStop leaves the session playing and refuses the stop.
+func (s *Sim) IgnoreStop(on bool) { s.mu.Lock(); s.ignoreStop = on; s.mu.Unlock() }
+
 // SaysLoading has it play what it is given while it says it is still loading: state, such as
 // TRANSITIONING or an LG's LG_TRANSITIONING, instead of PLAYING, with its clock at 0:00 all
 // along. It fetches the video all the same. An LG fed a 4K60 stream does that (#308). "" ends it.
@@ -206,6 +213,14 @@ var (
 // Do applies an AVTransport action as on the TV's own remote. It works like
 // the previous renderer's in-process AVTransport.soap.
 func (s *Sim) Do(action, body string) (int, string) {
+	if action == "Stop" {
+		s.mu.Lock()
+		ignore := s.ignoreStop
+		s.mu.Unlock()
+		if ignore {
+			return 500, simkit.Fault(501, "no reply")
+		}
+	}
 	status, response := s.player.Do(action, body)
 	if action == "GetTransportInfo" {
 		s.mu.Lock()

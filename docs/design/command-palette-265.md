@@ -1,6 +1,6 @@
 # Omarchy command palette (#265)
 
-**Proposed, not approved**
+**Approved first delivery.** See [the keyboard picker](../omarchy-and-mac.md#find-a-room-app-or-scene) for setup and supported actions.
 
 One keyboard shortcut opens a focused search of Rimokon's configured rooms, apps and scenes. The selected action always shows its destination before Enter.
 
@@ -28,9 +28,8 @@ Recently played files and links can follow #274 and #681. Use one private opt-in
 
 With sealed simulators and a mock launcher, search two similarly named rooms, navigate by keyboard, launch an app in the second room, cancel, change the CLI default mid-selection, remove that device before Enter, launch a multi-room scene with and without confirmation, and operate a speaker-only home. Assert every receiver's actual effects, with zero commands from opening/searching/cancelling or stale/ambiguous selection. Test no clipboard read before permission, one Enter under key repeat, failed/unreachable target, focus return, small window, Arabic and accessibility labels, and a launcher version without the required capability. Verify native launcher/Quickshell behavior on the hosted or lead desktop fixture after the spike.
 
-## Decisions for the maintainer
+## Implementation choices
 
-1. **Launcher.** I recommend testing the current Omarchy launcher adapter first and using the small native Linux app palette only if the adapter cannot meet the target/confirmation requirements. Approve this fallback?
-2. **First actions.** I recommend rooms, supported apps and named scenes first, no automatic wake on open, and second confirmation for multi-room effects. Approve keeping clipboard casting and recent files for a later opt-in step?
-3. **Shortcut.** I recommend a configurable shortcut distinct from the existing Remote and Cast bindings, proposed `SUPER + SHIFT + Space` after checking for a collision in Omarchy. Which shortcut should be the default?
-4. **Shared API.** I recommend a stable read-only candidate/action format that the launcher and future Raycast client share. Approve the exact-target, revalidation and no-arbitrary-query-execution boundary?
+Omarchy’s static TV submenu cannot search runtime choices. The menu’s select mode can filter rows, but returns the label and detail and closes the window on Enter. It cannot keep a separate opaque ID and the same focused selection during a second confirmation. Rimokon opens an independent Quickshell window with its Linux app’s theme and English and Arabic strings. The palette never loads the remote’s background status service.
+
+`rimokon palette --json` reads only local data. The caller filters the rows, shows the targets and returns a selected ID. The Go command checks it against a fresh model before delivery. This first version supports saved remotes, speaker mute controls, known favourites and the scene commands that can be compiled with exact destinations. Nothing reads the clipboard, remembers a query or registers a key. The proposed Super+Shift+Space shortcut is already Omarchy’s bar toggle. Super+Alt+P is a suggestion to check locally.

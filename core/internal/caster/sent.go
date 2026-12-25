@@ -15,6 +15,7 @@ import (
 
 // Sent is what a TV, or several, can fetch: a video as it is or converted, and its subtitles.
 type Sent struct {
+	only    []string    // two doors open during a move: the token belongs to one TV
 	File    string      // sent as it is
 	Convert *Conversion // or this
 	Shared  *sharing    // one run of it, for every TV in a broadcast that plays this format

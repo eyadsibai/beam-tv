@@ -20,6 +20,9 @@ import (
 type Config struct {
 	Name, Kind, Host string
 	Fields           map[string]string // the k=v fields (mac=, speaker=, ...)
+	// Pinned is a TV that's only ever used at Host: when something else answers there, or nothing does,
+	// it isn't looked for at another address.
+	Pinned bool
 }
 
 // Field is one of the k=v fields, "" when it isn't set.
@@ -79,6 +82,7 @@ type Status struct {
 	Name     string // the TV's own name and model, for the tv: line; "" when it won't say (LG's)
 	Power    string // the TV's own word (Active, Active Standby, Screen Off, ...); "" when it won't say
 	App      string // the app on screen; "" when it isn't known
+	Input    string // the active input label, when the receiver reports one
 	Volume   Volume
 	Answered Answered
 	// Endpoint is the established connection's address, when the session can

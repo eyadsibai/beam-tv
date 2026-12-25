@@ -30,6 +30,15 @@ func (p *queuePlayer) halt() { p.halts(screen.stop) }
 func (p *queuePlayer) letGo() { p.halts(screen.stopOurs) }
 
 func (p *queuePlayer) halts(stop func(screen)) {
+	if p.unconfirmed != nil {
+		// The old URI may belong to another sender by the time an explicit
+		// stop arrives. Check the exact load on each side independently.
+		stop = func(s screen) {
+			ctx, cancel := context.WithTimeout(context.Background(), sayWait)
+			defer cancel()
+			stopExact(ctx, s, p.attempt.uri, "discard")
+		}
+	}
 	if p.attempt != nil && !p.attempt.again && (p.state == "starting" || p.state == "playing" || p.state == "paused") {
 		stop(p.tv.screen)
 	}
@@ -38,6 +47,16 @@ func (p *queuePlayer) halts(stop func(screen)) {
 
 // takeBack ends the attempt: the TV can fetch nothing more of it.
 func (p *queuePlayer) takeBack() {
+	if q := p.unconfirmed; q != nil {
+		p.unconfirmed = nil
+		q.abortStage()
+		p.leave(q.tv.screen)
+		p.retireMove()
+	}
+	p.releaseExcept(nil)
+}
+
+func (p *queuePlayer) releaseExcept(keep []string) {
 	a := p.attempt
 	if a == nil {
 		return
@@ -50,7 +69,7 @@ func (p *queuePlayer) takeBack() {
 	if a.closeDoor != nil {
 		a.closeDoor()
 	}
-	p.server.ForgetRelays()
+	p.server.forgetExcept(keep)
 	if a.video != nil {
 		os.RemoveAll(a.video.dir)
 	}
@@ -159,6 +178,15 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			failed(errors.New("something went wrong in Rimokon; see: rimokon logs"))
 		}
 	}()
+	// Check a media server again at the instant this queue item is selected.
+	// Use the local copy, never retain a signed URL in the queue or history.
+	if it.Kind == "library" {
+		var err error
+		if it.resolved, err = p.prep.resolveLibrary(a.ctx, it, note); err != nil {
+			failed(err)
+			return
+		}
+	}
 	if was.host == "" { // the client didn't say: it's older, or found no TV; or the queue comes from its file
 		t, err := p.finder.where(a.ctx, was.name)
 		if err != nil {
@@ -291,6 +319,9 @@ func (p *queuePlayer) loadAgain(err error) bool {
 
 // serve makes the video fetchable, for this TV alone.
 func (p *queuePlayer) serve(a *attempt) (err error) {
+	if it := p.current(); it != nil && it.Kind == "file" {
+		a.fileAtLoad, _ = os.Stat(it.Src)
+	}
 	v := a.video
 	if v.app != "" || v.remote != "" && v.subs == "" {
 		return nil // the TV needs nothing from here
@@ -313,13 +344,15 @@ func (p *queuePlayer) give(a *attempt) {
 	if a.sent != nil {
 		a.sent.Back()
 	}
-	a.sent = &Sent{delay: p.current().delay, File: a.video.file, Convert: a.video.convert, Subs: a.video.subs, Cast: p.tv.cast()}
+	var only []string
+	for _, address := range p.tv.addresses {
+		only = append(only, plainIP(address))
+	}
+	a.sent = &Sent{only: only, delay: p.current().delay, File: a.video.file, Convert: a.video.convert, Subs: a.video.subs, Cast: p.tv.cast()}
 	p.server.Send(a.sent)
 }
 
-// load hands the TV the video. When it doesn't take it, that has been dealt with, and false
-// comes back.
-func (p *queuePlayer) load() bool {
+func (p *queuePlayer) media() handed {
 	a, c := p.attempt, p.current()
 	v := a.video
 	h := handed{title: c.Title, app: v.app}
@@ -345,6 +378,16 @@ func (p *queuePlayer) load() bool {
 	if p.tv.cast() && p.on.mode == "direct" { // it can start further in by itself
 		h.start, p.asked.jumps = p.asked.pending, false
 	}
+	return h
+}
+
+// load hands the TV the video. When it doesn't take it, that has been dealt with, and false
+// comes back.
+func (p *queuePlayer) load() bool {
+	a, c := p.attempt, p.current()
+	v := a.video
+	h := p.media()
+	a.uri = h.url
 	late := p.tv.late
 	p.tv.late = false
 	err := p.tv.screen.load(h)

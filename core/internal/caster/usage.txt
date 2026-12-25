@@ -27,6 +27,7 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
                                   watched, the last one first. Always kept, one line a video;
                                   cast recent lists every play and its TV, once it's turned on
   cast history --clear            forget all of those places
+  rimokon -t =FROM move =TO       continue playback and its queue on a second TV (rimokon help move)
   cast next | prev | jump <n>     move through the queue (n counts from 1)
   cast restart                    play the current video from the start
   cast remove <n> | move <n> <m> | clear

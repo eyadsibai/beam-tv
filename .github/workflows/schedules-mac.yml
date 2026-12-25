@@ -1,0 +1,49 @@
+name: Hosted schedule trial on a Mac
+
+# Mac minutes are few: only for a change to the Mac's own part.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'core/internal/schedule/launchd*.go'
+      - 'core/internal/schedule/hosted_darwin_test.go'
+      - '.github/workflows/schedules-mac.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-schedules-mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  schedules-mac:
+    if: github.repository == 'eyadsibai/rimokon' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      BEAM_NO_DISCOVERY: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build the executable that launchd will start
+        working-directory: core
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rimokon" ./cmd/rimokon
+      - name: Test the launch agent against a loopback TV
+        working-directory: core
+        shell: bash
+        env:
+          RIMOKON_SCHEDULE_TRIAL: "1"
+          RIMOKON_TRIAL_RUNNER: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          go vet -tags=hosted_schedules ./internal/schedule
+          go test -count=1 -timeout=2m ./internal/schedule
+          log="$RUNNER_TEMP/schedules.log"
+          go test -tags=hosted_schedules -count=1 -timeout=9m -v ./internal/schedule -run '^TestHostedSchedulesOnAMac$' 2>&1 | tee "$log"
+          grep -Eq '^--- PASS: TestHostedSchedulesOnAMac \(' "$log"

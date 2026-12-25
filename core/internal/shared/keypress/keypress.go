@@ -208,11 +208,15 @@ func (p *Presses) In(ctx context.Context) context.Context {
 	return context.WithValue(ctx, pressesKey{}, p)
 }
 
-// Go is asked just before the key of ctx's press is handed over: ErrLate when it's too late for that.
+// Go is asked just before the key of ctx's press is handed over: ErrLate when it's too late for that, and
+// why ctx ended when it has.
 func Go(ctx context.Context) error {
 	k, _ := ctx.Value(pressKey{}).(*Press)
 	if k == nil {
 		return nil
+	}
+	if ctx.Err() != nil { // whoever pressed it was cut off meanwhile (a guest)
+		return context.Cause(ctx)
 	}
 	k.of.mu.Lock()
 	if k.state == late {

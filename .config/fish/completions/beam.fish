@@ -103,6 +103,8 @@ function __beam_tv_tool
             echo __beam_samsung
         case androidtv
             echo __beam_androidtv
+        case roku
+            echo __beam_roku
         case dlna
             echo beam_dlna
         case chromecast
@@ -248,6 +250,16 @@ complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIG
 complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
 
+# Roku ECP, selected through beam tv (there is no separate executable).
+complete -c __beam_roku -f
+complete -c __beam_roku -n __fish_use_subcommand -a 'find status host on off vol mute unmute play pause ff rew input apps app youtube key type remote pipe'
+complete -c __beam_roku -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4'
+complete -c __beam_roku -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_roku -n '__fish_seen_subcommand_from input' -a '1 2 3 4 tuner av'
+complete -c __beam_roku -n '__fish_seen_subcommand_from find apps' -l json -d 'JSON output'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type youtube' -l stdin -d 'Read it from stdin'
+
 # An Android TV's, the same way
 complete -c __beam_androidtv -f
 complete -c __beam_androidtv -n __fish_use_subcommand -a pair -d 'Pair; type the code the TV shows'
@@ -340,6 +352,8 @@ complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
+complete -c beam -n __beam_needs_command -a speaker -d 'Denon/Marantz IP Control receiver'
+complete -c beam -n '__beam_at speaker 0' -a 'power input mode'
 complete -c beam -n __beam_needs_command -a volume -d 'Alias for vol'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute
@@ -355,10 +369,14 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a move -d 'Continue playback on another TV'
 complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and speaker'
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
+complete -c beam -n __beam_needs_command -a present -d 'Show local photos on one exact TV'
+complete -c beam -n '__beam_at present 0' -x -a '(__beam_tvs)'
+complete -c beam -n '__beam_at present 1' -f -a '(__fish_complete_directories)'
 complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
 complete -c beam -n '__beam_at message' -l for -x -d 'Duration from 5s to 10m'
 complete -c beam -n '__beam_at message' -l clear -d 'End this message early'
@@ -391,6 +409,7 @@ complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this m
 complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
 complete -c beam -n __beam_needs_command -a schedule -d 'Recurring actions (Linux)'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
+complete -c beam -n __beam_needs_command -a palette -d 'Search saved rooms, apps and scenes on Linux'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
 complete -c beam -n __beam_needs_command -a agents -d 'Install the Rimokon skill for AI agents'
@@ -423,6 +442,12 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at web' -l guest -d "A link for a guest: one TV, for a time"
+complete -c beam -n '__beam_at web' -l tv -x -a '(__beam_tvs)' -d "The guest's TV"
+complete -c beam -n '__beam_at web' -l expires -x -d "When the guest's link ends: 3h, 90m"
+complete -c beam -n '__beam_at web' -l max-vol -x -d "How loud a guest may go, 0 to 100"
+complete -c beam -n '__beam_at web' -l guest-list -d "The guest links there are"
+complete -c beam -n '__beam_at web' -l guest-revoke -x -d "End a guest link, by its ID"
 complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at youtube 0' -a search -d 'Search YouTube (--on-tv: on the TV)'
 complete -c beam -n '__beam_at youtube 0' -l stdin -d 'The link from stdin'
@@ -447,18 +472,23 @@ complete -c beam -n '__beam_at settings 0' -a migrate -d 'Convert the former con
 complete -c beam -n '__beam_at settings 0' -a move -d 'Give the folders their new name'
 complete -c beam -n '__beam_at settings; and contains -- (__beam_args)[2] migrate' -l print -d 'Print the conversion without writing'
 complete -c beam -n '__beam_at library 0' -a add -d 'Set up a Jellyfin or Plex server'
+complete -c beam -n '__beam_at library 0' -a browse -d 'Browse a DLNA folder'
+complete -c beam -n '__beam_at library 0' -a discover -d 'Look for DLNA media servers'
+complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] discover' -a dlna
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] browse' -l container -x
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] browse' -l offset -x
 complete -c beam -n '__beam_at library 0' -a list -d 'The libraries set up'
 complete -c beam -n '__beam_at library 0' -a remove -d 'Forget a library'
 complete -c beam -n '__beam_at library 0' -a search -d 'Find movies and episodes'
 complete -c beam -n '__beam_at library 0' -a recent -d 'What was added last'
-complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] add' -a 'jellyfin plex'
+complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] add' -a 'jellyfin plex dlna'
 complete -c beam -n '__beam_at library 1; and contains -- (__beam_args)[2] remove' -a '(__beam_libraries)'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add' -l name -x -d 'Name it'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; and contains -- jellyfin (__beam_args)[3]' -l user -x -d 'Jellyfin user'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] add; and contains -- jellyfin (__beam_args)[3]' -l api-key -d 'Paste a Jellyfin API key'
-complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] list search recent' -l json -d 'As JSON'
-complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l library -x -a '(__beam_libraries)' -d 'Just this library'
-complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent' -l limit -x -d 'At most N'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] list search recent browse discover' -l json -d 'As JSON'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent browse' -l library -x -a '(__beam_libraries)' -d 'Just this library'
+complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search recent browse' -l limit -x -d 'At most N'
 complete -c beam -n '__beam_at library; and contains -- (__beam_args)[2] search' -l stdin -d 'The query from stdin'
 complete -c beam -n __beam_cast_sub -a '(__beam_delegate cast)'
 complete -c beam -n '__beam_at tv; and not __beam_sleep_args' -a '(__beam_delegate (__beam_tv_tool))'

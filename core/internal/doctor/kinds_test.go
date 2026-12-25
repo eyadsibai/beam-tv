@@ -17,7 +17,7 @@ import (
 // RIMOKON_GOLDEN=write records them again. toaster is a kind that nobody knows.
 func TestWhatDoctorSaysOfEachKind(t *testing.T) {
 	const at = "192.0.2.10"
-	tvs := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec", "toaster"}
+	tvs := []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec", "toaster"}
 	speakers := []string{"sonos", "heos", "musiccast"}
 	table := kindtable.New(append(tvs, speakers...)...)
 	say := func(what, kind, group, fields string, before func(l *lab)) {

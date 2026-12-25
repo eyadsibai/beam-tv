@@ -18,7 +18,7 @@ import (
 func TestPanel_ShowsWhatEachKindOfTVCanDo(t *testing.T) {
 	omarchyShell(t)
 	type object = map[string]any
-	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
+	kinds := []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec"}
 	table, older := kindtable.New(kinds...), kindtable.New(kinds...)
 	lines := read(t, contract.Repo("core", "internal", "cli", "testdata", "kinds", "abilities.jsonl"))
 	for _, line := range strings.Split(strings.TrimSpace(lines), "\n") {
@@ -34,7 +34,7 @@ func TestPanel_ShowsWhatEachKindOfTVCanDo(t *testing.T) {
 			t.Run(says.TV["backend"].(string)+" with "+version+" Rimokon", func(t *testing.T) {
 				tv := object{"id": "living_room", "reachable": true, "on": true, "volume": nil}
 				for name, v := range says.TV {
-					if version == "this" || name == "backend" {
+					if version == "this" || name == "backend" || kind == "roku" { // no older one knew a Roku
 						tv[name] = v
 					}
 				}

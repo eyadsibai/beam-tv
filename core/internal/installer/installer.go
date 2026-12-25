@@ -427,10 +427,14 @@ func (s *session) isOmarchy() bool {
 }
 
 // stopSchedules disarms the saved schedules before deleting their launcher.
-// The systemd ownership check uses the installer's explicit command runner;
+// The ownership check uses the installer's explicit command runner;
 // neither an ambient config nor another user's timer is selected.
 func (s *session) stopSchedules(ctx context.Context) error {
-	if runtime.GOOS != "linux" {
+	return s.stopSchedulesOn(ctx, runtime.GOOS)
+}
+
+func (s *session) stopSchedulesOn(ctx context.Context, goos string) error {
+	if goos != "linux" && goos != "darwin" {
 		return nil
 	}
 	base := s.StateHome
@@ -442,22 +446,29 @@ func (s *session) stopSchedules(ctx context.Context) error {
 		return err
 	}
 	store := schedule.Store{Dir: filepath.Join(naming.Path(base), "schedule")}
-	timer := schedule.Systemd{Dir: store.Dir}
-	err = store.DisableAll(ctx, func() error {
-		return timer.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
-			path, err := s.Commands.LookPath("systemctl")
+	manager := func(name string) func(context.Context, ...string) ([]byte, error) {
+		return func(ctx context.Context, args ...string) ([]byte, error) {
+			path, err := s.Commands.LookPath(name)
 			if err != nil {
 				return nil, err
 			}
 			var out bytes.Buffer
 			err = s.exec(ctx, path, "", args, &out, io.Discard)
 			return out.Bytes(), err
-		})
+		}
+	}
+	err = store.DisableAll(ctx, func() error {
+		if goos == "darwin" {
+			return schedule.Launchd{Dir: store.Dir, Home: s.Home, Run: manager("launchctl")}.Stop(ctx)
+		}
+		return schedule.Systemd{Dir: store.Dir}.StopUsing(ctx, manager("systemctl"))
 	})
 	if errors.Is(err, schedule.ErrForeignTimer) {
 		return fmt.Errorf("%w; use that store's XDG_STATE_HOME and stop its timer before uninstalling", err)
 	}
-	if err != nil {
+	if err != nil && goos == "darwin" {
+		fmt.Fprintf(s.Err, "Warning: couldn't fully stop the recurring schedules (%v). Stop them by hand if needed: launchctl bootout gui/$(id -u)/%s. Review saved schedules before reinstalling.\n", err, schedule.LaunchdLabel)
+	} else if err != nil {
 		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm rimokon-schedule.timer (%v). Stop it by hand if needed: systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer. Review saved schedules before reinstalling.\n", err)
 	}
 	return nil

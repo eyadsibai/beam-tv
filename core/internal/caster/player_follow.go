@@ -30,6 +30,10 @@ func (p *queuePlayer) keep(c *item, at float64, ended bool) {
 // it was last told, then where status is, and what follows from that. A broadcast's TV is followed by
 // the same steps (member.look, which says where the rules differ).
 func (p *queuePlayer) Poll() {
+	// Never advance the queue or retry a lost stop on the next tick.
+	if p.unconfirmed != nil {
+		return
+	}
 	if p.group != nil { // each of its TVs is followed by itself
 		p.group.tick()
 		return
@@ -325,6 +329,10 @@ func (p *queuePlayer) pollStart(l looked) {
 	flows := !plays && loading(l.state) && fetched.flowing(now)
 	if flows || plays {
 		confirmRecent(p.history, p.tv)
+		if p.interrupted {
+			p.retireMove()
+			p.interrupted = false
+		}
 	}
 	switch {
 	case flows: // it plays, though its clock stands still: where it is goes by the stream

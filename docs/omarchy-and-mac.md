@@ -8,6 +8,7 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 
 | Command | What it does |
 |---|---|
+| `rimokon palette` | Searches rooms, apps and scenes locally. [Choose a shortcut](#find-a-room-app-or-scene) |
 | `rimokon remote --window` | Opens the remote |
 | `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
 | `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
@@ -34,6 +35,22 @@ On an Android TV, which has no pointer, the remote's touchpad moves the focus in
 Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
 
 While an LG TV shows one of its HDMI inputs, the Remote has an **Inputs** button at the top of the touchpad: press it, and pick another input by the name the TV gives it.
+
+## Find a room, app or scene
+
+Run `rimokon palette` on Linux with Quickshell. Search by room and action together, for example `den YouTube`. The arrows move the selection. Check the name below the action, then press Enter. Escape closes the window. Opening, searching and cancelling use saved data only. Selecting a room opens its Remote without turning it on or changing your default. With speakers alone you can mute or unmute a named speaker.
+
+Favourites come from `apps` in your settings. A saved list from the TV can narrow the choices. **Unverified** and **Old app list** mean installation is uncertain. To ask the TV, run `rimokon -t =den apps --refresh` separately. Only known apps with a launch action for that driver are offered.
+
+The palette accepts the [same safe actions and exact device names as schedules](using-beam.md#recurring-schedules). A scene with no room specified is offered separately for each eligible TV. Lines using `-t` or `-s` name their own targets. For example, a scene containing `-t den mute` and `-s bar mute` shows both destinations. Press Enter a second time to run it, or Escape to cancel. If a device, favourite or scene changed, reopen the palette. If a later step fails, earlier steps can already have run.
+
+Omarchy uses **Super+Shift+Space** for the top bar. If **Super+Alt+P** is free in your bindings, add this line to `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + P", "Rimokon palette", "rimokon palette")
+```
+
+There is no automatic binding. What you type stays in the window, and none of it is saved. Other launchers can read `rimokon palette --json` and pass the selected row's `id` as one argument to `rimokon palette --run ID`. Show every target. For rows with `confirm: true` ask first, then add `--confirm`. Discard the old list on a refusal. Never substitute search text for the ID.
 
 ## On the Omarchy bar
 
@@ -77,7 +94,7 @@ Upgrading the older widget? After updating Rimokon, run `rimokon --widget-migrat
 
 The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom. Click it for the panel, right-click it to ask the TV again. Scroll over it to change the volume, 2 for each notch, and middle-click it to mute: on the speaker picked in the panel, else the linked speaker, else the TV, as the panel's slider does. Several notches at once are sent as one change, within your [volume limits](configuration.md#volume-limits). While the TV is off or the speaker doesn't answer, scrolling and middle-clicking do nothing.
 
-While a [sleep timer](using-beam.md#a-sleep-timer) runs (`rimokon tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
+While a [sleep timer](using-beam.md#a-sleep-timer) runs (`rimokon tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too. The panel also says what a [schedule](using-beam.md#recurring-schedules) does next to the TV or speaker it controls.
 
 Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `rimokon setup` for you. Opening the standalone Remote with nothing set up shows the setup command. If you have only a speaker, the panel and the Remote control it, and you can add a TV with `rimokon setup`.
 
@@ -117,7 +134,7 @@ The bar widget, remote and caster follow the language picked under *Setup > Regi
 
 Hold an arrow in the Remote with the mouse or keyboard to move through a list. On a TV without native holds, pressing an arrow sends one step immediately and starts repeating after 400 ms. On Android TV you can also hold OK, Home and Back for the TV's long-press action. Release the key or drag off the button to stop. Leaving the window, switching outputs or typing in the text box cancels a hold. The TV volume buttons repeat in individual steps so each change respects your volume limits.
 
-**Rimokon for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows. If a cast fails, the Cast window says why, and in a broadcast on which TV.
+**Rimokon for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*. It also says what a [schedule](using-beam.md#recurring-schedules) does next to the TV or speaker it shows. From it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows. If a cast fails, the Cast window says why, and in a broadcast on which TV.
 
 While the Remote is connected to an LG TV, changes made with the TV's own remote update its volume and mute at once in the Remote and in the menu panel if it shows the same TV. Each panel keeps the linked or independently selected speaker's level when that speaker plays the sound. For the TV's own audio, a volume, mute or unmute command still in progress keeps the value you chose until it finishes. If a status check finds a different LG receiver, the Remote replaces the old connection and only sends live remote commands when the connection matches. When you were typing, the draft remains in the text field: check and clear the new TV's field, then choose **Start fresh**. The Mac app needs a current `rimokon` executable to verify an LG remote connection. If the Remote asks you to update Rimokon, its status, power and volume controls can still use the installed CLI.
 

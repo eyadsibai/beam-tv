@@ -270,6 +270,17 @@ host = "192.0.2.15"
 	}
 }
 
+// Each of the ports that an Android TV's settings may say is checked, the pairing one too.
+func TestEachPortFieldIsChecked(t *testing.T) {
+	for _, field := range []string{"api_port", "pair_port"} {
+		l := newLab(t, "[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.3'\n")
+		l.write(config.LearnedFile(), "BEAM_TV_den='androidtv 192.0.2.3 "+field+"=70000'\n")
+		if c := l.check("config", "den"); c.Status != Fail || !strings.HasPrefix(c.Detail, field+" = 70000 isn't a port number") {
+			t.Errorf("%s: %+v", field, c)
+		}
+	}
+}
+
 func TestTVDiagnosisDoesNotMistakeSilenceOrALocalKeyForProof(t *testing.T) {
 	l := newLab(t, `[tv.den]
 kind = "lg"

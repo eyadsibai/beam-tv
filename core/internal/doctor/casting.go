@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,7 +35,8 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	default:
 		r.add("casting", OK, "cast service", "not running; it starts with the next cast", "")
 	}
-	if !d.linux {
+	// A control-only player never fetches media from the computer.
+	if !d.linux || len(h.tvs) > 0 && !slices.ContainsFunc(h.tvs, func(tv *config.Dict) bool { return !device.About(tv.Value("kind")).ControlOnly }) {
 		return
 	}
 	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
@@ -54,7 +57,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
 		for _, tv := range h.tvs {
-			if tv.Value("host") == "" || device.About(tv.Value("kind")).NoNetwork {
+			if tv.Value("host") == "" || !device.About(tv.Value("kind")).Casts() {
 				continue
 			}
 			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
@@ -71,7 +74,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	for _, tv := range h.tvs {
 		name, host := tv.Value("name"), tv.Value("host")
-		if host == "" || device.About(tv.Value("kind")).NoNetwork { // (no network to let through)
+		if host == "" || !device.About(tv.Value("kind")).Casts() { // (no network to let through)
 			continue
 		}
 		title := "firewall lets " + name + " in"

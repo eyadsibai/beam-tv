@@ -174,6 +174,31 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 	switch cmd {
 	case "status":
 		return s.status(ctx, c, up), nil
+	case "idle_for_move":
+		return nil, idleForMove(ctx, c)
+	case "move_status", "move_seek", "move_stop":
+		uri := jsonv.Str(req.Get("url"))
+		if s.ours == nil || s.ours.Content != uri || s.expected != uri {
+			return nil, castv2.ErrOtherMedia
+		}
+		owned, state, at, known, err := s.ours.Observe(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		if cmd == "move_stop" {
+			if state != "PLAYING" && jsonv.Str(req.Get("phase")) != "discard" {
+				return nil, castv2.ErrOtherMedia
+			}
+			return nil, owned.Control(ctx, "STOP")
+		}
+		if cmd == "move_seek" {
+			at, err := toFloat(req.Get("t"))
+			if err != nil || state != "PLAYING" {
+				return nil, castv2.ErrOtherMedia
+			}
+			return nil, owned.Seek(ctx, at)
+		}
+		return jsonv.NewObject().Set("state", states[state]).Set("position", tenths(castv2.Number{Value: at})).Set("known", known), nil
 	case "load":
 		return nil, s.load(ctx, c, req)
 	case "youtube":
@@ -369,6 +394,12 @@ func (s *caster) load(ctx context.Context, c *castv2.Conn, req *jsonv.Object) er
 		}
 		v.Start = start
 	}
+	idleOnly := jsonv.Truthy(req.Get("idle_only"))
+	if idleOnly {
+		if err := idleForMove(ctx, c); err != nil {
+			return err
+		}
+	}
 	st, err := c.Launch(ctx, castv2.MediaReceiver)
 	if err != nil {
 		request := "start app " + castv2.MediaReceiver
@@ -377,6 +408,9 @@ func (s *caster) load(ctx context.Context, c *castv2.Conn, req *jsonv.Object) er
 			reason = "Failed to execute " + request + "."
 		}
 		return fmt.Errorf("the Cast device didn't open its media player (%s)", reason)
+	}
+	if idleOnly && !c.MediaIdle(ctx, st) {
+		return castv2.ErrOtherMedia
 	}
 	s.app, s.expected = castv2.MediaReceiver, url
 	ours, err := c.Load(ctx, st, v)
@@ -521,4 +555,23 @@ func toFloat(v any) (float64, error) {
 		return 0, errors.New("not a finite number")
 	}
 	return f, nil
+}
+
+// idleForMove differs from the automatic queue check in one respect: a
+// cached idle receiver (or an app that won't answer) isn't proof of vacancy.
+func idleForMove(ctx context.Context, c *castv2.Conn) error {
+	st, err := c.GetStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Inactive {
+		return errors.New("the Cast device is in standby or its input isn't active")
+	}
+	if st.AppID == castv2.Backdrop || st.AppID == "" && st.TransportID == "" {
+		return nil
+	}
+	if c.MediaIdle(ctx, st) {
+		return nil
+	}
+	return errors.New("the Cast device is already in use")
 }

@@ -251,6 +251,11 @@ func (b *beam) sceneMistake(words []string) error {
 		}
 	}
 	words = b.sceneCommand(words)
+	// An unsigned boost must stop the scene before even its first action.
+	if op, args := parse(words); op == opVol && len(args) == 1 && strings.HasSuffix(args[0], "dB") {
+		_, err := parseDB(args[0])
+		return err
+	}
 	if len(words) == 0 || isCommand(words[0]) || isScene(words[0]) {
 		return nil
 	}

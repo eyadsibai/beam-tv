@@ -70,6 +70,9 @@ func TestAnotherFirewallThanUfw(t *testing.T) {
 			Detail: "not checked: firewalld is running, and Rimokon only reads ufw's rules" + casting}},
 		{"a TV on HDMI alone", []string{"firewalld"}, "tv.desk.kind = \"cec\"\ntv.desk.host = \"auto\"\n", true, Check{Status: Skip,
 			Detail: "not checked: firewalld is running, and Rimokon only reads ufw's rules"}},
+		{"a Roku, and a TV on HDMI", []string{"firewalld"}, "tv.desk.kind = \"cec\"\ntv.desk.host = \"auto\"\n" +
+			"tv.den.kind = \"roku\"\ntv.den.host = \"192.0.2.11\"\n", true, Check{Status: Skip,
+			Detail: "not checked: firewalld is running, and Rimokon only reads ufw's rules"}},
 		{"several, in one order", []string{"iptables", "ip6tables", "nftables"}, oneTV, false, Check{Status: Skip,
 			Detail: "not checked: nftables, iptables and ip6tables are running, and Rimokon only reads ufw's rules" + casting}},
 		{"Debian's", []string{"netfilter-persistent"}, oneTV, false, Check{Status: Skip,

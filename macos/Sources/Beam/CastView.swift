@@ -36,7 +36,7 @@ struct CastView: View {
         }
         .onAppear { caster.watch(true); caster.loadVideos(); caster.loadLibraries(); store.watching += 1 }
         // A library search once typing pauses (a new keystroke cancels the wait)
-        .task(id: "\(caster.source)\n\(query)") {
+        .task(id: "\(caster.source)\n\(query)\n\(caster.browsingDLNA)") {
             guard !caster.source.isEmpty, !isLink else { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
             // Return may have asked already, and had its answer
@@ -68,7 +68,18 @@ struct CastView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .help("Videos on this Mac, or a Jellyfin or Plex library")
+                .help("Videos on this Mac, or a Jellyfin, Plex or DLNA library")
+            }
+            if caster.browsingDLNA && trimmedQuery.isEmpty {
+                HStack {
+                    Button("Up") { caster.openContainer(nil) }.disabled(caster.pages.isEmpty)
+                    Text(verbatim: ([caster.source] + caster.pages.map { $0.label }).joined(separator: " / "))
+                        .lineLimit(1).truncationMode(.head)
+                    Spacer()
+                    Button("Previous") { caster.loadPage(-1) }.disabled(caster.pageOffset == 0)
+                    Button("Next") { caster.loadPage(caster.nextOffset) }.disabled(caster.nextOffset == nil)
+                }
+                .disabled(caster.libBusy || !libCurrent)
             }
             if caster.source.isEmpty && castable.count > 1 {
                 castToMenu
@@ -101,7 +112,7 @@ struct CastView: View {
             if !caster.source.isEmpty && matches.isEmpty && !isLink {
                 Text(caster.libBusy || !libCurrent ? "Asking \(caster.source)…"
                      : !caster.libError.isEmpty ? caster.libError
-                     : query.isEmpty ? "Nothing added to this library yet" : "Nothing in this library matches")
+                     : query.isEmpty && caster.browsingDLNA ? "No videos or folders on this page" : query.isEmpty ? "Nothing added to this library yet" : "Nothing in this library matches")
                     .foregroundStyle(caster.libError.isEmpty || caster.libBusy || !libCurrent ? Color.secondary : Color.red)
                     .font(.callout)
                 Spacer()
@@ -124,7 +135,7 @@ struct CastView: View {
     // MARK: where it plays
 
     /// The TVs a video can go to: not one over HDMI-CEC
-    private var castable: [TVEntry] { store.tvs.filter { $0.kind != "cec" } }
+    private var castable: [TVEntry] { store.tvs.filter { $0.kind != "cec" && !$0.controlOnly } }
 
     private var castToLabel: String {
         if caster.castTo.isEmpty { return "This TV" }
@@ -294,15 +305,17 @@ struct VideoRow: View {
             }
             Spacer()
             if hover {
-                Button(action: play) { Image(systemName: "play.fill") }
-                    .help(video.position > 0 ? "Resume at \(Caster.time(video.position))" : "Play now")
-                if video.position > 0 {
-                    Button(action: fromStart) { Image(systemName: "arrow.counterclockwise") }.help("Play from start")
+                Button(action: play) { Image(systemName: video.container ? "folder" : "play.fill") }
+                    .help(video.container ? "Open folder" : video.position > 0 ? "Resume at \(Caster.time(video.position))" : "Play now")
+                if !video.container && !video.path.isEmpty {
+                    if video.position > 0 {
+                        Button(action: fromStart) { Image(systemName: "arrow.counterclockwise") }.help("Play from start")
+                    }
+                    Button(action: add) { Image(systemName: "plus") }.help("Add to the queue")
                 }
-                Button(action: add) { Image(systemName: "plus") }.help("Add to the queue")
-                if !video.library || video.episode {
+                if !video.library || video.episode || video.dlna && !video.path.isEmpty {
                     Button(action: folder) { Image(systemName: "folder") }
-                        .help(video.library ? "Play it, then the rest of its season" : "Play it, then the rest of its folder")
+                        .help(video.container ? "Play the videos in this folder" : video.library && !video.dlna ? "Play it, then the rest of its season" : "Play it, then the rest of its folder")
                 }
             }
         }

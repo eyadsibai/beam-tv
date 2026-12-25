@@ -14,6 +14,7 @@ package library
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
@@ -69,7 +71,10 @@ type Library struct {
 	Server          string // the server's own id, "" for one saved before Beam knew them
 }
 
-// Kinds are the servers Beam knows.
+// DLNAKind is a ContentDirectory library, independent of the playback device.
+const DLNAKind = "dlna"
+
+// Kinds are the library servers with token-based API adapters. DLNA registers separately.
 var Kinds = []string{"jellyfin", "plex"}
 
 // All are the libraries in the settings, in their order there.
@@ -90,10 +95,13 @@ func fromSettings(s *config.Dict) []Library {
 		name, ok := strings.CutPrefix(key, config.LibraryPrefix)
 		record := s.Record(key)
 		kind, url := record.Value("kind"), record.Value("url")
-		if !ok || !config.IsName(name) || url == "" || !slices.Contains(Kinds, kind) {
+		if !ok || !config.IsName(name) || url == "" || !(kind == DLNAKind || slices.Contains(Kinds, kind)) {
 			continue
 		}
-		l := Library{Name: name, Kind: kind, URL: strings.TrimRight(url, "/"), User: record.Value("user"), Server: record.Value("server")}
+		if kind != DLNAKind {
+			url = strings.TrimRight(url, "/")
+		}
+		l := Library{Name: name, Kind: kind, URL: url, User: record.Value("user"), Server: record.Value("server")}
 		libs = append(libs, l)
 	}
 	return libs
@@ -114,6 +122,9 @@ func (l Library) Setting() string {
 // Identity is what tells this library's server from another one given the same name later:
 // the server's own id, or its address for a library saved without one.
 func (l Library) Identity() string {
+	if l.Kind == DLNAKind {
+		return fmt.Sprintf("dlna-%x", sha256.Sum256([]byte(l.URL+"\x00"+l.Server)))
+	}
 	if l.Server != "" {
 		return l.Server
 	}
@@ -123,7 +134,7 @@ func (l Library) Identity() string {
 // SameServer says whether recorded, an Identity from before, is still this library's server.
 // One recorded as an address, before the id was known, matches that address.
 func (l Library) SameServer(recorded string) bool {
-	return recorded == l.Identity() || recorded == l.URL
+	return recorded == l.Identity() || l.Kind != DLNAKind && recorded == l.URL
 }
 
 // Pick is the library want names (the start of its name will do), or the only one when want is "".
@@ -237,6 +248,9 @@ func (l Library) Token() string {
 // savedCredentials reads the identity together with its token, from the same URL-bound
 // record. Legacy sessions and user-provided API keys use the original machine identity.
 func (l Library) savedCredentials(o *py.Object) (token, deviceID string) {
+	if l.Kind == DLNAKind {
+		return "", ""
+	}
 	if url, _ := o.Get("url").(string); url != l.URL || !py.Truthy(o.Get("token")) {
 		return "", ""
 	}
@@ -284,7 +298,11 @@ func ParseSrc(src string) (l Library, id string, err error) {
 	if l, err = Pick(name); err != nil {
 		return Library{}, "", err
 	}
-	if !isID(s) {
+	if l.Kind == DLNAKind {
+		if _, err := dlna.DecodeID(s); err != nil {
+			return Library{}, "", err
+		}
+	} else if !isID(s) {
 		return Library{}, "", &Error{Msg: "not a library item: " + py.Repr(src) + " (see: rimokon library search)",
 			ForLog: "not a library item"}
 	}

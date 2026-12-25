@@ -69,7 +69,7 @@ func (d *Driver) find(ctx context.Context, try func(h string, wait time.Duration
 		return err
 	}
 	key := d.fingerprint()
-	if key == "" || override() != "" || discover.Off() || !d.mayLook() {
+	if key == "" || override() != "" || d.pinned || discover.Off() || !d.mayLook() {
 		return try(h, 0)
 	}
 	var first error

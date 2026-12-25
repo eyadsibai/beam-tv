@@ -139,7 +139,7 @@ func hexOf(b []byte) string {
 // by its address, and with no LG TV set up under "lg".
 func TestPreviousIsPerTV(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
-	living := tvConf{"living", "192.0.2.5", ""}
+	living := tvConf{name: "living", host: "192.0.2.5"}
 	if k := living.previous().Key; k != "living" {
 		t.Errorf("the configured TV: %q", k)
 	}
@@ -163,7 +163,7 @@ func TestOffWhenTheTVDoesntAnswer(t *testing.T) {
 	if (tvConf{}).off("3001") {
 		t.Error("no TV is off")
 	}
-	if !(tvConf{"living", "127.77.77.77", ""}).off("3001") { // nothing listens there
+	if !(tvConf{name: "living", host: "127.77.77.77"}).off("3001") { // nothing listens there
 		t.Error("the TV set up doesn't answer")
 	}
 	t.Setenv("LGTV_HOST", "127.77.77.78")

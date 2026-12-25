@@ -102,6 +102,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
                                   watched, the last one first. Always kept, one line a video;
                                   cast recent lists every play and its TV, once it's turned on
   cast history --clear            forget all of those places
+  rimokon -t =FROM move =TO       continue playback and its queue on a second TV (rimokon help move)
 `+"  cast next |", 1)
 			got = strings.Replace(got, helpNow, helpWas, 1)
 			want = strings.Replace(want, "\n\nFiles the TV plays", "\n\nLocal music (MP3, M4A, AAC, FLAC and other audio files) uses the same queue.\nMP3 and AAC in M4A are sent directly; other audio converts to a stereo MP3 stream.\nFolders include video and music files in natural order; subtitles are for video.\n\nVideo files the TV plays", 1)

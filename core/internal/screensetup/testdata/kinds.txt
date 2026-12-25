@@ -4,7 +4,7 @@ the steps, adb =
       ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
       ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: rimokon devmode install moonlight
       - renewal timer: no systemd here  → renew by hand before 1000 hours: rimokon devmode renew
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
       ✗ tv: box is a <kind> TV; the wireless screen needs an LG or Android TV  → rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)
   androidtv:
       ✓ tv: box (Android TV)
@@ -15,7 +15,7 @@ the steps, adb = 1
       ! developer mode on box: no Developer Mode token saved, so Rimokon can't renew the session automatically; when it runs out, the TV removes Moonlight  → rimokon -t box devmode fetch
       ✗ moonlight on the TV: not installed (com.limelight.webos)  → install it with: rimokon devmode install moonlight
       - renewal timer: no systemd here  → renew by hand before 1000 hours: rimokon devmode renew
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
       ✗ tv: box is a <kind> TV; the wireless screen needs an LG or Android TV  → rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)
   androidtv:
       ✓ tv: box (Android TV)
