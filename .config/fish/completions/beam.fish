@@ -393,6 +393,9 @@ complete -c beam -n __beam_needs_command -a schedule -d 'Recurring actions (Linu
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
+complete -c beam -n __beam_needs_command -a agents -d 'Install the Rimokon skill for AI agents'
+complete -c beam -n '__beam_at agents 0' -a 'install status remove'
+complete -c beam -n '__beam_at agents; and contains -- (__beam_args)[2] install remove' -a 'claude codex gemini opencode shared claude-desktop cursor vscode'
 complete -c beam -n __beam_needs_command -a mcp -d 'An MCP server, for AI apps to control the TV'
 complete -c beam -n __beam_needs_command -a youtube -d 'Play a YouTube video, or search YouTube'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene

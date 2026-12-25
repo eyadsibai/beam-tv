@@ -199,7 +199,7 @@ _beam_main() {
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
-    'web:a remote for phones on your network' 'mcp:an MCP server, for AI apps to control the TV'
+    'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam
@@ -282,6 +282,11 @@ _beam_main() {
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host ;;
+    agents)
+      if (( n == 1 )); then compadd install status remove
+      elif [[ $words[i+1] == install || $words[i+1] == remove ]]; then
+        compadd claude codex gemini opencode shared claude-desktop cursor vscode
+      fi ;;
     mcp) compadd -- --help ;;
     youtube) # beam youtube <url|id> | --stdin, or beam youtube search [--on-tv] <query> | --stdin
       if (( n == 1 )); then

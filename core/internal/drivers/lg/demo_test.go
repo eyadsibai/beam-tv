@@ -45,6 +45,23 @@ func TestDemoLGHostIsPinnedBeforeDiscovery(t *testing.T) {
 	lookUp = func(string) string { t.Error("demo looked up a TV"); return "" }
 	macOf = func(string) string { t.Error("demo read the neighbor table"); return "" }
 	conf := tvConf{name: "demo_tv", host: "127.0.0.1"}
+	// Even the saved-host-only path must stay inside the demo, without
+	// a network probe, a key read, or a wake packet.
+	foreign := &Driver{conf: tvConf{name: "other", host: "127.0.0.2"}}
+	if err := foreign.atMessageHost(t.Context(), true, func(string) error {
+		t.Error("direct notification accepted another address")
+		return nil
+	}); !errors.Is(err, demomode.ErrOutside) {
+		t.Errorf("unowned direct endpoint: %v", err)
+	}
+	d := &Driver{conf: conf}
+	if err := d.CheckMessage(t.Context(), foreign.conf.host); !errors.Is(err, demomode.ErrOutside) {
+		t.Errorf("foreign message address was checked: %v", err)
+	}
+	if err := d.WakeForMessage(t.Context(), true, func(string) {}); !errors.Is(err, demomode.ErrOutside) {
+		t.Errorf("message wake in demo: %v", err)
+	}
+
 	if got, err := conf.findHost(); err != nil || got != conf.host {
 		t.Errorf("demo host overridden: %s, %v", got, err)
 	}

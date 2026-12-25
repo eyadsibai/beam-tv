@@ -174,8 +174,9 @@ FloatingWindow {
     // cs.message comes from the cast service and stays as it sends it.
     case "preparing": return cs.message || strings.t("cast.state.preparing")
     case "starting": return cs.message || strings.t("cast.state.starting")
-    case "playing": return strings.t("cast.state.playing")
-    case "paused": return strings.t("cast.state.paused")
+    // As it plays, that's a jump the TV refused, say.
+    case "playing": return strings.t("cast.state.playing") + (cs.message ? " · " + cs.message : "")
+    case "paused": return strings.t("cast.state.paused") + (cs.message ? " · " + cs.message : "")
     case "stopped": return cs.message || strings.t("cast.state.stopped")
     case "error": return cs.message || strings.t("cast.state.error")
     default: return cs.message === "Finished" ? strings.t("cast.state.finished") : (cs.queue && cs.queue.length ? strings.t("cast.state.ready") : strings.t("cast.state.idle"))
@@ -772,10 +773,12 @@ FloatingWindow {
               textFormat: Text.PlainText
               Layout.fillWidth: true
               text: modelData.name.replace(/_/g, " ") + " · " + strings.t("cast.tv." + modelData.state)
-                    + (modelData.state === "error" || modelData.state === "skipped" ? " · " + modelData.message : "")
+                    + (modelData.message && ["error", "skipped", "playing", "paused"].indexOf(modelData.state) >= 0 ? " · " + modelData.message : "")
               color: modelData.state === "error" ? win.urgent : win.dim
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
+              wrapMode: Text.Wrap
+              maximumLineCount: 2
               elide: Text.ElideRight
             }
           }

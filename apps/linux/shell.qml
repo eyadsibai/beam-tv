@@ -14,11 +14,18 @@ ShellRoot {
   id: app
 
   // A package update must not reload the session and forget an accepted TV switch.
-  Component.onCompleted: Quickshell.watchFiles = false
+  Component.onCompleted: { Quickshell.watchFiles = false; remoteWhenKnown() }
 
   property bool remoteOpen: Quickshell.env("BEAM_WINDOW") !== "cast"
   property bool casterOpen: Quickshell.env("BEAM_WINDOW") === "cast"
-  onRemoteOpenChanged: quitIfDone()
+  onRemoteOpenChanged: { quitIfDone(); if (!remoteOpen) remoteReady = false; else remoteWhenKnown() }
+  // The remote opens at the size its controls need, and for a speaker that's known once beam has
+  // answered: it waits for that, a second at most
+  property bool remoteReady: false
+  readonly property bool remoteKnown: media.speakerMode ? media.speakerSaid : media.target !== "" || media.loaded
+  onRemoteKnownChanged: remoteWhenKnown()
+  function remoteWhenKnown() { Qt.callLater(function() { if (app.remoteOpen && app.remoteKnown) app.remoteReady = true }) }
+  Timer { interval: 1000; running: app.remoteOpen && !app.remoteReady; onTriggered: app.remoteReady = true }
   // The Remote was opened by a request for another TV, still unanswered: it starts nothing
   // for the TV the app is on (no pipe, no wake, no app list) until the answer
   property bool remoteHeld: false
@@ -76,7 +83,7 @@ ShellRoot {
 
   LazyLoader {
     id: remoteLoader
-    active: app.remoteOpen
+    active: app.remoteOpen && app.remoteReady
     RemoteWindow {
       visible: true
       svc: media

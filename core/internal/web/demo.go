@@ -29,7 +29,10 @@ func NewDemo(execute DemoExecutor, state func() any) (*Server, string, error) {
 	key := rand.Text()
 	rimokonlog.NoteSecret(key)
 	b := &Beam{Path: func() string { return "rimokon" }, TV: "demo_tv", demoRun: execute,
-		IsCommand: func(string) bool { return true }}
+		IsCommand: func(string) bool { return true },
+		// The tour has one simulated TV. Its supervisor allows listing apps
+		// and individual keys, but never an external pipe or a video link.
+		About: func(string) Kind { return Kind{Apps: true} }}
 	return &Server{Beam: b, keyNow: func() string { return key }, demo: &demoSession{cookie: "rimokon_demo_" + rand.Text(), state: state}}, key, nil
 }
 

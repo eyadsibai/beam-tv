@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -310,9 +309,7 @@ func inkBounds(img image.Image, bg color.RGBA) image.Rectangle {
 func renderFrame(ctx context.Context, ffmpeg, dir string) (image.Image, string, error) {
 	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-loglevel", "info", "-nostdin", "-threads", "1", "-filter_threads", "1", "-i", "background.png", "-vf", "format=rgb24,ass=filename=message.ass:fontsdir=fonts:shaping=complex", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-y", "rendered.png")
 	cmd.Dir = dir
-	// FFREPORT enables a report even without the -report switch. Keep all
-	// diagnostics private, including when the caller has enabled that option.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "FFREPORT=") })
+	cmd.Env = withoutReport() // keep all diagnostics private
 	var diagnostics bytes.Buffer
 	cmd.Stdout = io.Discard
 	cmd.Stderr = &boundedLog{dst: &diagnostics, left: 128 << 10}
@@ -320,7 +317,7 @@ func renderFrame(ctx context.Context, ffmpeg, dir string) (image.Image, string, 
 		if ctx.Err() != nil {
 			return nil, "", ctx.Err()
 		}
-		return nil, "", errors.New("FFmpeg could not render the picture; FFmpeg with libass is required")
+		return nil, "", errors.New(needsLibass(ffmpeg))
 	}
 	f, err := os.Open(filepath.Join(dir, "rendered.png"))
 	if err != nil {
@@ -361,7 +358,7 @@ func Render(ctx context.Context, opts Options) (Picture, error) {
 	if err != nil {
 		return Picture{}, err
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
+	ffmpeg, err := FFmpeg(ctx)
 	if err != nil {
 		return Picture{}, errors.New("FFmpeg with libass is required to render a message")
 	}

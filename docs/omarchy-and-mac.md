@@ -31,13 +31,15 @@ If an LG TV drops the connection used for buttons and the touchpad, the remote r
 
 On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
 
+Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
+
 ## On the Omarchy bar
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.rimokon` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.
 
 The panel is headed with the name of the TV it controls. Picking another TV in it changes only what the panel controls, and the TV its **Remote** and caster open on (a running remote asks before switching, as above); every action goes to the TV it was started for, a volume change still being sent included. If a room is removed, an action already accepted for it fails instead of matching a similarly named room. **Make default** under the picker makes the picked TV the one `rimokon` and new windows start on (`rimokon use`). A title set in the widget's settings shows under the TV's name, as a note.
 
-With more than one TV or speaker set up, the panel and the Remote have a button for each. A speaker's button gives you that speaker on its own: its volume, mute and, on a Sonos, Play and Pause. The TV's controls are hidden meanwhile, and the default TV and its linked speaker stay as they are. In the panel, **Remote** then opens the Remote on that speaker. An open Remote asks before it changes to another TV or speaker, and the caster stays on its TV. With only speakers set up, both start on the first one. If a speaker is taken out of your settings, its controls stay off until you pick another speaker or TV: nothing goes to another speaker in its place.
+With more than one TV or speaker set up, the panel and the Remote have a button for each. A speaker's button gives you that speaker on its own: its volume, mute and, on a Sonos, Play and Pause. The TV's controls are hidden meanwhile, and the default TV and its linked speaker stay as they are. In the panel, **Remote** then opens the Remote on that speaker. An open Remote asks before it changes to another TV or speaker, and the caster stays on its TV. With only speakers set up, both start on the first one. On a speaker the Remote's window is only as tall as its controls, and it has a TV's height again when you go back to one. A tiled window, or one you made taller, keeps its height, with the speaker's controls in the middle. If a speaker is taken out of your settings, its controls stay off until you pick another speaker or TV: nothing goes to another speaker in its place.
 
 While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
 
@@ -71,7 +73,7 @@ omarchy plugin enable eyad.rimokon
 
 Upgrading the older widget? After updating Rimokon, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
 
-The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
+The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom. Click it for the panel, right-click it to ask the TV again. Scroll over it to change the volume, 2 for each notch, and middle-click it to mute: on the speaker picked in the panel, else the linked speaker, else the TV, as the panel's slider does. Several notches at once are sent as one change, within your [volume limits](configuration.md#volume-limits). While the TV is off or the speaker doesn't answer, scrolling and middle-clicking do nothing.
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`rimokon tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 

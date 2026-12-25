@@ -78,32 +78,13 @@ func reachesTool(o op) bool {
 
 // parseTool is the command Go does for beam tv <words> on a TV kind (the TV's
 // tool's command, run as that tool ran it, or the bash beam's function's for the kind),
-// or opNone: an LG TV's is parseTV's, lgtv's, a Samsung's parseSamsung's, samsungtv's, and an
-// Android TV's parseAndroidTV's, androidtv's.
+// or opNone: as the kind's own voice.parse has it, else these.
 func parseTool(kind string, words []string) (op, []string) {
-	if kind == "lg" {
-		return parseTV(words)
+	if parse := voices[kind].parse; parse != nil {
+		return parse(words)
 	}
 	if len(words) == 0 {
-		switch kind {
-		case "samsung":
-			return opTVHelp, nil
-		case "chromecast", "dlna":
-			return opTVUnknown, []string{""} // no help of its own: voice.wrapper says what works
-		}
 		return opToolHelp, nil
-	}
-	if kind == "samsung" {
-		return parseSamsung(words)
-	}
-	if kind == "androidtv" {
-		return parseAndroidTV(words)
-	}
-	if kind == "chromecast" {
-		return parseChromecast(words)
-	}
-	if kind == "dlna" {
-		return parseDLNA(words)
 	}
 	switch words[0] {
 	case "-h", "--help", "help":

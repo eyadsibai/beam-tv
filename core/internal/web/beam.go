@@ -34,11 +34,12 @@ const (
 // Beam runs beam and cast for the page. With a TV or a speaker it's pinned to them (beam -t, -s);
 // otherwise its commands follow the current TV, so switching TVs from the page works.
 type Beam struct {
-	Path        func() string     // the program, as it is now: an update may move it
-	TV, Speaker string            // what it's pinned to
-	Env         []string          // its environment
-	Scenes      string            // the folder of the scenes
-	IsCommand   func(string) bool // whether beam has a command of this name, which it runs over a scene called so
+	About       func(kind string) Kind // what the page needs of the TV's kind
+	Path        func() string          // the program, as it is now: an update may move it
+	TV, Speaker string                 // what it's pinned to
+	Env         []string               // its environment
+	Scenes      string                 // the folder of the scenes
+	IsCommand   func(string) bool      // whether beam has a command of this name, which it runs over a scene called so
 
 	run1    func(argv []string, timeout time.Duration, input string) (bool, string) // for the tests (run)
 	demoRun DemoExecutor
@@ -235,6 +236,13 @@ func (b *Beam) status() object {
 	return state
 }
 
+// Kind is what the page needs to know of a kind of TV.
+type Kind struct {
+	Pipe    bool // beam tv pipe: one connection that stays open, so keys are quick
+	Apps    bool // it opens apps
+	YouTube bool // it plays YouTube links itself, and isn't cast them
+}
+
 // kindNow is the kind of the TV that commands go to.
 func (b *Beam) kindNow() string {
 	b.mu.Lock()
@@ -252,7 +260,7 @@ func (b *Beam) kindNow() string {
 // appButtons are your favourites that the TV (kind, id) can open, as on the bar and the Mac. beam
 // apps is asked in the background (a TV can take a while to list its apps) while the last answer
 // is shown: at once for another TV, once a minute after that, and when a TV that wasn't answering
-// when its list was made answers again. A cec TV has none: HDMI-CEC can't open apps.
+// when its list was made answers again. One that can't open apps has none.
 func (b *Beam) appButtons(tv [2]string, reachable bool) []button { // caller holds b.mu
 	if b.appsFor != tv || b.apps == nil {
 		// A lookup that's still running for the TV before mustn't land here
@@ -261,7 +269,7 @@ func (b *Beam) appButtons(tv [2]string, reachable bool) []button { // caller hol
 		b.appsChecked, b.appsReachable = false, false
 	}
 	due := b.appsAt.IsZero() || b.clock().Sub(b.appsAt) >= appsEvery || reachable && !b.appsChecked && !b.appsReachable
-	if tv[0] != "cec" && !b.appsLoading && due {
+	if b.About(tv[0]).Apps && !b.appsLoading && due {
 		b.appsLoading = true
 		go b.loadApps(tv[1], b.appsGen, reachable)
 	}
@@ -379,9 +387,6 @@ func (b *Beam) tvList() answer {
 	}
 	return answer{ok: true, data: object{"tvs": tvs, "pinned": b.TV}}
 }
-
-// pipeKinds are the TVs with beam tv pipe: one connection that stays open, so keys are quick.
-var pipeKinds = []string{"lg", "androidtv", "cec"}
 
 // pipe is a beam tv pipe that runs.
 type pipe struct {

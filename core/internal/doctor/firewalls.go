@@ -64,7 +64,7 @@ func unread(running, port string, tvs []*config.Dict) string {
 	casts, screens := false, false
 	for _, tv := range tvs {
 		casts = casts || !device.About(tv.Value("kind")).NoNetwork
-		screens = screens || tv.Value("kind") == "lg" || tv.Value("kind") == "androidtv"
+		screens = screens || canBeScreen(tv)
 	}
 	says := "not checked: " + running + ", and Rimokon only reads ufw's rules"
 	if !casts {

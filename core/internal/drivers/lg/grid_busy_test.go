@@ -29,11 +29,20 @@ func (f *fakePlex) got() (typed string, keys []string) {
 	return string(f.typed), slices.Clone(f.keys)
 }
 
+// The two wall-clock checks stay serial, separate from the parallel grids.
+func realGridGaps(t *testing.T) {
+	t.Helper()
+	old := gridSecond
+	gridSecond = time.Second
+	t.Cleanup(func() { gridSecond = old })
+}
+
 func letters(s string) []unit { return gridUnits([]op{{kind: "text", text: s}}) }
 
 // The highlight is in the results beside the letters: it's brought back towards them, which is
 // the other way for a right-to-left app.
 func TestGridComesBackFromTheResults(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ app, back, text string }{
 		{"cdp-30", "LEFT", "a"}, {"net.mbc.shahid-lgapp", "RIGHT", "ا"},
 	} {
@@ -48,6 +57,7 @@ func TestGridComesBackFromTheResults(t *testing.T) {
 
 // What the keyboard has no key for is passed over, and the rest typed.
 func TestGridPassesOverWhatItHasNoKeyFor(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	msg, left := typeOnto(t, tv, "cdp-30", letters("a€b")...)
 	if typed, keys := tv.got(); msg != "" || len(left) != 0 || typed != "ab" {
@@ -57,6 +67,7 @@ func TestGridPassesOverWhatItHasNoKeyFor(t *testing.T) {
 
 // Prime's Clear key, then a letter, each walked to from where the highlight is by then.
 func TestGridClearsPrimeByItsOwnKey(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("amazon")[0].g, memo: -1, typed: []rune("old")}
 	msg, left := typeOnto(t, tv, "amazon", append([]unit{{kind: "clear"}}, letters("z")...)...)
 	typed, keys := tv.got()
@@ -70,7 +81,7 @@ func TestGridClearsPrimeByItsOwnKey(t *testing.T) {
 // Backspace is, as often as a search is long, without waiting for each to show once the box
 // is empty.
 func TestGridDeletesWhenPrimesClearIsMissed(t *testing.T) {
-	t.Parallel()
+	realGridGaps(t)
 	g := layoutsOf("amazon")[0].g
 	tv := &fakePlex{g: g, r: g.B, c: 4, memo: -1, typed: []rune("old"),
 		drops: func(n int, _ string) bool { return n == 2 }}
@@ -137,6 +148,7 @@ func TestGridCountsTheSwitchesOfEachLetter(t *testing.T) {
 
 // A step lost on a longer walk: it goes on from where the highlight got to, not from the start.
 func TestGridWalksOnFromWhereItGotTo(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, drops: func(n int, _ string) bool { return n == 2 }}
 	msg, left := typeOnto(t, tv, "cdp-30", letters("z")...)
 	typed, keys := tv.got()
@@ -148,6 +160,7 @@ func TestGridWalksOnFromWhereItGotTo(t *testing.T) {
 
 // The search is left in the middle of a walk: nothing is pressed on what came instead.
 func TestGridStopsWhenTheGridGoesAway(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	tv.afterKey = func(string) {
 		tv.mu.Lock()
@@ -164,6 +177,7 @@ func TestGridStopsWhenTheGridGoesAway(t *testing.T) {
 // Each delete waits until the one before it shows, however late the app shows them: the
 // screenshot a press is compared with is the latest.
 func TestGridWaitsForEachDeleteToShow(t *testing.T) {
+	t.Parallel()
 	box := []rune("abcdef")
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, typed: box, shown: box, lag: 2}
 	msg, left := typeOnto(t, tv, "cdp-30", unit{kind: "bksp", n: 4})
@@ -175,6 +189,7 @@ func TestGridWaitsForEachDeleteToShow(t *testing.T) {
 // The alphabet changes in the middle of a walk (someone pressed its key on the TV): the
 // letter is planned again on the one that shows.
 func TestGridAlphabetChangesDuringAWalk(t *testing.T) {
+	t.Parallel()
 	shahid := layoutsOf("net.mbc.shahid-lgapp")
 	tv := &fakePlex{g: layoutNamed(shahid, "en"), memo: -1, layouts: shahid}
 	once := false
@@ -194,6 +209,7 @@ func TestGridAlphabetChangesDuringAWalk(t *testing.T) {
 
 // Steps went missing: the ones after them come further apart.
 func TestGridSlowsDownWhenStepsAreLost(t *testing.T) {
+	realGridGaps(t)
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, drops: func(n int, _ string) bool { return n <= 2 }}
 	msg, _ := typeOnto(t, tv, "cdp-30", letters("z")...)
 	_, keys := tv.got()
@@ -207,6 +223,7 @@ func TestGridSlowsDownWhenStepsAreLost(t *testing.T) {
 
 // The highlight takes several steps to come back to the letters.
 func TestGridStepsBackSeveralTimes(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1, beside: "LEFT", drops: func(n int, _ string) bool { return n < 5 }}
 	msg, _ := typeOnto(t, tv, "cdp-30", letters("a")...)
 	if typed, keys := tv.got(); msg != "" || typed != "a" || !slices.Equal(keys, strings.Fields("LEFT LEFT LEFT LEFT LEFT ENTER")) {

@@ -92,6 +92,8 @@ type SpeakerFactory func(SpeakerConfig) (Speaker, error)
 type SpeakerKind struct {
 	New  SpeakerFactory
 	Port int // the one it's controlled on, unless its port field says another
+	// Transport: Rimokon plays, pauses and stops it itself (SonosCommander).
+	Transport bool
 }
 
 var speakers = newRegistry[SpeakerKind]("speaker drivers")

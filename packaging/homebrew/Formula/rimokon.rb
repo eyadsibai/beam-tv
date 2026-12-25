@@ -72,6 +72,9 @@ class Rimokon < Formula
       for casting:
         brew install yt-dlp
 
+      Optional: to show full-screen messages on the TV (rimokon message):
+        brew install ffmpeg-full
+
       The menu-bar app: brew install --cask eyadsibai/tap/rimokon
 
       Let an AI agent drive Rimokon: in Claude Code, /plugin marketplace add eyadsibai/rimokon
