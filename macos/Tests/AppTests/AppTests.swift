@@ -49,9 +49,15 @@ struct AppTests {
         ("another speaker's answer", anotherSpeakersAnswer),
         ("another TV's answer", anotherTVsAnswer),
         ("what a schedule does next", comingUp),
+        ("a key for what's on the TV", whatsOn),
+        ("a late answer from the app before", lateAnswer),
+        ("a video that starts", videoStarting),
+        ("the TV's inputs", inputs),
+        ("a cast on another TV", castElsewhere),
         ("the panel for a TV and for a speaker", panel),
         ("the remote window for a speaker", remoteForASpeaker),
         ("the remote window for a TV", remoteForATV),
+        ("what plays moves no key", whatPlaysMovesNoKey),
     ]
 
     // MARK: the Store
@@ -120,7 +126,7 @@ struct AppTests {
         try check(!remote.speakerMode && !remote.loaded, "the TV's controls are there before it answers")
         try await until("the TV") { settled(remote) && remote.loaded && remote.volume == 14 }
         let asked = Fake.calls().first(where: { $0.contains("status") })
-        try check(asked == "-t =living status --json --target", "a remote that went back to a TV isn't tied to it: \(Fake.calls())")
+        try check(asked == "-t =living status --json --target --remote-controls", "a remote that went back to a TV isn't tied to it: \(Fake.calls())")
         remote.setPower(true)
         try await until("power") { Fake.actions() == ["-t =living tv on"] && settled(remote) }
 
@@ -194,6 +200,135 @@ struct AppTests {
         try check(store.comingUp == nil, "a schedule is shown for a speaker that didn't answer")
     }
 
+    // MARK: what's on the TV
+
+    /// Only the remote asks, and only what the TV says counts.
+    @MainActor
+    static func whatsOn() async throws {
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: Fake.youtube)
+        _ = try await opened()
+        try check(!Fake.calls().contains { $0.contains("--remote-controls") }, "the panel asks for a remote's keys")
+        let remote = try await opened(polls: false)
+        try check(remote.offers("search_youtube") && !remote.offers("inputs"), "YouTube has no search: \(remote.strip)")
+        Fake.answer(volume: 12, app: "hdmi2", strip: Fake.hdmi)
+        try await asked(remote)
+        try check(remote.offers("inputs") && !remote.offers("search_youtube"), "an input has no inputs: \(remote.strip)")
+        Fake.answer(volume: 12, app: "netflix", strip: Fake.basic)
+        try await asked(remote)
+        try check(!remote.offers("inputs") && !remote.offers("search_youtube"), "the keys of what was on before are there")
+        Fake.answer(volume: 12, app: "youtube.leanback.v4") // an older rimokon doesn't say
+        try await asked(remote)
+        try check(!remote.offers("search_youtube"), "a key without word of what's on")
+        var another = Fake.youtube
+        another["target"] = "den"
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: another)
+        try await asked(remote)
+        try check(!remote.offers("search_youtube"), "another TV's key")
+    }
+
+    /// Asked for before another app was opened, or while it opens.
+    @MainActor
+    static func lateAnswer() async throws {
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: Fake.youtube)
+        let store = try await opened(polls: false)
+        try check(store.offers("search_youtube"), "YouTube has no search")
+        Fake.hold("status")
+        store.refresh()
+        try await until("the status to be asked for") { Fake.held("status") }
+        store.openApp(AppButton(id: "netflix", label: "Netflix"))
+        try check(!store.offers("search_youtube"), "the key of the app before is still there")
+        try await until("the app to open") { store.busy.isEmpty }
+        Fake.letGo("status")
+        try await until("the late answer") { settled(store) }
+        try check(!store.offers("search_youtube"), "a late answer brought the key back")
+        try await asked(store)
+        try check(store.offers("search_youtube"), "the next answer doesn't count")
+
+        Fake.hold("app")
+        store.openApp(AppButton(id: "netflix", label: "Netflix"))
+        try await until("the app to be on its way") { Fake.held("app") }
+        store.refresh()
+        try await until("an answer meanwhile") { !store.refreshing }
+        try check(!store.offers("search_youtube"), "an answer from while it opens brought the key back")
+        Fake.answer(volume: 12, app: "netflix", strip: Fake.basic)
+        Fake.letGo("app")
+        try await until("the app to open") { settled(store) }
+        try check(!store.offers("search_youtube"), "the key is back")
+    }
+
+    @MainActor
+    static func videoStarting() async throws {
+        Fake.answer(volume: 12, app: "hdmi2", strip: Fake.hdmi)
+        let store = try await opened(polls: false)
+        let session = RemoteSession()
+        session.store = store
+        Fake.hold("youtube")
+        session.playYouTube("dQw4w9WgXcQ")
+        try check(!store.offers("inputs"), "the input's key is still there")
+        try await until("the video to be on its way") { Fake.held("youtube") }
+        try await asked(store)
+        try check(!store.offers("inputs"), "an answer from while it starts brought the key back")
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: Fake.youtube)
+        Fake.letGo("youtube")
+        try await until("the video") { session.ytStatus.isEmpty }
+        try await asked(store)
+        try check(store.offers("search_youtube"), "YouTube has no search once the video plays")
+    }
+
+    @MainActor
+    static func inputs() async throws {
+        Fake.answer(volume: 12, app: "hdmi2", strip: Fake.hdmi)
+        let store = try await opened(polls: false)
+        store.toggleInputs()
+        try await until("the inputs") { !store.inputs.isEmpty }
+        try check(Fake.actions().isEmpty && Fake.calls().last == "-t =living tv input --json", "it ran \(Fake.calls())")
+        try check(store.inputs.map(\.title) == ["Console", "HDMI_2 (nothing connected)"], "the inputs are \(store.inputs.map(\.title))")
+        store.toggleInputs()
+        try check(store.inputs.isEmpty, "a second press doesn't close the list")
+
+        store.toggleInputs()
+        try await until("the inputs again") { !store.inputs.isEmpty }
+        try await asked(store)
+        try check(!store.inputs.isEmpty, "the same answer closed the list")
+        Fake.answer(volume: 12, app: "hdmi1", strip: Fake.hdmi)
+        try await asked(store)
+        try check(store.inputs.isEmpty, "the list is still there on another input")
+
+        Fake.hold("inputs")
+        store.toggleInputs()
+        try await until("the inputs to be asked for") { Fake.held("inputs") }
+        Fake.answer(volume: 12, app: "netflix", strip: Fake.basic)
+        try await asked(store)
+        Fake.letGo("inputs")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        try check(store.inputs.isEmpty, "a late list of inputs shows over an app")
+
+        Fake.answer(volume: 12, app: "hdmi1", strip: Fake.hdmi)
+        try await asked(store)
+        store.toggleInputs()
+        try await until("the inputs once more") { !store.inputs.isEmpty }
+        store.chooseInput(store.inputs[0])
+        try check(store.inputs.isEmpty && !store.offers("inputs"), "the list stays while the TV switches")
+        try await until("the input") { Fake.actions() == ["-t =living tv input --exact HDMI_1"] && settled(store) }
+    }
+
+    /// Its buttons in the remote are for the TV that has it: next would bring the film to this one.
+    @MainActor
+    static func castElsewhere() async throws {
+        let menu = try await opened()
+        let caster = Caster(store: menu)
+        Fake.cast(["state": "playing", "title": "a", "tv": "den"])
+        caster.watch(true)
+        defer { caster.watch(false) }
+        try await until("the cast") { caster.active }
+        caster.control(["next"])
+        try await until("next") { Fake.actions() == ["-t =den cast next"] }
+        Fake.cast(["state": "paused", "title": "a"]) // an older service doesn't say which TV
+        try await until("the older line") { caster.state == "paused" }
+        caster.control(["toggle"])
+        try await until("play") { Fake.actions() == ["-t =den cast next", "cast toggle"] }
+    }
+
     // MARK: the panel and the window
 
     @MainActor
@@ -215,7 +350,7 @@ struct AppTests {
     static func remoteForASpeaker() async throws {
         let menu = try await opened()
         Fake.answer(volume: 12, speaker: Fake.kitchen(volume: 20))
-        let shown = Shown(RemoteWindow(initialSpeakerID: "kitchen", menuStore: menu))
+        let shown = Shown(RemoteWindow(initialSpeakerID: "kitchen", menuStore: menu).environmentObject(Caster(store: menu)))
         defer { shown.close() }
         try await until("the speaker's volume") { shown.level() == 20 }
         try check(!Fake.calls().contains { $0.contains("tv pipe") }, "a remote for a speaker opened the TV's pipe")
@@ -225,7 +360,7 @@ struct AppTests {
     @MainActor
     static func remoteForATV() async throws {
         let menu = try await opened()
-        let shown = Shown(RemoteWindow(initialSpeakerID: nil, menuStore: menu))
+        let shown = Shown(RemoteWindow(initialSpeakerID: nil, menuStore: menu).environmentObject(Caster(store: menu)))
         defer { shown.close() }
         try await until("the TV's pipe") { Fake.pipe() != nil }
         try check(Fake.calls().contains { $0.hasPrefix("-t =living tv pipe --target") }, "the pipe isn't tied to its TV: \(Fake.calls())")
@@ -236,7 +371,52 @@ struct AppTests {
         try await until("the pipe to end with the window") { kill(pid, 0) != 0 }
     }
 
+    /// What's on and what's cast come and go in the touchpad's own room.
+    @MainActor
+    static func whatPlaysMovesNoKey() async throws {
+        let menu = try await opened()
+        let shown = Shown(RemoteWindow(initialSpeakerID: nil, menuStore: menu).environmentObject(Caster(store: menu)))
+        defer { shown.close() }
+        try await until("the remote's keys") { shown.keys().count == 9 && shown.pad() > 0 && Fake.pipe() != nil }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let keys = shown.keys(), pad = shown.pad()
+
+        func same(_ what: String) throws {
+            let now = shown.keys()
+            for (name, place) in keys {
+                try check(now[name] == place, "\(what) moves \(name) from \(place) to \(now[name] ?? .zero)")
+            }
+        }
+        Fake.cast(["state": "playing", "title": "a", "tv": "living", "position": 60, "duration": 600])
+        try await until("the cast and its bar") { shown.all(NSSlider.self).count == 2 && shown.pad() < pad }
+        try same("a cast")
+        let withBar = shown.pad()
+        Fake.cast(["state": "playing", "title": "a", "tv": "den", "position": 60, "duration": 600])
+        try await until("a cast on another TV, without a bar") { shown.all(NSSlider.self).count == 1 && shown.pad() > withBar && shown.pad() < pad }
+        try same("a cast on another TV")
+        Fake.cast(["state": "idle"])
+        try await until("the touchpad's own size") { shown.pad() == pad }
+        try same("the end of a cast")
+
+        for (what, strip) in [("YouTube", Fake.youtube), ("an input", Fake.hdmi)] {
+            Fake.answer(volume: 12, app: what, strip: strip)
+            Fake.clear()
+            try await until(what) { Fake.calls().contains { $0.contains("--remote-controls") } }
+            try await Task.sleep(nanoseconds: 500_000_000)
+            try same(what)
+            try check(shown.pad() == pad, "\(what) changes the touchpad")
+        }
+    }
+
     // MARK: helpers
+
+    /// A whole question and its answer from here on.
+    @MainActor
+    static func asked(_ store: Store) async throws {
+        try await until("the status before") { settled(store) }
+        store.refresh()
+        try await until("the status") { settled(store) }
+    }
 
     @MainActor
     static func opened(speaker: String? = nil, polls: Bool = true) async throws -> Store {
@@ -312,6 +492,20 @@ final class Shown {
         return found
     }
 
+    /// Where the keys that can be held are, by name.
+    func keys() -> [String: NSRect] {
+        var found: [String: NSRect] = [:]
+        for view in all(NSView.self) where String(describing: type(of: view)) == "PadButton" {
+            if let name = Mirror(reflecting: view).children.first(where: { $0.label == "key" })?.value as? String {
+                found[name] = view.convert(view.bounds, to: nil)
+            }
+        }
+        return found
+    }
+
+    /// How tall the touchpad is.
+    func pad() -> CGFloat { all(PadView.self).first?.bounds.height ?? 0 }
+
     /// Where the volume slider is, 0 to 100, when there's just one.
     func level() -> Double? {
         let sliders = all(NSSlider.self)
@@ -328,8 +522,32 @@ enum Fake {
     static func reset() {
         clear()
         try? FileManager.default.removeItem(atPath: home + "/pipe.pid")
+        for what in ["status", "inputs", "app", "youtube"] { letGo(what) }
         answer(volume: 12)
+        cast(["state": "idle"])
+        let rows: [[String: Any]] = [["id": "HDMI_1", "label": "Console", "connected": true], ["id": "HDMI_2", "connected": false]]
+        write("inputs.json", rows)
     }
+
+    /// The next answer waits, as it is when it's asked for, until letGo.
+    static func hold(_ what: String) { write("hold-" + what, "") }
+    static func held(_ what: String) -> Bool { FileManager.default.fileExists(atPath: home + "/held-" + what) }
+    static func letGo(_ what: String) {
+        for name in ["held-", "hold-"] { try? FileManager.default.removeItem(atPath: home + "/" + name + what) }
+    }
+
+    /// What `cast watch` says from now on.
+    static func cast(_ state: [String: Any]) {
+        let line = (try? JSONSerialization.data(withJSONObject: state)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        write("cast.json", line + "\n")
+    }
+
+    /// `contextual` in rimokon status --json --remote-controls
+    static let basic: [String: Any] = ["mode": "basic", "target": "living", "route": "tv", "controls": [[String: Any]]()]
+    static let youtube: [String: Any] = ["mode": "youtube", "target": "living", "route": "tv",
+                                         "controls": [["action": "search_youtube", "enabled": true] as [String: Any]]]
+    static let hdmi: [String: Any] = ["mode": "hdmi", "target": "living", "route": "tv",
+                                      "controls": [["action": "inputs", "enabled": true] as [String: Any]]]
 
     static func clear() { write("calls", "") }
 
@@ -351,7 +569,7 @@ enum Fake {
     /// What rimokon status says from now on. The living room's TV is the current one, and the speaker,
     /// if any, isn't linked to it.
     static func answer(tv: String = "living", kind: String = "lg", volume: Int, muted: Bool = false,
-                       speaker: [String: Any] = [:], schedule: [String: Any] = [:]) {
+                       speaker: [String: Any] = [:], schedule: [String: Any] = [:], app: String = "", strip: [String: Any] = [:]) {
         var set: [String: Any] = ["id": tv, "backend": kind, "reachable": true, "on": true, "power": "Active",
                                   "volume": volume, "muted": muted]
         if kind == "lg" {
@@ -359,10 +577,12 @@ enum Fake {
             set["wake_target"] = ""
         }
         if !schedule.isEmpty { set["schedule"] = schedule }
+        if !app.isEmpty { set["app"] = app }
         let tvs: [[String: Any]] = [["id": "living", "kind": kind, "host": "tv", "current": true]]
         let speakers: [[String: Any]] = [["id": "kitchen", "kind": "sonos"]]
-        let status: [String: Any] = ["setup": ["configured": true] as [String: Any], "tv": set, "speaker": speaker,
+        var status: [String: Any] = ["setup": ["configured": true] as [String: Any], "tv": set, "speaker": speaker,
                                      "tvs": tvs, "speakers": speakers, "scenes": [String]()]
+        if !strip.isEmpty { status["contextual"] = strip }
         write("status.json", status)
         write("status-code", "0")
     }

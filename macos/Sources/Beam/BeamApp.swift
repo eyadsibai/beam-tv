@@ -28,6 +28,7 @@ struct BeamApp: App {
 
         Window("Rimokon remote", id: "remote") {
             RemoteWindow(initialSpeakerID: store.selectedSpeakerID, menuStore: store)
+                .environmentObject(caster)
                 .frame(minWidth: 380, idealWidth: 400, maxWidth: 480, minHeight: 640, idealHeight: 720)
         }
         .defaultSize(width: 400, height: 720)
