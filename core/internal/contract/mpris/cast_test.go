@@ -200,9 +200,8 @@ func TestCast_ALink(t *testing.T) {
 	}
 }
 
-// A file (file://, as it's written in a link) or a web link given to the player is cast: what
-// the bus sends is a command's argument, so anything else runs nothing, and a file:// link is
-// a path once it's decoded or it isn't cast.
+// A file (file://, as it's written in a link) or a web link given to the player is cast, and anything else
+// runs nothing; a file:// link is a path once it's decoded or it isn't cast. It goes on cast's stdin.
 func TestCast_OpenUri(t *testing.T) {
 	d := newDesk(t, dlnaTV)
 	d.stubCast()
@@ -210,13 +209,14 @@ func TestCast_OpenUri(t *testing.T) {
 	d.start()
 	d.waitShown("Playing")
 	for _, uri := range []string{"ftp://example.com/a.mkv", "file://%2D-x", "file://relative.mkv", "-x", "x.mkv",
-		"FILE:///x.mkv", "javascript:alert(1)", ""} {
+		"FILE:///x.mkv", "javascript:alert(1)", "", "file:///a%0A/b.mkv", "file:///a.mkv%0D"} {
 		d.press("OpenUri", "s", uri)
 	}
 	d.press("OpenUri", "s", "file:///x%20y.mkv")
 	d.press("OpenUri", "s", "https://example.com/a%20b?x=1&y=2")
 	d.press("OpenUri", "s", "http://127.0.0.1:9/clip.mp4")
-	want := []string{"play\t/x y.mkv", "play\thttp://127.0.0.1:9/clip.mp4", "play\thttps://example.com/a%20b?x=1&y=2"}
+	want := []string{"play\t--stdin\t</x y.mkv>", "play\t--stdin\t<http://127.0.0.1:9/clip.mp4>",
+		"play\t--stdin\t<https://example.com/a%20b?x=1&y=2>"}
 	for end := time.Now().Add(20 * time.Second); len(d.castRuns()) < len(want); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("cast was run with %q; the log:\n%s", d.castRuns(), d.logged())

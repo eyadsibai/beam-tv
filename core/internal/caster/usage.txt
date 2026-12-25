@@ -3,52 +3,80 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   rimokon cast --plan [--json] <file> [--to A,B | --all]
                                   preview media playback decisions offline
 
+= play: replace the queue with these and play
   cast play <file|dir|url>...     replace the queue with these and start playing
   cast play --folder <file>       play a file, then the rest of its folder in order
   cast play --library <id>...     play from a Jellyfin or Plex library (`rimokon library search`);
                                   library:<name>:<id> works anywhere a file does, and --folder
                                   plays an episode and the rest of its season
+= add: add to the end of the queue
   cast add <file|dir|url>...      add to the end of the queue (starts it when idle)
   cast play|add --stdin           the same, one file, folder or link a line on stdin: keeps
                                   links (and the tokens some carry) out of the process list
+= pause: pause | zsh:
+= resume: resume | zsh:
+= toggle: pause or resume
   cast pause | resume | toggle
+= seek: jump to a point, or N seconds forward/back
   cast seek <secs|M:SS|H:MM:SS|+N|-N>
                                   jump to a point, or N seconds forward/back
+= sub-offset: adjust subtitle timing on the next load
   cast sub-offset <+N|-N|reset>   delay (+) or advance (-) subtitles in seconds on the next
                                   load of this item, without interrupting the video now
                                   To apply now: rimokon cast stop, then rimokon cast resume.
                                   This keeps your place from 30 s in until the last minute.
+= recent: manage private recent plays
   cast recent [--json]            list confirmed plays, recorded only after recent enable
   cast recent enable              start recording locally for 30 days
   cast recent disable [--purge]   stop recording and optionally erase the list
   cast recent remove ID           remove one entry
   cast recent clear               erase the list, keeping saved positions
+= history: where each video was stopped
   cast history                    where each video cast from here was stopped, or that it was
                                   watched, the last one first. Always kept, one line a video;
                                   cast recent lists every play and its TV, once it's turned on
   cast history --clear            forget all of those places
   rimokon -t =FROM move =TO       continue playback and its queue on a second TV (rimokon help move)
+= next: next in the queue
+= prev: previous in the queue
+= jump: play the nth in the queue
   cast next | prev | jump <n>     move through the queue (n counts from 1)
+= restart: play the current video from the start
   cast restart                    play the current video from the start
+= remove: remove the nth from the queue
+= move: move the nth to place m
+= clear: empty the queue
   cast remove <n> | move <n> <m> | clear
+= stop: stop the TV, keep the queue
   cast stop                       stop the TV, keep the queue
   cast play <file|url> --to A,B   a broadcast: one video on several TVs at once, of any make;
   cast play <file|url> --all      --all plays it on every TV set up. pause, resume, toggle, seek
                                   and stop then go to all of them, and status lists each TV
+= resync: in a broadcast, every TV to the leader's position
   cast resync                     in a broadcast: seek every TV to where the leader is (the first
                                   TV named, or the config's first, that is playing)
+= status: what's playing
   cast status [--json]            what's playing
+= watch: the state as JSON, one line per change
   cast watch                      the state as JSON, one line per change (for the window)
+= videos: local videos with saved positions
   cast videos                     local videos with saved positions, as JSON
+= thumbs: make missing thumbnails
   cast thumbs                     make the missing thumbnails for those (JSON line each)
+= quit: stop playback and the background service
   cast quit                       stop playback and the background service
 
 Options for play/add: --transcode always converts with ffmpeg; --no-subs skips subtitles;
---from-start plays each of these from its start this time, whatever place is remembered.
+--from-start plays each of these from its start this time, whatever place is remembered;
+--audio plays only the sound of a video, link or radio station.
 
 Local music (MP3, M4A, AAC, FLAC and other audio files) uses the same queue.
 MP3 and AAC in M4A are sent directly; other audio converts to a stereo MP3 stream.
 Folders include video and music files in natural order; subtitles are for video.
+
+`cast play --audio desktop` plays what this computer plays, live, on Linux with PipeWire or
+PulseAudio. The TV is some seconds behind. A live stream can't be jumped in, is over when its
+source is, and leaves no place behind. Nothing is recorded to disk.
 
 Video files the TV plays as they are go to it directly, so it can seek in them. Others are
 converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264

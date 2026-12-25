@@ -5,18 +5,36 @@
 # (the other commands' files there link to this one). Without bash-completion, source it
 # from ~/.bashrc. Works in bash 3.2 too, for a Mac's own bash.
 
+# >>> commands: written from the help, by core/internal/cli/completions_test.go
+_beam_cmds="version demo setup tvs speakers use link forget discover adapters status doctor explain
+  logs on off tv schedule youtube apps app close input key notify alert open type gridtype play
+  pause stop ff rew shot peek present test-screen pair sonos speaker vol mute unmute remote pipe
+  message cast move seek videos gui library screen headless devmode wait-tv firewall activity
+  scenes mpris palette menu web agents mcp help volume log settings"
+_beam_library_cmds="add discover browse list remove search recent"
+_beam_beam_cast_cmds="play add pause resume toggle seek sub-offset recent history next prev jump
+  restart remove move clear stop resync status quit"
+_beam_cast_cmds="play add pause resume toggle seek sub-offset recent history next prev jump restart
+  remove move clear stop resync status watch videos thumbs quit"
+_beam_screen_cmds="on extend mirror off toggle audio headless status setup pair"
+_beam_dlna_cmds="cast seek state volume mute"
 _beam_lgtv_cmds="status on off screen vol mute unmute play pause stop ff rew input apps app close
-  foreground open youtube ytsearch notify alert shot peek key type gridtype remote pipe cast devmode pair host"
-_beam_samsungtv_cmds="find pair status on off vol mute unmute play pause stop ff rew input apps app
-  open youtube key remote cast host"
-_beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input apps
-  app foreground open youtube ytsearch key type remote pipe cast host adb shot peek playing seek close
-  moonlight"
-_beam_rokutv_cmds="find status host on off vol mute unmute play pause ff rew input apps app youtube key type remote pipe"
+  foreground open youtube ytsearch notify alert shot peek key type gridtype remote pipe cast
+  devmode pair host"
+_beam_samsungtv_cmds="status on off vol mute unmute play pause stop ff rew input apps app open
+  youtube key remote cast pair find host"
+_beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input
+  apps app foreground open youtube ytsearch key type remote pipe cast host adb shot peek playing
+  seek close moonlight"
+_beam_rokutv_cmds="find status host on off vol mute unmute play pause ff rew input apps app youtube
+  key type remote pipe"
+_beam_cectv_cmds="status on off input vol mute unmute play pause stop ff rew next prev key remote
+  pipe find host"
+_beam_beam_dlna_cmds="status host vol volume mute unmute cast"
+_beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"
+# <<< commands
 _beam_rokutv_keys="UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay
   VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4"
-_beam_cectv_cmds="find status on off input vol mute unmute play pause stop ff rew next prev key remote
-  pipe host"
 _beam_lgtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
   CHANNELDOWN RED GREEN YELLOW BLUE"
 _beam_samsungtv_keys="UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE
@@ -26,18 +44,7 @@ _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTIN
   RED GREEN YELLOW BLUE"
 _beam_cectv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE
   PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE"
-_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status
-  resync watch videos thumbs quit"
-# beam cast takes these, or files
-_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status resync quit"
-_beam_screen_cmds="on off toggle extend mirror audio headless status setup pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
-_beam_dlna_cmds="cast seek state volume mute"
-_beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
-_beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
-_beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos speaker vol volume mute unmute
-  open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes activity schedule mpris menu palette web agents mcp youtube test-screen demo message present move"
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
@@ -133,7 +140,7 @@ _beam_tool() {
       case $sub in
         play|add)
           if [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then _beam_reply "$(_beam_tvs)"  # a name; commas between more
-          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
+          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
           fi ;;
         status) _beam_reply "--json" ;;
         history) _beam_reply "--clear" ;;
@@ -228,8 +235,8 @@ _beam() {
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
     present)
-      if ((n == 1)); then _beam_reply "$(_beam_tvs)"
-      elif ((n == 2)); then _beam_reply_lines "$(compgen -d -- "$_beam_cur")"; fi ;;
+      if ((n == 1)); then _beam_reply "next prev stop status"; _beam_reply_lines "$(_beam_tvs)"
+      elif ((n == 2)); then _beam_reply_lines "$(compgen -f -- "$_beam_cur")"; fi ;;
     demo) _beam_reply "--help" ;;
     test-screen) _beam_reply "--panel-care" ;;
     message)
@@ -267,7 +274,7 @@ _beam() {
         _beam_reply "--toggle --check"
       elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--plan --transcode --no-subs --from-start --folder --library --stdin --to --all --window"
+          _beam_reply "--plan --transcode --no-subs --audio --from-start --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -280,9 +287,9 @@ _beam() {
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
         if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
-          _beam_reply "--json --transcode --no-subs --from-start --folder --library --stdin --to --all"
+          _beam_reply "--json --transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
         else
-          _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
+          _beam_reply "--transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
         fi
       fi ;;
     settings)
@@ -293,7 +300,7 @@ _beam() {
       fi ;;
     library)
       if ((n == 1)); then
-        _beam_reply "add list remove search recent browse discover"
+        _beam_reply "$_beam_library_cmds"
       else
         case ${COMP_WORDS[i+1]}:${COMP_WORDS[COMP_CWORD-1]} in
           *:--library|remove:remove) _beam_reply "$(_beam_libraries)" ;;

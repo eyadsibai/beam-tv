@@ -18,6 +18,9 @@ func TestPhoneStripSelectsTheExactSpeakerAndRejectsOldButtons(t *testing.T) {
 		if args[0] == "cast" {
 			return true, `{"state":"playing","title":"unrelated"}`
 		}
+		if args[1] == "present" {
+			return true, "{}"
+		}
 		if args[1] == "status" {
 			return true, `{"speaker":{"id":"study"},"contextual":{"mode":"speaker","route":"speaker","target":"study","controls":[{"action":"pause","enabled":true}]}}`
 		}
@@ -204,6 +207,9 @@ func TestPhoneStripStaleSpeakerLevelsNeverFollowTheDefault(t *testing.T) {
 		}
 		if a[1] == "apps" {
 			return false, ""
+		}
+		if a[1] == "present" {
+			return true, "{}"
 		}
 		ran = append(ran, strings.Join(a, " "))
 		return true, ""

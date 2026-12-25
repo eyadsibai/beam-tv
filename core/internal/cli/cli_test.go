@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
@@ -282,18 +283,18 @@ func TestTVCommandByKind(t *testing.T) {
 		{"", []string{"host"}, 0, "127.0.0.5\n", ""},
 		{"sam", []string{"foreground"}, 1, "", "samsungtv: unknown command 'foreground'; see: rimokon tv --help\n"},
 		{"sam", []string{"cast"}, 1, "", "samsungtv: usage: rimokon tv cast <file|dir|url>...   (see: cast --help)\n"},
-		{"sam", nil, 0, samsungHelp, ""},
+		{"sam", nil, 0, commandlist.Text(samsungHelp), ""},
 		{"living", []string{"host"}, 0, "127.0.0.8\n", ""},
-		{"living", nil, 0, tvHelpText, ""},
+		{"living", nil, 0, commandlist.Text(tvHelpText), ""},
 		{"living", []string{"frob"}, 1, "", "lgtv: unknown command 'frob'; see: rimokon tv --help\n"},
-		{"box", []string{"--help"}, 0, dlnaHelp, ""},
+		{"box", []string{"--help"}, 0, commandlist.Text(dlnaHelp), ""},
 		{"lounge", []string{"host"}, 0, "127.0.0.9\n", ""},
-		{"lounge", nil, 0, androidtvHelp + "\n", ""},
+		{"lounge", nil, 0, commandlist.Text(androidtvHelp) + "\n", ""},
 		{"lounge", []string{"notify", "hi"}, 2, "", "rimokon: the lounge (androidtv) can't show a message\n"},
 		{"lounge", []string{"frob"}, 1, "", "androidtv: unknown command 'frob'; see: rimokon tv --help\n"},
 		{"kit", []string{"host"}, 0, "127.0.0.3\n", ""},
 		{"kit", nil, 1, "", cant("")},
-		{"kit", []string{"--help"}, 0, chromecastHelp, ""},
+		{"kit", []string{"--help"}, 0, commandlist.Text(chromecastHelp), ""},
 		{"kit", []string{"off"}, 1, "", cant("off")},
 		{"kit", []string{"apps", "--json"}, 1, "", cant("apps")},
 		{"kit", []string{"devmode"}, 1, "", cant("devmode")},
@@ -316,7 +317,7 @@ func TestTVCommandWithNoTV(t *testing.T) {
 	if code != 1 || out != "" || errs != "lgtv: unknown command 'frob'; see: rimokon tv --help\n" {
 		t.Errorf("exit %d, %q %q", code, out, errs)
 	}
-	if code, out, errs, _ = runBeam(t, "tv", "--help"); code != 0 || out != tvHelpText || errs != "" {
+	if code, out, errs, _ = runBeam(t, "tv", "--help"); code != 0 || out != commandlist.Text(tvHelpText) || errs != "" {
 		t.Errorf("help: exit %d, %q %q", code, out, errs)
 	}
 }

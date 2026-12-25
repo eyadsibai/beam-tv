@@ -102,7 +102,7 @@ Item {
   property bool watchCast: false
   readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   // No jump in a video that only waits, paused, to start: the caster refuses it
-  readonly property bool castCanSeek: casting && cs.waiting !== true
+  readonly property bool castCanSeek: casting && cs.waiting !== true && cs.live !== true
   readonly property string castPath: String(cs.src || "")
   readonly property string castName: String(cs.title || "")
   readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")

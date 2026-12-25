@@ -120,6 +120,11 @@ func (o adbOut) both() string {
 
 // runAdb runs adb with these arguments: what it said, or why it couldn't run or finish.
 func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut, error) {
+	return runAdbWith(ctx, timeout, "", argv...)
+}
+
+// runAdbWith is runAdb with input on adb's stdin.
+func runAdbWith(ctx context.Context, timeout time.Duration, input string, argv ...string) (adbOut, error) {
 	exe := adbBinary()
 	if exe == "" {
 		return adbOut{}, errAdbMissing(adbInstallHint())
@@ -129,6 +134,9 @@ func runAdb(ctx context.Context, timeout time.Duration, argv ...string) (adbOut,
 	cmd := exec.CommandContext(tctx, exe, argv...)
 	if discover.Off() { // an adb server this starts doesn't browse the network either
 		cmd.Env = append(os.Environ(), "ADB_MDNS=0")
+	}
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
 	}
 	var out, errs capped
 	cmd.Stdout, cmd.Stderr = &out, &errs
@@ -345,7 +353,12 @@ func (t *adbTV) disconnect(ctx context.Context) error {
 // adb "adb: error: failed to get feature set: ...") as errors. The TV's commands write
 // "Error:", capitalised, and are theirs to look at.
 func (t *adbTV) run(ctx context.Context, timeout time.Duration, argv ...string) (adbOut, error) {
-	o, err := runAdb(ctx, timeout, append([]string{"-s", t.serial()}, argv...)...)
+	return t.runWith(ctx, timeout, "", argv...)
+}
+
+// runWith is run with input on adb's stdin.
+func (t *adbTV) runWith(ctx context.Context, timeout time.Duration, input string, argv ...string) (adbOut, error) {
+	o, err := runAdbWith(ctx, timeout, input, append([]string{"-s", t.serial()}, argv...)...)
 	if err != nil {
 		return o, err
 	}
@@ -360,6 +373,14 @@ func (t *adbTV) run(ctx context.Context, timeout time.Duration, argv ...string) 
 func (t *adbTV) shell(ctx context.Context, words ...string) (out, errs string, err error) {
 	o, err := t.run(ctx, t.timeout, "shell", shellLine(words))
 	return textfmt.DecodeReplace(o.stdout), textfmt.DecodeReplace(o.stderr), err
+}
+
+// privateShell is shell for a command with private words. A shell on the TV reads it from adb's stdin, so it's in
+// no command line on this computer, which any program here can read. The exit says when it's done: an older
+// adb doesn't tell the TV that its stdin has ended.
+func (t *adbTV) privateShell(ctx context.Context, words ...string) error {
+	_, err := t.runWith(ctx, t.timeout, shellLine(words)+" </dev/null; exit $?\n", "shell", "sh")
+	return err
 }
 
 // adbPair pairs with Android 11+ wireless debugging, by the code the TV shows.
@@ -576,7 +597,7 @@ func (t *adbTV) inputText(ctx context.Context, text string) error {
 			part = text[:i+1]
 		}
 		text = text[len(part):]
-		if _, _, err := t.shell(ctx, "input", "text", strings.ReplaceAll(part, " ", "%s")); err != nil {
+		if err := t.privateShell(ctx, "input", "text", strings.ReplaceAll(part, " ", "%s")); err != nil {
 			return err
 		}
 	}

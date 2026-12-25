@@ -30,31 +30,7 @@ func TestPage_SaysWhyACastFailed(t *testing.T) {
 	}
 	text := pageText(t)
 	code := pageSection(t, text, "function el(tag", "let switching") + pageSection(t, text, "// ---- the cast", "// ---- end of the cast")
-	const setup = `
-let writes = 0;
-class E {
-  constructor() { this.kids = []; this.own = ""; this.attrs = {}; this.style = {}; this.hidden = false; this.classes = new Set();
-    this.classList = { toggle: (c, on) => { this.classes[on ? "add" : "delete"](c); } }; }
-  set textContent(v) { this.own = String(v); this.kids = []; writes++; }
-  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(""); }
-  set innerHTML(_) { throw new Error("text from outside went in as HTML"); }
-  insertAdjacentHTML() { throw new Error("text from outside went in as HTML"); }
-  append(...k) { this.kids.push(...k.map((x) => typeof x === "string" ? Object.assign(new E(), { own: x }) : x)); }
-  replaceChildren(...k) { this.own = ""; this.kids = []; this.append(...k); writes++; }
-  setAttribute(k, v) { this.attrs[k] = v; }
-  querySelector() { return this.use ??= new E(); }
-  querySelectorAll() { return buttons; }
-}
-globalThis.document = { createElement: () => new E() };
-const buttons = ["prev", "toggle", "next", "stop", "resync"].map((cast) => Object.assign(new E(), { dataset: { cast } }));
-const all = { "now-toggle": buttons[1] }, $ = (id) => all[id] ??= new E();
-const card = () => $("now").hidden ? null : {
-  state: $("now-state").textContent, title: $("now-title").textContent,
-  why: $("now-why").hidden ? "" : $("now-why").textContent, failed: $("now").classes.has("failed"),
-  time: $("now-time").hidden ? "" : $("now-time").textContent, bar: !$("now-bar-box").hidden,
-  toggle: $("now-toggle").attrs["aria-label"], buttons: buttons.filter((b) => !b.hidden).map((b) => b.dataset.cast).join(" "),
-  tvs: $("now-group").hidden ? [] : $("now-group").kids.length ? $("now-group").kids.map((k) => k.textContent) : [$("now-group").textContent] };
-`
+	const setup = pageCard
 	const exercise = `
 const [preparing, refused, failed, oneOfTwo, none] = lines, out = [];
 const show = (c) => { showCast(c); out.push(card()); };
@@ -124,3 +100,30 @@ console.log(JSON.stringify(out));
 		}
 	}
 }
+
+// pageCard stands in for the document around the cast card.
+const pageCard = `
+let writes = 0;
+class E {
+  constructor() { this.kids = []; this.own = ""; this.attrs = {}; this.style = {}; this.hidden = false; this.classes = new Set();
+    this.classList = { toggle: (c, on) => { this.classes[on ? "add" : "delete"](c); } }; }
+  set textContent(v) { this.own = String(v); this.kids = []; writes++; }
+  get textContent() { return this.own + this.kids.map((k) => k.textContent).join(""); }
+  set innerHTML(_) { throw new Error("text from outside went in as HTML"); }
+  insertAdjacentHTML() { throw new Error("text from outside went in as HTML"); }
+  append(...k) { this.kids.push(...k.map((x) => typeof x === "string" ? Object.assign(new E(), { own: x }) : x)); }
+  replaceChildren(...k) { this.own = ""; this.kids = []; this.append(...k); writes++; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  querySelector() { return this.use ??= new E(); }
+  querySelectorAll() { return buttons; }
+}
+globalThis.document = { createElement: () => new E() };
+const buttons = ["prev", "toggle", "next", "stop", "resync"].map((cast) => Object.assign(new E(), { dataset: { cast } }));
+const all = { "now-toggle": buttons[1] }, $ = (id) => all[id] ??= new E();
+const card = () => $("now").hidden ? null : {
+  state: $("now-state").textContent, title: $("now-title").textContent,
+  why: $("now-why").hidden ? "" : $("now-why").textContent, failed: $("now").classes.has("failed"),
+  time: $("now-time").hidden ? "" : $("now-time").textContent, bar: !$("now-bar-box").hidden,
+  toggle: $("now-toggle").attrs["aria-label"], buttons: buttons.filter((b) => !b.hidden).map((b) => b.dataset.cast).join(" "),
+  tvs: $("now-group").hidden ? [] : $("now-group").kids.length ? $("now-group").kids.map((k) => k.textContent) : [$("now-group").textContent] };
+`

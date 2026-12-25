@@ -149,11 +149,12 @@ func (d *desk) stubCast() {
 	d.File("install/bin/cast", `#!/bin/sh
 tab=$(printf '\t') line=run
 for a; do line="$line$tab$a"; done
+[ "$2" = --stdin ] && line="$line$tab<$(cat)>"
 printf '%s\n' "$line" >>"$HOME/cast-runs"
 `, 0o755)
 }
 
-// castRuns is what the stand-in cast was run with, a run a line.
+// castRuns is what the stand-in cast was run with, a run a line; what came on its stdin is in <>.
 func (d *desk) castRuns() []string {
 	b, _ := os.ReadFile(d.Path("cast-runs"))
 	var out []string

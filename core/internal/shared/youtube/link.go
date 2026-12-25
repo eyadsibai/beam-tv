@@ -36,6 +36,9 @@ func VideoID(s string) string {
 	return ""
 }
 
+// IsID says whether s is a video's id alone, not a link.
+func IsID(s string) bool { return bareRe.MatchString(s) }
+
 func isIDByte(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
 }
@@ -46,7 +49,7 @@ func ParseID(s string) (string, error) {
 	if id := VideoID(s); id != "" {
 		return id, nil
 	}
-	if bareRe.MatchString(s) {
+	if IsID(s) {
 		return s, nil
 	}
 	return "", errors.New(NoVideo(s))

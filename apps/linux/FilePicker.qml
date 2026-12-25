@@ -1,7 +1,7 @@
 import QtQuick
 import Quickshell.Io
 
-// GTK's file chooser (zenity), for videos outside the usual folders. What's picked is cast.
+// GTK's file chooser (zenity), for videos and music outside the usual folders. What's picked is cast.
 Process {
   id: picker
 
@@ -10,9 +10,14 @@ Process {
 
   function open() { if (!running) running = true }
 
+  // What the caster plays, videos then music (IsVideo and isAudioFile). GTK's patterns mind the case.
+  readonly property string mediaPatterns: ["mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "mpg", "mpeg", "wmv", "flv", "ogg",
+      "mp3", "m4a", "aac", "flac", "wav", "oga", "opus", "aif", "aiff", "wma"]
+    .map(function(e) { return "*." + e + " *." + e.toUpperCase() }).join(" ")
+
   property bool exited: false
   command: ["zenity", "--file-selection", "--title=" + words.t("service.browse.title"),
-    "--file-filter=" + words.t("service.browse.videos") + " | *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.ts *.MP4 *.MKV *.MOV",
+    "--file-filter=" + words.t("service.browse.media") + " | " + mediaPatterns,
     "--file-filter=" + words.t("service.browse.all") + " | *"]
   stdout: StdioCollector { id: chosen; waitForEnd: true }
   onRunningChanged: {

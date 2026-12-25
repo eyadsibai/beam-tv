@@ -124,7 +124,7 @@ func NewPlayer(library Library) func(s *Service, stateDir string) player {
 			post: s.Post, log: s.log.line, crash: s.log.crash, positions: positions, library: library,
 			server: server,
 			finder: newFinder(server.port, s.log.line, server.Debug),
-			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink,
+			prep: &preparer{library: library, positions: positions, runtime: s.dir, port: server.port, kind: kindOf, visit: visit, resolve: ResolveLink, sound: ResolveSound,
 				encoders: &Encoders{Log: func(line string) { s.log.line("INFO", line) }}},
 			queueFile: queueIn(stateDir), now: time.Now, nap: time.Sleep,
 			pace: pace{look: time.Second, command: 15 * time.Second, models: time.Minute},
@@ -170,6 +170,9 @@ func (p *queuePlayer) Status() status {
 		Set("position", int(position)).Set("duration", int(p.on.length)).
 		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
+	if p.attempt != nil && p.attempt.video.live() {
+		st.State.Set("live", true)
+	}
 	if p.on.subs || cur.delay != 0 {
 		var loaded subtitleOffset
 		if p.attempt != nil && p.attempt.sent != nil {
@@ -355,7 +358,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			p.start(p.index+1, false, to)
 		}
 	case "prev":
-		if (p.state == "playing" || p.state == "paused") && p.where() > 10 {
+		if (p.state == "playing" || p.state == "paused") && p.where() > 10 && !(p.attempt != nil && p.attempt.video.onlyNow()) {
 			return p.seek("0")
 		}
 		if p.index > 0 {
@@ -462,6 +465,9 @@ func (p *queuePlayer) seek(where string) error {
 	}
 	if p.asked.waits {
 		return refusal("that video is waiting to start; resume it first")
+	}
+	if p.attempt != nil && p.attempt.video.onlyNow() {
+		return refusal(noJumpLive)
 	}
 	to := p.where()
 	if relativeRe.MatchString(where) {

@@ -53,7 +53,6 @@ What you can add:
 | `RIMOKON_E2E_HOST=<address>` | The TV to test, by its IP address as saved in your config. Without it, the first LG in your config. |
 | `RIMOKON_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN), and set a real sleep timer. Needs the TV's MAC saved and an IPv4 address. |
 | `RIMOKON_E2E_SCREENSHOT=1` | Lets it take screenshots of the TV, and run `rimokon peek`. They stay in its scratch folder, which it removes at the end. |
-| On an awake idle TV, `rimokon present <exact TV name> <folder of PNG/JPEG examples>` | Photos display in natural order with correct colours, orientation and aspect ratio. The paused page stays visible for several minutes. Next and previous hold each page. Starting while a foreign cast is playing is refused, and starting another sender during a presentation leaves that sender alone when the terminal issues next or stop. | `stop` in the presentation terminal, or Ctrl-C. Select the previous app or input on the TV. |
 | `RIMOKON_E2E_PUBLIC_YOUTUBE=1` | Lets it play a public YouTube video on the TV, and cast one. These reach YouTube over the internet, and play with sound. |
 | `RIMOKON_E2E_4K=1` | Also casts a 4K60 YouTube video, which Rimokon converts. It is heavy on this computer. Needs `RIMOKON_E2E_PUBLIC_YOUTUBE=1`. |
 | `RIMOKON_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. Needs the TV's Developer Mode token saved (`rimokon devmode fetch` or `rimokon devmode set`). |
@@ -128,6 +127,9 @@ With the TV in standby, check that it stays asleep. Restore the initial state.
 | `rimokon cast <a video of yours>` | It plays smoothly, the whole picture fits, and the sound matches the lips | `rimokon cast stop`: the app from before comes back |
 | `rimokon cast <an album of MP3, M4A and FLAC files>` | Each track plays as sound only, with its title and cover where the TV shows them. Pause, resume, seek, next and prev work, also on the converted FLAC. Note what the TV refuses, gaps between tracks, and whether an LG with its screen off goes on to the next track | `rimokon cast stop`, and turn the screen back on if needed |
 | `rimokon cast 'https://www.youtube.com/watch?v=LXb3EKWsInQ'` (4K60) | Smooth motion, no stutter, colours as on YouTube; `rimokon cast status` counts up | `rimokon cast stop` |
+| `rimokon present <the TV's full name> <a folder with an upright phone photo, a wide one and a PNG>`, then `next` and `prev` | Each photo upright, whole and in its right colours. The page stays for ten minutes without the TV's screensaver or a message over it | `stop`, then the app or input from before |
+| The same with a PDF of small text, turning pages with `rimokon present next` and on the phone's page | The text is sharp, and the next page comes within a few seconds | `rimokon present stop` |
+| During it, cast something to the TV from a phone, then `rimokon present next` | The phone's video stays, and the presentation says that it was replaced | Stop the phone's cast |
 | `rimokon vol up`, then `rimokon vol down` | The TV's volume bar, and the sound one step louder, then back | `rimokon vol <what it was>` |
 | `rimokon notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |
 | `rimokon key right right`, on the Home screen | The focus moves two places right | `rimokon key left left` |

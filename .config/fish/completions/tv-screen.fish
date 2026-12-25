@@ -36,6 +36,7 @@ end
 
 complete -c tv-screen -f
 set -l start 'test -z "$(__tv_screen_sub)"'
+# >>> commands: written from the help, by core/internal/cli/completions_test.go
 complete -c tv-screen -n $start -a on -d 'Wake the TV and stream to it'
 complete -c tv-screen -n $start -a extend -d 'The TV as an extra 4K monitor'
 complete -c tv-screen -n $start -a mirror -d 'The TV shows this screen'
@@ -45,7 +46,8 @@ complete -c tv-screen -n $start -a audio -d 'Audio on the TV or this machine'
 complete -c tv-screen -n $start -a headless -d 'Just the virtual TV monitor'
 complete -c tv-screen -n $start -a status -d 'Off, extend or mirror'
 complete -c tv-screen -n $start -a setup -d 'The one-time setup, guided'
-complete -c tv-screen -n $start -a pair -d "Pair Moonlight: type the TV's PIN here"
+complete -c tv-screen -n $start -a pair -d 'Pair Moonlight: type the TV\'s PIN here'
+# <<< commands
 
 set -l streaming "$start; or __tv_screen_at - on extend mirror toggle"
 complete -c tv-screen -n $streaming -l extend -d 'The TV as an extra monitor'

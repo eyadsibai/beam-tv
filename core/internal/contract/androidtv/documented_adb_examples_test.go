@@ -70,7 +70,7 @@ func TestDocsAuditAndroidAppsSeekTypeClose(t *testing.T) {
 		h.withADB(nil)
 		h.Beam("type", "--adb", "text").Want(0, "", "")
 		h.wantEdits()
-		h.wantADB(append(h.connectCalls(), h.shell("input text text"))...)
+		h.wantTyped("text")
 	})
 }
 
