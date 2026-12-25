@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the Shell tests (Tests/ShellTests) against real commands, and pinned's and ActionError's,
 # and how the app reads the caster's lines (Tests/CastStateTests).
-# macOS only: Shell.swift uses Darwin's process table.
+# macOS only: Child.swift uses Darwin's process table.
 set -euo pipefail
 cd "$(dirname "$0")"
 repetitions=${RIMOKON_SHELLTEST_REPETITIONS:-1}
@@ -11,7 +11,7 @@ if [[ ! $repetitions =~ ^([1-9]|10)$ ]]; then
 fi
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Sources/Beam/ComingUp.swift Tests/ShellTests/main.swift
+swiftc -o "$out/shelltests" Sources/Beam/{Shell,Child,LineProcess,BeamLog,Pin}.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Sources/Beam/ComingUp.swift Tests/ShellTests/main.swift
 # A deliberately stalled case must fail with its own name before the full
 # suite runs. Native Swift CI exercises the watchdog itself on every run.
 witness_status=0

@@ -1,5 +1,5 @@
 // Runs Shell.run and LineProcess against real commands. Built together with
-// Sources/Beam/Shell.swift by macos/test-shell.sh (CI runs it on macOS).
+// its sources by macos/test-shell.sh (CI runs it on macOS).
 import Foundation
 import Darwin
 import Dispatch
