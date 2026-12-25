@@ -83,7 +83,9 @@ func (d *Driver) Remote(ctx context.Context, tty *os.File, out io.Writer) error 
 			}
 		}
 		if key != "" {
-			if err := s.press(ctx, "keypress", key); err != nil {
+			if err := s.press(ctx, "keypress", key); errors.Is(err, device.ErrVolumePolicy) {
+				fmt.Fprintf(out, "\r\n%v\r\n", err) // the next key can still be safe
+			} else if err != nil {
 				return err
 			}
 		}

@@ -83,7 +83,7 @@ Run `rimokon setup` and choose the Roku, or use `rimokon setup <host>` if discov
 - `rimokon remote` opens the terminal remote. Try `rimokon key home`, `rimokon key --hold 1s right` or `rimokon type 'The big race'` with a search box focused.
 - `rimokon apps --all` lists installed channels. Use `rimokon app netflix` or `rimokon youtube VIDEO_ID`. The YouTube app must be installed.
 - On a Roku TV, `rimokon tv input` lists inputs, `rimokon input 2` selects HDMI 2 and `rimokon off` puts the TV in standby. A streaming player stays on. To wake a TV, enable Fast TV Start where available.
-- `rimokon vol up` and `rimokon vol down` send steps. Mute toggles, and unmute uses an up/down step. Roku doesn't report an absolute level. The terminal, bar and Mac remotes use the same TV selection. Select a different TV to cast files.
+- `rimokon vol up` and `rimokon vol down` send steps. Mute toggles, and unmute uses an up/down step. Roku doesn't report an absolute level. During [quiet hours](configuration.md#volume-limits) only turning down works. The terminal, bar and Mac remotes use the same TV selection. Select a different TV to cast files.
 
 Tested with Rimokon's simulator only. A real TV and player still need checks for blocked control, wake from standby, app IDs, held keys and focused text.
 

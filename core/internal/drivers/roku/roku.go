@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -118,11 +119,19 @@ func (d *Driver) endpointAt(host string) (*session, error) {
 			return nil, device.Errorf(device.ErrCantDo, "Roku api_port must be from 1 to 65535")
 		}
 	}
-	return &session{
-		d: d, host: host,
-		base:   (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(port))}).String(),
-		client: newHTTPClient(netdial.Dialer{Timeout: requestTimeout}.DialContext),
-	}, nil
+	s := &session{
+		d: d, host: host, audioSettings: device.KeptAudioSettings(),
+		base: (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(port))}).String(),
+	}
+	s.client = newHTTPClient(func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := netdial.Dialer{Timeout: requestTimeout}.DialContext(ctx, network, address)
+		if err == nil {
+			at, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+			s.reached.Store(at)
+		}
+		return conn, err
+	})
+	return s, nil
 }
 
 func (s *session) request(ctx context.Context, method, path string, query url.Values, target any) error {
@@ -182,6 +191,14 @@ type session struct {
 	host, base string
 	info       rokuecp.Info
 	client     *http.Client
+
+	reached       atomic.Value // the address that answered, a string
+	audioSettings *device.AudioPolicySettings
+}
+
+// WarnOnInvalidConfig has rimokon pipe told when config.toml can't be read (device.SettingsWarner).
+func (s *session) WarnOnInvalidConfig(w io.Writer, prefix string) {
+	s.audioSettings.WarnOnInvalidConfig(w, prefix)
 }
 
 func (d *Driver) Connect(ctx context.Context, _ device.PairMode) (device.Session, error) {

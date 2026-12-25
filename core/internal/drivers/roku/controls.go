@@ -39,6 +39,11 @@ func (d *Driver) CheckKeys(ks []device.Key) error {
 	return nil
 }
 func (s *session) press(ctx context.Context, action, key string) error {
+	return s.withinLimits(ctx, key, func() error { return s.checkedKey(ctx, action, key) })
+}
+
+// checkedKey sends key to the receiver this session began with, whatever the volume limits.
+func (s *session) checkedKey(ctx context.Context, action, key string) error {
 	if _, err := s.currentReceiver(ctx); err != nil {
 		return err
 	}
@@ -70,7 +75,10 @@ func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Dura
 	if _, err := s.currentReceiver(ctx); err != nil {
 		return err
 	}
-	downErr := s.pressKey(ctx, "keydown", name)
+	if err := s.mayHold(ctx, name); err != nil {
+		return err
+	}
+	downErr := s.withinLimits(ctx, name, func() error { return s.pressKey(ctx, "keydown", name) })
 	// An explicit refusal says the key was not accepted. A lost response is
 	// ambiguous, so still release on the same ECP origin.
 	if downErr != nil && !errors.Is(downErr, device.ErrUnreachable) && ctx.Err() == nil {
@@ -86,7 +94,7 @@ func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Dura
 	}
 	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	upErr := s.press(release, "keyup", name)
+	upErr := s.checkedKey(release, "keyup", name)
 	if downErr != nil {
 		return downErr
 	}
@@ -116,10 +124,12 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 	if on {
 		return s.press(ctx, "keypress", "VolumeMute")
 	}
-	if err := s.press(ctx, "keypress", "VolumeUp"); err != nil {
-		return err
-	}
-	return s.press(ctx, "keypress", "VolumeDown")
+	return s.withinLimits(ctx, "VolumeUp", func() error {
+		if err := s.checkedKey(ctx, "keypress", "VolumeUp"); err != nil {
+			return err
+		}
+		return s.checkedKey(ctx, "keypress", "VolumeDown")
+	})
 }
 
 func (s *session) Media(ctx context.Context, action string) error {
