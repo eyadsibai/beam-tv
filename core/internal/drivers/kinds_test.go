@@ -164,22 +164,30 @@ func TestPaired(t *testing.T) {
 		{"samsung", []string{"den.samsung-token"}},
 		{"androidtv", []string{"androidtv-cert.pem", "androidtv-key.pem"}},
 	} {
-		for _, f := range c.files {
-			if is, known := device.Paired(c.kind, "den"); is || !known {
-				t.Errorf("%s without %s: %v %v", c.kind, f, is, known)
-			}
-			path := filepath.Join(filepath.Dir(pair.Path("lg", "den", "client-key")), f)
-			for _, data := range []string{"", "a key"} {
-				if is, _ := device.Paired(c.kind, "den"); is {
-					t.Errorf("%s: %s is empty or missing", c.kind, f)
-				}
-				if err := pair.Save(path, data); err != nil {
-					t.Fatal(err)
-				}
+		at := func(f string) string { return filepath.Join(filepath.Dir(pair.Path("lg", "den", "client-key")), f) }
+		says := func(want bool, when string) {
+			t.Helper()
+			if is, known := device.Paired(c.kind, "den"); is != want || !known {
+				t.Errorf("%s, %s: %v %v", c.kind, when, is, known)
 			}
 		}
-		if is, known := device.Paired(c.kind, "den"); !is || !known {
-			t.Errorf("%s with its keys: %v %v", c.kind, is, known)
+		says(false, "with no keys")
+		for _, f := range c.files {
+			must(t, pair.Save(at(f), "a key"))
+		}
+		says(true, "with its keys")
+		for _, f := range c.files { // each on its own is needed, with the others there
+			must(t, os.Remove(at(f)))
+			says(false, "without "+f)
+			must(t, os.Mkdir(at(f), 0o700))
+			must(t, os.WriteFile(filepath.Join(at(f), "x"), nil, 0o600))
+			says(false, "a folder for "+f)
+			must(t, os.Remove(filepath.Join(at(f), "x")))
+			must(t, os.Remove(at(f)))
+			must(t, pair.Save(at(f), ""))
+			says(false, "an empty "+f)
+			must(t, pair.Save(at(f), "a key"))
+			says(true, "with "+f+" again")
 		}
 		if is, _ := device.Paired(c.kind, "attic"); is != (c.kind == "androidtv") {
 			t.Errorf("%s: another TV is paired: %v", c.kind, is)
