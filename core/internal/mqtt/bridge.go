@@ -35,6 +35,7 @@ type Bridge struct {
 	connected    func()
 	notify       func(string)
 	pending      []string
+	refused      map[string]time.Time // when each command topic was last reported
 	Availability string
 }
 

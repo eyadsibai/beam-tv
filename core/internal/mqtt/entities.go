@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const root = "rimokon"
@@ -91,6 +92,7 @@ func (x *Bridge) build(session string) {
 	x.fields = nil
 	x.commands = map[string]entity{}
 	x.observed = map[string]string{}
+	x.refused = map[string]time.Time{}
 	installation := x.manifest.Installation
 	x.Availability = root + "/" + installation + "/available"
 	for i, t := range x.targets {
