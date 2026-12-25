@@ -15,9 +15,13 @@ alone: explain vol
     speaker, box, unknown, first_speaker, configured, unsupported
     the selected speaker has an unknown kind
 alone: explain vol 20
-  sonos heos musiccast denon-avr:
+  sonos heos musiccast:
     exit 0, vol vol, complete
     speaker, box, <kind>, first_speaker, configured, supported
+  denon-avr:
+    exit 2, vol vol
+    speaker, box, <kind>, first_speaker, configured, unsupported
+    receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps, with an explicit + above 0 dB)
   toaster:
     exit 1, vol vol
     speaker, box, unknown, first_speaker, configured, unsupported
@@ -94,9 +98,13 @@ linked to a TV: explain vol
     speaker, box, unknown, linked, configured, unsupported
     the selected speaker has an unknown kind
 linked to a TV: explain vol 20
-  sonos heos musiccast denon-avr:
+  sonos heos musiccast:
     exit 0, vol vol, complete
     speaker, box, <kind>, linked, configured, supported
+  denon-avr:
+    exit 2, vol vol
+    speaker, box, <kind>, linked, configured, unsupported
+    receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps, with an explicit + above 0 dB)
   toaster:
     exit 1, vol vol
     speaker, box, unknown, linked, configured, unsupported

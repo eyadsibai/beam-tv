@@ -82,7 +82,9 @@ rimokon -s avr speaker input TV
 rimokon -s avr speaker mode DIRECT
 ```
 
-Volume reads show the receiver's real dB level. Absolute writes require the `dB` suffix and half-decibel steps from -79.5dB to +18dB, or `min`. Choose a suitable level for your speakers. The receiver's own upper limit may be lower. Up and down move half a dB. A reported minimum is printed as `minimum`. Percentage commands and desktop percentage sliders cannot set the receiver's level. JSON status includes `volume: null`, native `volume_db` (numeric dB or null), `volume_minimum`, `power`, `input` and `sound_mode`.
+Volume reads show the receiver's real dB level. Absolute writes require the `dB` suffix and half-decibel steps from -79.5dB to +18dB, or `min`. Above 0 dB, type the plus sign explicitly. For example, `vol 5dB` is refused because a missing minus sign could cause a sudden jump in volume. Check whether you mean `vol -5dB` or `vol +5dB`. Both `0dB` and `-0dB` set the reference level.
+
+Choose a suitable level for your speakers. The receiver's own upper limit may be lower. Up and down move half a dB. A reported minimum is printed as `minimum`. Percentage commands and desktop percentage sliders cannot set the receiver's level. JSON status includes `volume: null`, native `volume_db` (numeric dB or null), `volume_minimum`, `power`, `input` and `sound_mode`.
 
 To opt in to linked wake and input selection, use a literal IP address for the receiver. For the TV, use a literal IP address or an explicit CEC adapter and logical address. Ordinary receiver commands also support a hostname, which Rimokon resolves once before selecting its connection. Use the TV's speaker fields and the receiver's own table.
 

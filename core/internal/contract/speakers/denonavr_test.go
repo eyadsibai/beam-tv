@@ -5,6 +5,7 @@ package speakers
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -256,5 +257,48 @@ func TestDenonPlansUseOnlyTheSelectedReceiver(t *testing.T) {
 	r := h.Beam("speaker", "power", "off")
 	if r.Code == 0 || !strings.Contains(r.Err, "-s") || len(sim.State().Calls) != 0 {
 		t.Fatalf("ambiguous power chose a receiver: %d %s %v", r.Code, r.Err, sim.State().Calls)
+	}
+}
+
+func TestReceiverPositiveDBNeedsExplicitPlus(t *testing.T) {
+	h, sim, table := newDenon(t)
+	tv, err := roku.Start(roku.Options{Host: sim.Host(), Port: roku.FreePort, SSDPPort: roku.FreePort})
+	must(t, err)
+	t.Cleanup(func() { must(t, tv.Close()) })
+	h.ConfigTOML(fmt.Sprintf("default='box'\n[tv.box]\nkind='roku'\nhost='%s'\napi_port=%d\nspeaker='avr'\n", tv.Host(), tv.Port()) + table)
+	for _, args := range [][]string{
+		{"vol", "5dB"}, {"-s", "avr", "vol", "15dB"}, {"-t", "box", "volume", "0.5dB"},
+		{"explain", "vol", "5dB"}, {"explain", "--json", "-s", "avr", "vol", "5dB"},
+	} {
+		before := len(sim.State().Calls)
+		result := h.Run("rimokon", args...)
+		n := strings.TrimSuffix(args[len(args)-1], "dB")
+		hint := fmt.Sprintf("above 0 dB needs a plus: vol +%sdB (did you mean -%sdB?)", n, n)
+		if result.Code != 2 || !strings.Contains(result.Err+result.Out, hint) || len(sim.State().Calls) != before {
+			t.Errorf("%v: code %d, output %q, receiver calls %v", args, result.Code, result.Err+result.Out, sim.State().Calls[before:])
+		}
+	}
+	for _, tc := range []struct {
+		arg   string
+		level int
+	}{{"+5dB", 170}, {"0dB", 160}, {"-0dB", 160}, {"0.0dB", 160}, {"-5dB", 150}} {
+		h.Run("rimokon", "-s", "avr", "vol", tc.arg).Want(0, "", "")
+		want(t, tc.arg, sim.State().Volume, tc.level)
+	}
+}
+
+func TestSceneRefusesUnsignedPositiveDBBeforeFirstStep(t *testing.T) {
+	h, sim, _ := newDenon(t)
+	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
+	for _, line := range []string{"vol 5dB", "-s avr volume 5dB"} {
+		h.File("config/beam/scenes/movie", "mute\n"+line+"\n", 0o600)
+		r := h.Run("rimokon", "movie")
+		if r.Code == 0 || !strings.Contains(r.Err, "above 0 dB needs a plus: vol +5dB (did you mean -5dB?)") || len(sim.State().Calls) != 0 {
+			t.Fatalf("%s: %d %q, calls %v", line, r.Code, r.Err, sim.State().Calls)
+		}
+	}
+	h.File("config/beam/scenes/movie", "-s avr vol +5dB\n", 0o600)
+	if r := h.Run("rimokon", "movie"); r.Code != 0 || sim.State().Volume != 170 {
+		t.Fatalf("explicit plus in scene: %d %q, volume %d", r.Code, r.Err, sim.State().Volume)
 	}
 }

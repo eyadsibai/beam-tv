@@ -369,6 +369,14 @@ func explainSpeaker(plan planning.Plan, o op, args []string, sp *config.Dict, re
 		plan.Refuse("the selected speaker has an unknown kind")
 		return plan, 1
 	}
+	if o == opVol && device.AboutSpeaker(cfg.Kind).NativeDB && len(args) == 1 && args[0] != "up" && args[0] != "down" {
+		if _, err := parseDB(args[0]); err != nil {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse(err.Error())
+			return plan, 2
+		}
+	}
 	if o == opReceiver {
 		if !device.AboutSpeaker(cfg.Kind).NativeDB || !validReceiverAction(cfg.Kind, args) {
 			target.Capability = "unsupported"

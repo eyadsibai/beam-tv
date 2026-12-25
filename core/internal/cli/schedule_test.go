@@ -163,7 +163,7 @@ adbport=5555
 func TestScheduleRefusesUnreviewedCommands(t *testing.T) {
 	home := sandbox(t, scheduleConfig)
 	s, _ := config.Settings()
-	for _, text := range []string{"off", "-t =liv off", "-t =127.0.0.80 off", "-t =living off --in 5m", "-t =living vol 101", "-s =sound on", "-t =living type SECRET", "-t =living app https://example.invalid/token", "-t =living app plex --params SECRET", "-t =living scene ../x"} {
+	for _, text := range []string{"off", "-t =liv off", "-t =127.0.0.80 off", "-t =living off --in 5m", "-t =living vol 101", "-s =sound vol 5dB", "-s =sound on", "-t =living type SECRET", "-t =living app https://example.invalid/token", "-t =living app plex --params SECRET", "-t =living scene ../x"} {
 		if _, err := compileSchedule(s, schedule.Selection{}, strings.Fields(text)); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Errorf("unsafe scheduling accepted or exposed: %q error %v", text, err)
 		}

@@ -101,6 +101,7 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon vol [N|up|down]     volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
                               Denon/Marantz IP Control: vol -35.5dB, min, up or down
+                              Above 0 dB, write the plus sign: vol +5dB
   rimokon mute | unmute       mute or unmute the TV or linked speaker
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)

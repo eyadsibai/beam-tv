@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -12,22 +13,25 @@ import (
 )
 
 const receiverUsage = "usage: rimokon speaker power on|off | input TV|CD|GAME|... | mode DIRECT|STEREO|..."
-const dbUsage = "receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps)"
+const dbUsage = "receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps, with an explicit + above 0 dB)"
 
 var dbPattern = regexp.MustCompile(`^[+-]?[0-9]{1,2}(?:\.[05])?dB$`)
 
-func parseDB(arg string) (device.DecibelVolume, bool) {
+func parseDB(arg string) (device.DecibelVolume, error) {
 	if arg == "min" {
-		return device.DecibelVolume{Minimum: true}, true
+		return device.DecibelVolume{Minimum: true}, nil
 	}
 	if !dbPattern.MatchString(arg) {
-		return device.DecibelVolume{}, false
+		return device.DecibelVolume{}, errors.New(dbUsage)
 	}
 	n, err := strconv.ParseFloat(strings.TrimSuffix(arg, "dB"), 64)
 	if err != nil || n < -79.5 || n > 18 {
-		return device.DecibelVolume{}, false
+		return device.DecibelVolume{}, errors.New(dbUsage)
 	}
-	return device.DecibelVolume{HalfDB: int(n * 2)}, true
+	if n > 0 && !strings.HasPrefix(arg, "+") {
+		return device.DecibelVolume{}, fmt.Errorf("above 0 dB needs a plus: vol +%s (did you mean -%s?)", arg, arg)
+	}
+	return device.DecibelVolume{HalfDB: int(n * 2)}, nil
 }
 
 func (c *speakerCommand) receiverVolume(ctx context.Context, sp device.ReceiverSpeaker, args []string) int {
@@ -47,9 +51,9 @@ func (c *speakerCommand) receiverVolume(ctx context.Context, sp device.ReceiverS
 	case "up", "down":
 		err = sp.StepVolumeDB(ctx, args[0] == "up")
 	default:
-		v, ok := parseDB(args[0])
-		if !ok {
-			return c.usage(dbUsage, 2)
+		v, problem := parseDB(args[0])
+		if problem != nil {
+			return c.usage(problem.Error(), 2)
 		}
 		err = sp.SetVolumeDB(ctx, v)
 	}

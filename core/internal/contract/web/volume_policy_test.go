@@ -25,6 +25,7 @@ quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 	w.Beam("vol").Want(0, "volume:  12 \n", "Accept the pairing prompt on the TV...\n")
 	sim.Set(map[string]any{"volume": 25})
 	w.start(startWeb{})
+	w.refused("volume", object{"step": "5dB"})
 	r := w.api("volume", object{"step": "up"})
 	equals(t, r["ok"], false)
 	if !strings.Contains(r["error"].(string), "volume limit is 25 right now") {
