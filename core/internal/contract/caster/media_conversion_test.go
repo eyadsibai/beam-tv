@@ -420,26 +420,17 @@ func TestMediaConvertsHDRBeforeServingTheVideo(t *testing.T) {
 	}
 }
 
-func TestMediaMissingToneMappingStopsBeforeLoadingTheTV(t *testing.T) {
+func TestMediaHDRPlaysWithoutTheToneMappingFilters(t *testing.T) {
 	f := newFixture(t)
 	hdr := mediaInfo(mediaMKV, "hevc", "aac", mediaPixmap("yuv420p10le"), func(v object) { v["color_transfer"] = "arib-std-b67" })
-	file := f.video("hlg.mkv", nil, hdr)
 	f.setPlan(object{"filters": []string{"zscale", "tonemap_opencl"}})
-	f.ok("play", file, "--transcode")
-	f.Until("the plan to fail before a TV load", func() bool {
-		state := f.status()
-		if state["state"] == "playing" || len(f.actions()) != 0 {
-			t.Fatalf("sent unsupported conversion to the TV: %v", f.actions())
-		}
-		if state["state"] != "error" {
-			return false
-		}
-		msg, _ := state["message"].(string)
-		if !strings.Contains(msg, "zscale") || !strings.Contains(msg, "tonemap") || !strings.Contains(msg, "SDR") {
-			t.Fatalf("no usable advice: %q", msg)
-		}
-		return true
-	})
+	mediaPlay(f, object{"mode": "stream"}, f.video("hlg.mkv", nil, hdr), "--transcode")
+	if graph := afterArg(t, f.conversion(0), "-vf")[0]; strings.Contains(graph, "zscale") || strings.Contains(graph, "tonemap") {
+		t.Fatalf("used filters that this ffmpeg lacks: %s", graph)
+	}
+	if log := f.beamText(); !strings.Contains(log, "colours will look dull") || !strings.Contains(log, "zscale and tonemap") {
+		t.Fatalf("the log doesn't say why its colours are dull: %s", log)
+	}
 }
 
 func TestMediaDLNAExplicitTranscode(t *testing.T) {

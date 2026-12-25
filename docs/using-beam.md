@@ -302,24 +302,18 @@ Finding the player and fetching the video are separate steps. Your firewall stil
 
 ### HDR when casting
 
-Use `rimokon cast --plan movie.mkv` to see which TVs need HDR to SDR
-conversion. The plan reads the tags in the file and works offline. A TV
-that plays the file directly gets the original HDR picture. Repacking the
-file or converting only the sound keeps HDR too.
+A TV that can play an HDR video as it is gets it as it is, also when Rimokon repackages it or converts only its sound. `rimokon cast --plan movie.mkv` says, without asking the TV, whether the picture has to be encoded again.
 
-When Rimokon encodes the picture, it maps HDR highlights and colours to
-standard brightness and colour (SDR, BT.709), up to 1080p. It recognises
-PQ (including HDR10) and HLG. Ten bits alone don't tell you it's HDR.
-For web links, the selected video must identify its format as HDR10,
-HDR10+ or HLG. Rimokon leaves an unknown transfer alone.
+When it has to be:
 
-If the TV plays the file but the picture looks dim or grey, try
-`rimokon cast --transcode movie.mkv` to convert it. The file stays as it
-is. This needs [FFmpeg](install.md) with the `zscale` and `tonemap`
-filters. If either is missing, install a build with both or use an SDR
-copy. Even with a hardware encoder, the processor does the brightness
-and colour conversion. A slower computer may struggle to keep up with
-4K or high frame rates.
+- **It stays HDR** when a TV gets it over DLNA and your graphics card encodes HEVC (up to 4K).
+- **It's mapped to SDR**, at 1080p at most, on a Cast device, on a computer without such a graphics card, and with `--transcode`. Its brightness and colours are fitted to an ordinary picture, so it doesn't look grey.
+
+If a video plays but looks dim or grey, your TV may not show HDR: try `rimokon cast --transcode movie.mkv`. The file stays as it is.
+
+Mapping needs an [FFmpeg](install.md) with the `zscale` and `tonemap` filters. Without them the video still plays, with dull colours, and `rimokon logs` says why. The processor does this work, even with a hardware encoder, so a slow computer may not keep up.
+
+Rimokon goes by what the video says of itself: PQ (HDR10, HDR10+) or HLG. A Dolby Vision link that names neither is left alone.
 
 ### Subtitle timing and recent plays
 

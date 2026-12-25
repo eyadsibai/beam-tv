@@ -269,8 +269,11 @@ func mediaDecision(job Job, t Target) (mode, reason string) {
 	if slices.Contains(r.Convert.Video, "copy") && (job.Info.first("audio") == nil || slices.Contains(r.Convert.Audio, "copy")) {
 		return "repackage", "the video and audio can be copied into a supported stream container"
 	}
-	if r.Convert.ToneMap {
-		return "convert", "map HDR to SDR for the encoded picture (ffmpeg needs zscale and tonemap)"
+	if r.Convert.mapped() {
+		if job.Transcode || t.Cast {
+			return "convert", "the HDR picture is mapped to SDR (with an ffmpeg that has zscale and tonemap)"
+		}
+		return "convert", "the HDR picture needs another encoding: it stays HDR with a graphics card that encodes HEVC, and is mapped to SDR otherwise"
 	}
 	if job.Transcode {
 		return "convert", "conversion was requested"

@@ -128,7 +128,7 @@ type Conversion struct {
 	Program  string   // the ffmpeg that can read it, "" for the PATH's
 	Live     bool     // it can't be started further in
 	MP4      bool     // in fragments, for a Cast device; else Matroska
-	ToneMap  bool     // the picture is decoded from HDR and sent as SDR
+	ToneMap  string   // toneMapFilter's, in Video or Fallback or both, for an HDR picture
 	Music    bool     // only the audio track, in an MP3 stream
 	Pre      []string // the encoder's device, before the inputs
 	Video    []string
@@ -181,9 +181,6 @@ func (c *Conversion) Args(at float64, onCPU bool) []string {
 		sound = "1:a:0?"
 	}
 	args = slices.Concat(args, []string{"-map", "0:v:0", "-map", sound}, video, c.Audio)
-	if c.ToneMap {
-		args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv")
-	}
 	if c.MP4 { // in fragments, playable as they arrive
 		return append(args, "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1")
 	}
@@ -229,7 +226,7 @@ func Prepare(j Job, t Target, encoder func() *Encoder) Ready {
 	if fast {
 		fps = t.MaxFPS
 	}
-	c.encode(v, t, fps, encoder())
+	c.encode(v, t, fps, encoder(), j.Transcode)
 	return Ready{Convert: c}
 }
 
@@ -248,7 +245,9 @@ func copies(v *Stream, cast bool) bool {
 // encode sets the conversion's picture: on the graphics card with the CPU to fall back on, or
 // on the CPU. HEVC up to 4K, in 10 bits when it was; H.264 up to 1080p. A Cast device gets
 // 8-bit H.264 that fits its frame, a portrait video too; fps cuts the frame rate to that.
-func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
+// An HDR picture stays one in 10 bits of HEVC, unless sdr asks for one that every TV shows; in
+// 8 bits it's mapped to SDR (toneMapFilter), at 1080p at most, as 4K takes longer than it plays.
+func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder, sdr bool) {
 	scale := ""
 	if t.Cast {
 		height := 1080
@@ -264,19 +263,19 @@ func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
 	if cpuScale == "" {
 		cpuScale = "scale='min(1920,iw)':-2"
 	}
-	if v != nil && (v.Transfer == pq || v.Transfer == hlg) {
-		c.ToneMap = true
-		// Shrink first. Filtering in linear light at 4K takes longer
-		// than playback even before encoding. Keep the receiver's
-		// smaller frame and frame-rate limits on both encode paths.
+	hdr := v != nil && v.Transfer != ""
+	if hdr {
 		if scale == "" {
 			cpuScale = scaleInto(1080)
 		}
-		cpuScale += toneMapFilter(v.Transfer)
-		scale = cpuScale
+		c.ToneMap = toneMapFilter(v.Transfer)
+		cpuScale += c.ToneMap
 	}
 	cpu := []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "20M", "-bufsize", "40M",
 		"-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", cpuScale}
+	if hdr {
+		cpu = append(cpu, sdrTags...)
+	}
 	if e == nil {
 		c.Video = cpu
 		return
@@ -287,13 +286,17 @@ func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
 		name = strings.Replace(name, "hevc_", "h264_", 1)
 	}
 	hevc := strings.HasPrefix(name, "hevc_")
+	sdr = hdr && (sdr || !hevc)
+	if sdr {
+		scale = cpuScale
+	}
 	if scale == "" {
 		scale = "scale='min(1920,iw)':-2"
 		if hevc {
 			scale = "scale='min(3840,iw)':-2"
 		}
 	}
-	tenBit := hevc && !c.ToneMap && v != nil && (strings.Contains(v.PixFmt, "10") || strings.Contains(v.PixFmt, "12"))
+	tenBit := hevc && !sdr && v != nil && (hdr || strings.Contains(v.PixFmt, "10") || strings.Contains(v.PixFmt, "12"))
 	pix, vaapiPix, profile := "yuv420p", "nv12", []string(nil)
 	if tenBit {
 		pix, vaapiPix, profile = "p010le", "p010", []string{"-profile:v", "main10"}
@@ -311,6 +314,9 @@ func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
 	default:
 		c.Video = slices.Concat([]string{"-vf", scale, "-pix_fmt", pix, "-c:v", name}, profile,
 			[]string{"-preset", "p4", "-cq", "21", "-maxrate", "35M", "-bufsize", "70M"})
+	}
+	if sdr {
+		c.Video = append(c.Video, sdrTags...)
 	}
 }
 

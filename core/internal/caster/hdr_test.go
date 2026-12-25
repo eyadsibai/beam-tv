@@ -2,7 +2,6 @@ package caster
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -83,32 +82,6 @@ func TestHDRIgnoresBitDepthAndUnselectedStreams(t *testing.T) {
 		if i.HDR {
 			t.Fatalf("%s side stream mislabelled the movie as HDR", kind)
 		}
-	}
-}
-
-func TestHDRMissingFiltersStopBeforePlayback(t *testing.T) {
-	for _, missing := range []string{"tonemap", "zscale", "both"} {
-		t.Run(missing, func(t *testing.T) {
-			dir, ran := tools(t, map[string]string{"ffmpeg": `echo " .S zscale_extra V->V"
-echo " .S tonemap_opencl V->V"
-`, "ffprobe": `printf '%s\n' '{"format":{"format_name":"matroska"},"streams":[{"codec_type":"video","codec_name":"hevc","color_transfer":"smpte2084"}]}'`})
-			if missing != "both" {
-				other := "zscale"
-				if missing == "zscale" {
-					other = "tonemap"
-				}
-				script(t, dir, "ffmpeg", "echo ' .S "+other+" V->V'")
-			}
-			file := filepath.Join(dir, "movie.mkv")
-			if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			p := &preparer{runtime: t.TempDir(), encoders: &Encoders{looked: true}}
-			_, err := p.prepareFor(t.Context(), item{Kind: "file", Src: file, Transcode: true}, nil, Target{}, 0, true, func(string) {})
-			if err == nil || !strings.Contains(err.Error(), "tonemap") || !strings.Contains(err.Error(), "zscale") {
-				t.Fatal("no actionable advice before the TV gets the movie", err, ran())
-			}
-		})
 	}
 }
 
