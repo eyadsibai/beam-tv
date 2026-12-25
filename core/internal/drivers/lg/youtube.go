@@ -47,12 +47,13 @@ var (
 // can't close (#147).
 var dialApps = map[string]string{youtubeApp: "YouTube"}
 
-// dialWait is how long youtubeScreen takes at most; reattach how many seconds a running
+// dialWait is how long youtubeScreen takes at most; reattach how many polls a running
 // app launched over DIAL again has to name its screen; ytSettle how long a just-started one
 // gets to reach YouTube before it's told what to play (tests shorten them).
 var (
 	dialWait = 45 * time.Second
 	reattach = 10
+	dialTick = time.Second // one poll per second, faster in tests
 	ytSettle = 5 * time.Second
 )
 
@@ -158,7 +159,7 @@ func (s *youtubeStart) timeout() time.Duration {
 //
 // A YouTube started on the TV (its launcher, lgtv app) and then left in the background
 // says "running" over DIAL without a screen id. Launched over DIAL again it re-attaches
-// and names one; if it still doesn't within reattach seconds, it's stopped over DIAL and
+// and names one; if it still doesn't within the reattach window, it's stopped over DIAL and
 // started afresh (#148). Only one that was running before: never one this process
 // launched over DIAL moments ago, which may only be starting.
 func (s *youtubeStart) screen() (string, error) {
@@ -175,7 +176,7 @@ func (s *youtubeStart) screen() (string, error) {
 	}
 	until := s.deadline
 	if stoppable {
-		until = time.Now().Add(time.Duration(reattach) * time.Second)
+		until = time.Now().Add(time.Duration(reattach) * dialTick)
 		if until.After(s.deadline) {
 			until = s.deadline
 		}
@@ -210,7 +211,7 @@ func (s *youtubeStart) launch() error {
 // poll is the screen id once the app runs with one; "" at until.
 func (s *youtubeStart) poll(until time.Time) (string, error) {
 	for time.Now().Before(until) {
-		time.Sleep(max(0, min(time.Second, time.Until(until))))
+		time.Sleep(max(0, min(dialTick, time.Until(until))))
 		st, screen, err := dialYoutubeIn(s.host, s.timeout())
 		if err != nil {
 			return "", err
@@ -241,7 +242,7 @@ func (s *youtubeStart) stop() error {
 		if now != "running" {
 			break
 		}
-		time.Sleep(max(0, min(time.Second, s.left())))
+		time.Sleep(max(0, min(dialTick, s.left())))
 	}
 	return nil
 }

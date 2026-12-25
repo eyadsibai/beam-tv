@@ -132,7 +132,8 @@ func (p *queuePlayer) unplayed(silent bool) error {
 		return why
 	}
 	a := p.attempt
-	return unplayed(p.tv.screen.played(), a != nil && a.sent != nil && a.sent.Reached(), silent)
+	ours := a == nil || a.video == nil || a.video.app == "" && a.video.remote == ""
+	return unplayed(p.tv.screen.played(), ours, a != nil && a.sent != nil && a.sent.Reached(), silent)
 }
 
 // heeds goes by a TV that plays, is paused or loads, once that belongs to what it was last told: its

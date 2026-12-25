@@ -198,7 +198,7 @@ func TestScreenTVOffBeforeUsage(t *testing.T) {
 	} {
 		h.Beam(args...).WantMatch(1, "", unreachable(h.host))
 	}
-	h.Beam("pair").WantMatch(1, "", unreachable(h.host)+regexp.QuoteMeta("The TV's address answers, but refuses the remote's port.\n"+
+	h.Beam("pair").WantMatch(1, "", strings.Replace(unreachable(h.host), ` Is it on\? Try: rimokon on`, "", 1)+regexp.QuoteMeta("The TV's address answers, but refuses the remote's port.\n"+
 		"Likely: LG Connect Apps (or Mobile TV On) is off, or the TV is in standby.\nTry: turn the TV on, then check that setting under Network.\n"))
 }
 

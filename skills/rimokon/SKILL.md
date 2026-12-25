@@ -13,6 +13,8 @@ On Ubuntu, Debian and Fedora there are `.deb` and `.rpm` packages on the release
 
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimokon mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-rimokon-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 
+When the user asks how to set up another AI assistant, `rimokon agents` shows installed copies. `rimokon agents install` adds or updates this skill and prints MCP settings. Ask before installing or removing anything. Codex, Gemini CLI and OpenCode share a copy, so `rimokon agents remove codex` affects all three.
+
 ## First, look
 
 | Command | What it gives |

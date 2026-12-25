@@ -24,17 +24,17 @@ func TestYoutubeScreenWithAnAwkwardTV(t *testing.T) {
 	}{
 		"app exited just before DELETE": {tv: &fakeDIAL{running: true, goneOn: "DELETE"}, wait: 20 * time.Second,
 			screen: "screen3", got: []string{"POST", "DELETE", "POST"}},
-		"missing run, relaunched app never gives a screen": {tv: &fakeDIAL{running: true, goneOn: "DELETE", noScreen: true}, wait: 3 * time.Second,
+		"missing run, relaunched app never gives a screen": {tv: &fakeDIAL{running: true, goneOn: "DELETE", noScreen: true}, wait: 3 * testDialTick,
 			err: noScreen, got: []string{"POST", "DELETE", "POST"}},
 		"missing GET endpoint":  {tv: &fakeDIAL{goneOn: "GET"}, wait: 20 * time.Second, err: missing, got: []string{}},
 		"missing POST endpoint": {tv: &fakeDIAL{goneOn: "POST"}, wait: 20 * time.Second, err: missing, got: []string{"POST"}},
 		"launched here long ago, it may be stopped": {tv: &fakeDIAL{running: true}, ago: 2 * dialWait, wait: 20 * time.Second,
 			screen: "screen3", got: []string{"POST", "DELETE", "POST"}},
-		"one that wasn't running isn't stopped": {tv: &fakeDIAL{noScreen: true}, wait: 3 * time.Second,
+		"one that wasn't running isn't stopped": {tv: &fakeDIAL{noScreen: true}, wait: 3 * testDialTick,
 			err: noScreen, got: []string{"POST"}},
 		"the screen it had before it stopped isn't one": {tv: &fakeDIAL{running: true, screen: "new", stale: 2}, wait: 20 * time.Second,
 			screen: "new", got: []string{"POST"}},
-		"stopped, but it runs on: not launched again": {tv: &fakeDIAL{running: true, noScreen: true, stays: true}, wait: 3 * time.Second,
+		"stopped, but it runs on: not launched again": {tv: &fakeDIAL{running: true, noScreen: true, stays: true}, wait: 3 * testDialTick,
 			err: noScreen, got: []string{"POST", "DELETE"}},
 		"it won't launch":                {tv: &fakeDIAL{noPOST: true}, wait: 20 * time.Second, err: cantReach, got: []string{"POST"}},
 		"no answer after the launch":     {tv: &fakeDIAL{after: 1}, wait: 20 * time.Second, err: cantReach, got: []string{"POST"}},
@@ -59,7 +59,7 @@ func TestYoutubeScreenWithAnAwkwardTV(t *testing.T) {
 			if got := c.tv.requests(); !reflect.DeepEqual(got, c.got) {
 				t.Errorf("DIAL got %q", got)
 			}
-			if took := time.Since(start); took > c.wait+2*time.Second {
+			if took := time.Since(start); took > c.wait+2*testDialTick {
 				t.Errorf("took %v", took)
 			}
 			if _, ok := launched["127.0.0.1"]; c.tv.noPOST && ok {
