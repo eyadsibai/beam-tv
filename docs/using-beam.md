@@ -97,6 +97,7 @@ On an LG TV that has just woken, casting retries renderer discovery within a min
 - **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was. A jump made while the video is starting waits until it plays, and the command has ended by then. If the TV refuses it, the video plays from its start, and `rimokon cast status` and the Linux app's Cast window say `The TV didn't take the jump to 3:20` until your next command. It's the same for the place a video was to resume from, which stays saved until the video has come past it.
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
 - **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
+- **Somebody else's video:** if another phone or computer starts a video on the TV while the queue's next one is being prepared, theirs plays on. The queue stops there, and `rimokon cast status` says `Something else was started on the TV`. A video you ask for (`rimokon cast FILE`, `next`) still replaces what's on. Over DLNA, Rimokon can only see what was sent to the TV's player, not what plays in one of the TV's own apps.
 
 ### When a TV changes address
 
@@ -129,7 +130,7 @@ On the next cast, Rimokon gives that location one second to reply while starting
 
 If the device ID changes after a reset or a replacement, Rimokon ignores the saved location. A fresh search at the configured address can identify the player and update the saved entry.
 
-Finding the player and fetching the video are separate steps. Your firewall still has to let the TV reach the casting port on this computer. Run `rimokon doctor` to check the route and firewall.
+Finding the player and fetching the video are separate steps. Your firewall still has to let the TV reach the casting port on this computer. Run `rimokon doctor` to check the route and firewall. With `CAST_HOST` set, `rimokon firewall` lets that address in for casting, whichever TV is picked; the wireless screen's ports stay the picked TV's.
 
 ### Subtitle timing and recent plays
 
@@ -182,7 +183,7 @@ A broadcast plays one video, a file or a link, on several TVs at once, whatever 
 
 Each TV is reached its own way: LG, Samsung, Android TV and other DLNA TVs over DLNA, and a Chromecast or a Google TV with Chromecast built-in over Google Cast. A TV over HDMI-CEC can't take a video, so it's skipped, and said so. A TV that's off is woken where its kind can be (LG, Samsung, Android TV); one that still doesn't answer, or refuses the video, is listed as failed, and the others play on.
 
-A file the TVs can play directly goes to each of them as it is. When conversion is needed, the DLNA TVs share one converted stream and the Google Cast TVs share another, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
+A file the TVs can play directly goes to each of them as it is. When conversion is needed, the DLNA TVs share one converted stream and the Google Cast TVs share another, however many there are. A YouTube link opens in the YouTube app of each LG, Samsung, Android and Google Cast TV (pause and resume reach those; seeking reaches a Google Cast one), and the other TVs get it through yt-dlp.
 
 A TV that starts late (one that had to be woken, or was slow to answer) joins where the leader is, not at the start: a file seeks there once it plays, and a converted video gets a conversion of its own from that point, as the shared one has moved on. A TV still getting ready when the broadcast is stopped never starts, and one getting ready while it's paused waits, then joins on resume. If the conversion fails partway, the TVs playing it say so (failed, not finished), and the place is kept for next time.
 
@@ -265,6 +266,7 @@ A computer running a systemd user manager can run an action at the same local ti
 rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off
 rimokon schedule add daily 08:00 --zone Europe/London -s '=kitchen' vol 20
 rimokon schedule add weekends 20:00 --zone Europe/London -t '=living' scene movie
+rimokon schedule add daily 20:50 --zone Europe/London -t '=living' message "Bedtime in 10 minutes"
 rimokon schedule list
 rimokon schedule list --json
 rimokon schedule disable ID
@@ -275,7 +277,7 @@ rimokon schedule remove ID
 
 Use exact saved device names. `-t '=living' vol 20` sets the TV's own volume. Use `-s '=kitchen'` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Rimokon pins each receiver's name, kind and identity, and the contents of all scenes it runs, including nested scenes. A TV with the same known MAC can move to a new address. If either MAC is unknown, the address must agree. The schedule remembers a MAC learned later at the original address. HDMI-CEC must keep its adapter and logical target. The worker checks these identities and scene contents each minute and again before an occurrence. If the receiver or scene changes, the schedule needs review. If the settings file or a scene is missing, the result is `unavailable`. The schedule stays on. Restore the file for the next occurrence. The missed action will not run late. An unsupported saved record is also marked needs review; other schedules keep running. Remove it by ID and add it again after checking the receiver or scene.
 
-The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), and `app NAME` for apps in Rimokon's catalog on LG, Samsung or Android TV. Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Their explicit `wait-tv` steps must total no more than two minutes. Arbitrary text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
+The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), `app NAME` for apps in Rimokon's catalog on LG, Samsung or Android TV, and [`message TEXT`](#scheduled-messages). Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Their explicit `wait-tv` steps must total no more than two minutes. Typed text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
 
 The schedules are kept privately in `$XDG_STATE_HOME/rimokon/schedule` (normally `~/.local/state/rimokon/schedule`). If your folders still have the old name, `rimokon settings move` keeps the schedules enabled and leaves the old name as a link. If a scheduled command is running, wait two minutes and try the move again. The `rimokon-schedule.timer` systemd user timer invokes Rimokon once a minute. Each store is bound to its settings and state folders while any schedule is enabled. Adding a schedule refreshes the worker's executable and PATH in that same profile. To switch profiles, review and disable or remove all the store's schedules first. If the worker unit is missing while schedules are enabled, review and disable those schedules before creating a new worker.
 
@@ -284,6 +286,14 @@ The worker evaluates the current occurrence and allows up to 60 seconds of start
 A successful scheduled off cancels a matching sleep timer that was present before the off action. It leaves other TVs, other settings profiles and any newly replaced timer alone. Older sleep timers without a profile are matched by their saved TV identity. If off was delivered but the matching timer could not be revoked, the schedule reports `off delivered; sleep timer cleanup failed` and logs the schedule ID. Check the listed target and cancel its sleep timer manually if needed. The off action is not replayed.
 
 This suits a computer that stays on. For always-on automation, triggers or more complex conditions consider [Home Assistant](https://github.com/eyadsibai/rimokon/issues/49). Recurring schedules currently require Linux and systemd; the schedule list is available as JSON for future desktop and web integration. macOS acceptance is pending before those UI changes.
+
+#### Scheduled messages
+
+`message TEXT` shows the text full-screen for 15 seconds, as [`rimokon message`](#show-a-full-screen-message) does with its default look. It takes no options, so there's no `--over`: while Rimokon plays something, the message is refused and the occurrence is marked `failed`. Put `--` before text that starts with a dash. The computer needs FFmpeg.
+
+A TV that's off stays off. The last result is then `TV off`, also for a TV that can't be reached, and the next occurrence runs as usual. A message never comes late: an occurrence that was missed is skipped. In a scene, the lines after a message that wasn't shown don't run.
+
+The text is kept only in the private schedule file, and in the scene if it comes from one. `rimokon schedule list` and the log say that it's a message, not what it says.
 
 ### See the TV's screen from the laptop
 

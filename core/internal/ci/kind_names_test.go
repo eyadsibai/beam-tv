@@ -37,9 +37,6 @@ var kindNames = []struct {
 		"caster/takeover.go Service.do: dlna chromecast chromecast",
 		"caster/tv.go tv.cast: chromecast",
 	}},
-	{"a YouTube link cast to several TVs opens in the app of these only (#861)", []string{
-		"caster/member.go member.begin: lg samsung",
-	}},
 	{"the kinds' and speakers' words in rimokon tv, vol and mute: this is their table", []string{
 		"cli/voice.go voices: lg samsung chromecast chromecast dlna dlna cec androidtv androidtv",
 		"cli/speaker.go speakerVoices: sonos sonos heos musiccast",
@@ -62,9 +59,6 @@ var kindNames = []struct {
 	}},
 	{"another TV at the same address: these kinds' drivers go by the MAC address saved, so setup asks and saves the new one", []string{
 		"cli/setup_names.go toldApart: lg samsung",
-	}},
-	{"the kinds whose other address a firewall rule goes by (#855)", []string{
-		"cli/firewall.go letIn: lg dlna chromecast",
 	}},
 	{"MENU opens the settings with panel care on an LG", []string{
 		"cli/test_screen.go command.testScreen: lg",

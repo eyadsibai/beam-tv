@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,6 +200,11 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 				all = append(all, *o)
 			}
 		}
+		if st := c.Receiver(); st.AppID == castv2.MediaReceiver || st.AppID == castv2.YouTubeApp {
+			for _, content := range given(req) {
+				all = append(all, castv2.OurMedia{Transport: st.TransportID, AppSession: st.SessionID, Content: content})
+			}
+		}
 		err := c.StopOurs(ctx, all...)
 		if errors.Is(err, castv2.ErrOtherMedia) {
 			return jsonv.NewObject().Set("left", true), nil
@@ -207,6 +213,8 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 			return nil, mediaFailed(c, "", "stop", "stop", err)
 		}
 		return nil, nil
+	case "others":
+		return jsonv.NewObject().Set("others", others(ctx, c, given(req))), nil
 	case "seek":
 		return nil, media(ctx, c, cmd, func() (string, castv2.Payload, error) {
 			t, err := toFloat(req.Get("t"))
@@ -223,6 +231,36 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 		return nil, (&session{host: s.link.host, c: c}).Mute(ctx, on)
 	}
 	return nil, errors.New("unknown command " + jsonv.Repr(req.Get("cmd")))
+}
+
+// given is what a request says this service had the device play, the newest last.
+func given(req *jsonv.Object) (contents []string) {
+	list, _ := req.Get("given").([]any)
+	for _, x := range list {
+		contents = append(contents, jsonv.Str(x))
+	}
+	return contents
+}
+
+// others is whether what's on the device is known to be another sender's: another app, or a video in the
+// media player that isn't one of these. YouTube's app goes on to another video by itself, so there, after
+// one of ours, it isn't known.
+func others(ctx context.Context, c *castv2.Conn, ours []string) bool {
+	st := c.Receiver()
+	switch {
+	case st.TransportID == "" || st.AppID == castv2.Backdrop:
+		return false
+	case st.AppID == castv2.YouTubeApp && len(ours) > 0 && !strings.Contains(ours[len(ours)-1], "/"):
+		return false
+	case st.AppID != castv2.MediaReceiver:
+		return true
+	}
+	on, err := c.OnMedia(ctx, st)
+	if err != nil { // then by what the device last said of its own accord
+		ms, _ := c.Media(st.TransportID)
+		on = []string{ms.ContentID}
+	}
+	return slices.ContainsFunc(on, func(content string) bool { return content != "" && !slices.Contains(ours, content) })
 }
 
 // status is the device's state, in DLNA's words, as far as it's about what we sent it.
