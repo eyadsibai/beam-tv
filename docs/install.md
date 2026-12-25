@@ -45,6 +45,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `bash` ≥ 4 | checkout installer only (macOS ships 3.2) | `bash` | `bash` | — |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
 | FFmpeg with libass | optional: [a full-screen message](using-beam.md#show-a-full-screen-message) on the TV | `ffmpeg` | `ffmpeg-full`, beside `ffmpeg` | `ffmpeg-headless` |
+| FFmpeg with `zscale` and `tonemap` | optional: [HDR to SDR when converting video](using-beam.md#hdr-when-casting) | Check `ffmpeg -filters` | Check `ffmpeg -filters` | Check `ffmpeg -filters` |
 | `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
 | `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN, and the doctor's check of the route to the TV | `iproute2` | built in | `iproute2` (optional) |
 | `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |

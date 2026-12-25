@@ -253,6 +253,27 @@ If the device ID changes after a reset or a replacement, Rimokon ignores the sav
 
 Finding the player and fetching the video are separate steps. Your firewall still has to let the TV reach the casting port on this computer. Run `rimokon doctor` to check the route and firewall. With `CAST_HOST` set, `rimokon firewall` lets that address in for casting, whichever TV is picked; the wireless screen's ports stay the picked TV's.
 
+### HDR when casting
+
+Use `rimokon cast --plan movie.mkv` to see which TVs need HDR to SDR
+conversion. The plan reads the tags in the file and works offline. A TV
+that plays the file directly gets the original HDR picture. Repacking the
+file or converting only the sound keeps HDR too.
+
+When Rimokon encodes the picture, it maps HDR highlights and colours to
+standard brightness and colour (SDR, BT.709), up to 1080p. It recognises
+PQ (including HDR10) and HLG. Ten bits alone don't tell you it's HDR.
+For web links, the selected video must identify its format as HDR10,
+HDR10+ or HLG. Rimokon leaves an unknown transfer alone.
+
+If the TV plays the file but the picture looks dim or grey, try
+`rimokon cast --transcode movie.mkv` to convert it. The file stays as it
+is. This needs [FFmpeg](install.md) with the `zscale` and `tonemap`
+filters. If either is missing, install a build with both or use an SDR
+copy. Even with a hardware encoder, the processor does the brightness
+and colour conversion. A slower computer may struggle to keep up with
+4K or high frame rates.
+
 ### Subtitle timing and recent plays
 
 For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`

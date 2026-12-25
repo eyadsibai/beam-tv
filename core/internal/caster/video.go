@@ -22,6 +22,7 @@ type Stream struct {
 	Type            string // video, audio or subtitle
 	Codec           string // as ffprobe names it, "" when unknown
 	PixFmt          string
+	Transfer        string  // a recognised PQ or HLG transfer, otherwise empty
 	Width, Height   int     // 0 when unknown
 	FPS             float64 // frames a second, 0 when unknown
 	Default         bool    // played unless another is picked
@@ -90,8 +91,16 @@ func infoOf(o *py.Object) Info {
 			PixFmt: text(s.Get("pix_fmt")), FPS: frameRate(s), Default: py.Truthy(py.AsObject(s.Get("disposition")).Get("default")),
 			AttachedPicture: py.Truthy(py.AsObject(s.Get("disposition")).Get("attached_pic"))}
 		st.Width, st.Height = size(s)
-		if st.Type == "video" && (s.Get("color_transfer") == "smpte2084" || s.Get("color_transfer") == "arib-std-b67") {
-			i.HDR = true
+		if st.Type == "video" && !st.AttachedPicture {
+			// Match the picture mapped as 0:v:0. A later HDR track must
+			// never change the brightness of the selected SDR stream.
+			switch text(s.Get("color_transfer")) {
+			case pq, hlg:
+				st.Transfer = text(s.Get("color_transfer"))
+				if i.first("video") == nil {
+					i.HDR = true
+				}
+			}
 		}
 		i.Streams = append(i.Streams, st)
 	}

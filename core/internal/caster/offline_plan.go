@@ -236,6 +236,9 @@ func mediaDecision(job Job, t Target) (mode, reason string) {
 	if slices.Contains(r.Convert.Video, "copy") && (job.Info.first("audio") == nil || slices.Contains(r.Convert.Audio, "copy")) {
 		return "repackage", "the video and audio can be copied into a supported stream container"
 	}
+	if r.Convert.ToneMap {
+		return "convert", "map HDR to SDR for the encoded picture (ffmpeg needs zscale and tonemap)"
+	}
 	if job.Transcode {
 		return "convert", "conversion was requested"
 	}

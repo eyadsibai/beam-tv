@@ -22,6 +22,7 @@ var defaultProbe = json.RawMessage(`{"format":{"duration":"600.0","format_name":
 type mediaPlan struct {
 	Probe    map[string]json.RawMessage `json:"probe"`
 	Link     json.RawMessage            `json:"link"`
+	Filters  []string                   `json:"filters"`
 	Encoders []string                   `json:"encoders"`
 	Stream   struct {
 		Bytes *int     `json:"bytes"`
@@ -111,6 +112,11 @@ func runMediaTool(dir, name string, args []string, stdin io.Reader, stdout io.Wr
 		return mediaAnswer(stdout, answer)
 	case "ffmpeg":
 		switch {
+		case last == "-filters":
+			for _, name := range plan.Filters {
+				fmt.Fprintf(stdout, " .S %s V->V\n", name)
+			}
+			return nil
 		case last == "pipe:1":
 			for _, bad := range plan.Stream.Fails {
 				if slices.Contains(args, bad) {

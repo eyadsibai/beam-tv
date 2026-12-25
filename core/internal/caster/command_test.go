@@ -105,6 +105,7 @@ func TestWordsAsThePythonCast(t *testing.T) {
   rimokon -t =FROM move =TO       continue playback and its queue on a second TV (rimokon help move)
 `+"  cast next |", 1)
 			got = strings.Replace(got, helpNow, helpWas, 1)
+			want = strings.Replace(want, "otherwise. Links go\nthrough yt-dlp", "otherwise.\nConverted PQ and HLG videos get SDR colours up to 1080p. This needs ffmpeg with zscale and tonemap.\nDirect playback and video copy keep HDR. Links go\nthrough yt-dlp", 1)
 			want = strings.Replace(want, "\n\nFiles the TV plays", "\n\nLocal music (MP3, M4A, AAC, FLAC and other audio files) uses the same queue.\nMP3 and AAC in M4A are sent directly; other audio converts to a stereo MP3 stream.\nFolders include video and music files in natural order; subtitles are for video.\n\nVideo files the TV plays", 1)
 			want = strings.Replace(want, "--no-subs skips subtitles.", "--no-subs skips subtitles;\n--from-start plays each of these from its start this time, whatever place is remembered.", 1)
 			want = strings.Replace(want, "and playing it again continues from there; a YouTube", "and playing it again continues from there, unless it was in its first 30 s or its last 5 %\n(a minute at most), or another file has taken its place; a YouTube", 1)

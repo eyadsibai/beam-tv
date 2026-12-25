@@ -126,6 +126,7 @@ type Conversion struct {
 	Inputs   []string // a file, or a link's picture and perhaps its sound, at the relay's addresses
 	Live     bool     // it can't be started further in
 	MP4      bool     // in fragments, for a Cast device; else Matroska
+	ToneMap  bool     // the picture is decoded from HDR and sent as SDR
 	Music    bool     // only the audio track, in an MP3 stream
 	Pre      []string // the encoder's device, before the inputs
 	Video    []string
@@ -175,6 +176,9 @@ func (c *Conversion) Args(at float64, onCPU bool) []string {
 		sound = "1:a:0?"
 	}
 	args = slices.Concat(args, []string{"-map", "0:v:0", "-map", sound}, video, c.Audio)
+	if c.ToneMap {
+		args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv")
+	}
 	if c.MP4 { // in fragments, playable as they arrive
 		return append(args, "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1")
 	}
@@ -255,6 +259,17 @@ func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
 	if cpuScale == "" {
 		cpuScale = "scale='min(1920,iw)':-2"
 	}
+	if v != nil && (v.Transfer == pq || v.Transfer == hlg) {
+		c.ToneMap = true
+		// Shrink first. Filtering in linear light at 4K takes longer
+		// than playback even before encoding. Keep the receiver's
+		// smaller frame and frame-rate limits on both encode paths.
+		if scale == "" {
+			cpuScale = scaleInto(1080)
+		}
+		cpuScale += toneMapFilter(v.Transfer)
+		scale = cpuScale
+	}
 	cpu := []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "20M", "-bufsize", "40M",
 		"-pix_fmt", "yuv420p", "-profile:v", "high", "-vf", cpuScale}
 	if e == nil {
@@ -273,7 +288,7 @@ func (c *Conversion) encode(v *Stream, t Target, fps int, e *Encoder) {
 			scale = "scale='min(3840,iw)':-2"
 		}
 	}
-	tenBit := hevc && v != nil && (strings.Contains(v.PixFmt, "10") || strings.Contains(v.PixFmt, "12"))
+	tenBit := hevc && !c.ToneMap && v != nil && (strings.Contains(v.PixFmt, "10") || strings.Contains(v.PixFmt, "12"))
 	pix, vaapiPix, profile := "yuv420p", "nv12", []string(nil)
 	if tenBit {
 		pix, vaapiPix, profile = "p010le", "p010", []string{"-profile:v", "main10"}
