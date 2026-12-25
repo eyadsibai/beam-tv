@@ -51,11 +51,14 @@ type queuePlayer struct {
 	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
 	getting sync.WaitGroup // the attempts still at work
 
-	on    queueOn
-	asked queueAsked
-	heard heard
-	pos   queuePosition
-	saves queueSaves
+	on          queueOn
+	asked       queueAsked
+	heard       heard
+	pos         queuePosition
+	interrupted bool         // restarted after a move: keep warning until another confirmed play
+	unconfirmed *queuePlayer // second load after an uncertain stop
+	keepRelays  []string     // links of the other load during a handoff
+	saves       queueSaves
 }
 
 // queueOn is how the TV has the video that's on. A video that's got ready starts it over (forget).
@@ -87,15 +90,17 @@ type queueSaves struct {
 
 // attempt is one try at playing a video, from getting it ready to the end of it on the TV.
 type attempt struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	from      int // where it starts; -1 for where it was stopped
-	video     *prepared
-	sent      *Sent
-	base      string
-	closeDoor func()
-	again     bool // the TV didn't take it, has nothing of it, and gets it once more soon
-	unasked   bool // the queue goes on to it by itself: it doesn't replace another sender's video (#823)
+	fileAtLoad os.FileInfo // pin the file version, not just a reusable pathname
+	uri        string      // exact receiver identity, including the private load token
+	ctx        context.Context
+	cancel     context.CancelFunc
+	from       int // where it starts; -1 for where it was stopped
+	video      *prepared
+	sent       *Sent
+	base       string
+	closeDoor  func()
+	again      bool // the TV didn't take it, has nothing of it, and gets it once more soon
+	unasked    bool // the queue goes on to it by itself: it doesn't replace another sender's video (#823)
 }
 
 const (
@@ -226,6 +231,9 @@ func argument(args []any, n int) (string, error) {
 }
 
 func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
+	if p.unconfirmed != nil && cmd != "stop" {
+		return refusal("check both TVs; use rimokon cast stop before resuming")
+	}
 	if opts == nil {
 		opts = py.NewObject()
 	}

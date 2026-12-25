@@ -79,12 +79,18 @@ type Video struct {
 
 // Load hands the TV a video, in place of what it has; Play starts it.
 func (p *Player) Load(ctx context.Context, v Video) error {
+	p.Stop(ctx)
+	return p.LoadIdle(ctx, v)
+}
+
+// LoadIdle is for a renderer already checked to be idle. Never stop an
+// unowned session as a side effect of preparing a move.
+func (p *Player) LoadIdle(ctx context.Context, v Video) error {
 	op, made := "00", "1"
 	if v.Seekable {
 		op, made = "01", "0"
 	}
 	didl := didlVideo(v.Title, v.URL, "http-get:*:"+v.MIME+":DLNA.ORG_OP="+op+";DLNA.ORG_CI="+made+";DLNA.ORG_FLAGS="+webserve.DLNAFlags, v.Subs)
-	p.Stop(ctx)
 	return p.set(ctx, v.URL, didl)
 }
 

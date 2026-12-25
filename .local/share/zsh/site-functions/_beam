@@ -194,6 +194,7 @@ _beam_main() {
     'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin or Plex library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
+    'move:continue the cast on another TV'
     'demo:try a simulated TV and speaker'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'

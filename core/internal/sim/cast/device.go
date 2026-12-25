@@ -52,7 +52,7 @@ func (s *Sim) launchLocked(id string) {
 
 func (s *Sim) receiverLocked(rid any) *py.Object {
 	st := simkit.Dict("volume", simkit.Dict("controlType", "attenuation", "level", number(s.level),
-		"muted", s.muted, "stepInterval", number(.05)), "isActiveInput", true, "isStandBy", false)
+		"muted", s.muted, "stepInterval", number(.05)), "isActiveInput", !s.inactiveInput, "isStandBy", s.standby)
 	if a := s.app; a != nil {
 		ns := []any{}
 		for _, n := range a.namespaces {

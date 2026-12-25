@@ -32,7 +32,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message"}
+	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message", "move"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -252,6 +252,9 @@ func (b *beam) commandLine(args []string) (words []string, ok bool) {
 func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, done bool) {
 	if len(words) > 0 && words[0] == "agents" {
 		return b.agents(words[1:]), true
+	}
+	if len(words) > 0 && words[0] == "move" {
+		return b.movePlayback(ctx, words[1:]), true
 	}
 	if len(words) > 0 && words[0] == "message" {
 		return b.messagePicture(ctx, words[1:], nil), true
