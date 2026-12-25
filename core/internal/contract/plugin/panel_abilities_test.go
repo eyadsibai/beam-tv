@@ -16,6 +16,7 @@ import (
 // as it did when it went by its brand: testdata/panel-kinds.txt was recorded then. An older Rimokon
 // says only the brand, and gets the same panel. RIMOKON_GOLDEN=write records it again.
 func TestPanel_ShowsWhatEachKindOfTVCanDo(t *testing.T) {
+	omarchyShell(t)
 	type object = map[string]any
 	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
 	table, older := kindtable.New(kinds...), kindtable.New(kinds...)
