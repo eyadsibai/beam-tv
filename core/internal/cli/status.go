@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/beam-tv/core/internal/device"
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
@@ -23,11 +24,12 @@ import (
 // the speaker, the wireless screen, the sleep timers, and what's set up. The TV, the
 // speaker, the screen and the timers are asked at once; an unreachable TV or speaker is
 // reported, not fatal.
-func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
+func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bool) int {
 	var (
 		wg          sync.WaitGroup
 		lines       strings.Builder
 		reachable   bool
+		tvStatus    device.Status
 		screen, slp any
 	)
 	snames, sall := config.Speakers(c.settings)
@@ -40,7 +42,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, reachable = c.tvStatus(ctx, &lines, io.Discard)
+			tvStatus, reachable = c.tvStatus(ctx, &lines, io.Discard)
 		}()
 		go func() {
 			defer wg.Done()
@@ -86,6 +88,18 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	if withTarget {
+		var endpoint any
+		if tvStatus.Endpoint != "" {
+			endpoint = tvStatus.Endpoint
+		}
+		t.Set("endpoint", endpoint)
+		var wakeTarget any
+		if reporter, ok := c.drv.(device.WakeTargetReporter); ok {
+			wakeTarget = reporter.WakeTarget(tvStatus.Endpoint)
+		}
+		t.Set("wake_target", wakeTarget)
+	}
 	speakerID := ""
 	if c.spk != nil {
 		speakerID = c.spk.Value("name")
@@ -101,6 +115,18 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
+	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
+	// the bar's picker controls one TV and offers to make it the default.
+	// With none saved it is the first, as for plain beam; one saved that names no TV, or the
+	// start of several, makes none the default, as plain beam refuses it.
+	saved := c.settings.Value("BEAM_TV")
+	if saved == "" && len(names) > 0 {
+		saved = names[0]
+	} else if name, err := config.Pick(saved, names, "TV"); err == nil {
+		saved = name
+	} else {
+		saved = ""
+	}
 	for _, n := range names {
 		d := all[n]
 		link := ""
@@ -112,7 +138,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict) int {
 		name := d.Value("name")
 		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
 	}
 	speakers := []any{}
 	for _, n := range snames {

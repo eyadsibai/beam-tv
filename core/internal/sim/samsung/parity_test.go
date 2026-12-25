@@ -265,6 +265,7 @@ func TestParity_Frames(t *testing.T) {
 
 func TestParity_DLNA(t *testing.T) {
 	simtest.Turn(t)
+	closedMedia := simtest.CloseOnAccept(t)
 	var steps []simtest.Step
 	rc := func(action, args string) { steps = append(steps, soap("RenderingControl", action, args)) }
 	rc("GetVolume", "")
@@ -320,7 +321,7 @@ func TestParity_DLNA(t *testing.T) {
 	av("Stop", "")
 	info()
 	steps = append(steps, state, set(`{"clear": true}`), state)
-	for _, uri := range []string{"http://{media}/missing?q=a%20b", "https://{media}/video.mp4", "http://{host}:1/x"} {
+	for _, uri := range []string{"http://{media}/missing?q=a%20b", "https://{media}/video.mp4", "http://" + closedMedia + "/x"} {
 		load(uri, "")
 		av("Play", "")
 		fetched(1)
@@ -332,7 +333,11 @@ func TestParity_DLNA(t *testing.T) {
 	steps = append(steps, set(`{"refuse": false}`))
 	av("SetAVTransportURI", "<CurrentURI>a\nb</CurrentURI>")
 	info()
-	tv.Check(t, "dlna", steps)
+	replay := tv
+	replay.Names = func(host string) [][2]string {
+		return append(tv.Names(host), [2]string{closedMedia, "HOST:1"})
+	}
+	replay.Check(t, "dlna", steps)
 }
 
 func TestParity_SSDP(t *testing.T) {

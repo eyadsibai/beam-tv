@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	noneSetUp   = "beam: no library set up; add one: beam library add jellyfin|plex URL\n"
-	addUsage    = "beam: usage: beam library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]\n"
-	searchUsage = "beam: usage: beam library search [--json] [--library NAME] [--] QUERY | --stdin\n"
+	noneSetUp   = "beam: no library set up; add one: rimokon library add jellyfin|plex URL\n"
+	addUsage    = "beam: usage: rimokon library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]\n"
+	searchUsage = "beam: usage: rimokon library search [--json] [--library NAME] [--] QUERY | --stdin\n"
 	plexAsks    = "Plex token (Plex Web: a video's ... menu, Get Info, View XML; the X-Plex-Token= part of the address).\n"
 	keyAsks     = "A Jellyfin API key (Dashboard, API Keys, +).\n"
 	signIn      = user + "\n" + password + "\n"
@@ -21,11 +21,11 @@ const (
 )
 
 func refusedSignIn(address string, code int) string {
-	return fmt.Sprintf("%s refused Beam's sign-in (HTTP %d); set the library up again: beam library add ...\n", address, code)
+	return fmt.Sprintf("%s refused Rimokon's sign-in (HTTP %d); set the library up again: rimokon library add ...\n", address, code)
 }
 
 func added(name, library, path string) string {
-	return fmt.Sprintf("added %s as the library %s (saved in %s); try: beam library recent\n", name, library, path)
+	return fmt.Sprintf("added %s as the library %s (saved in %s); try: rimokon library recent\n", name, library, path)
 }
 
 // add signs into the named test libraries, just as the previous suite's setup did.
@@ -189,9 +189,9 @@ func TestAdd_WhatsRefusedBeforeAnythingIsAsked(t *testing.T) {
 		{[]string{"plex", "http://me:pw@h"}, "beam: give the server's address alone, without a user, password or ?query\n"},
 		{[]string{"plex", "http://h/?X-Plex-Token=1"}, "beam: give the server's address alone, without a user, password or ?query\n"},
 		{[]string{"plex", "http://h/#x"}, "beam: give the server's address alone, without a user, password or ?query\n"},
-		{[]string{"plex", url, "--api-key"}, "beam: unknown option '--api-key' (beam library --help)\n"},
-		{[]string{"plex", url, "--name"}, "beam: unknown option '--name' (beam library --help)\n"},
-		{[]string{"plex", url, "more"}, "beam: unknown option 'more' (beam library --help)\n"},
+		{[]string{"plex", url, "--api-key"}, "beam: unknown option '--api-key' (rimokon library --help)\n"},
+		{[]string{"plex", url, "--name"}, "beam: unknown option '--name' (rimokon library --help)\n"},
+		{[]string{"plex", url, "more"}, "beam: unknown option 'more' (rimokon library --help)\n"},
 		{[]string{"plex", url, "--name", "My Films"}, "beam: a library's name is lowercase letters, digits and _, not 'My Films'\n"},
 		{[]string{"plex", url, "--name", ""}, "beam: a library's name is lowercase letters, digits and _, not ''\n"},
 	} {

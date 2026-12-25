@@ -18,11 +18,12 @@ import (
 // session is one remote connection to the TV, as androidtv's TV(): it says what the TV
 // said, presses keys and opens links.
 type session struct {
-	d       *Driver
-	host    string
-	r       *remotev2.Remote
-	ev      events
-	pressed atomic.Bool // keys went out: wait longer before closing
+	d             *Driver
+	host          string
+	r             *remotev2.Remote
+	ev            events
+	pressed       atomic.Bool // keys went out: wait longer before closing
+	audioSettings *device.AudioPolicySettings
 }
 
 // event takes in what the TV says as it says it (the connection's reader goroutine).
@@ -191,9 +192,9 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, change device.VolumeChange) error {
 	switch {
 	case change.Step > 0:
-		return s.send(remotev2.KeyVolumeUp)
+		return s.policyKey(ctx, remotev2.KeyVolumeUp)
 	case change.Step < 0:
-		return s.send(remotev2.KeyVolumeDown)
+		return s.policyKey(ctx, remotev2.KeyVolumeDown)
 	}
 	_, err := s.SetLevel(ctx, change.To)
 	return err
@@ -211,14 +212,28 @@ const rounds = 3
 // SetLevel steps the volume to a level (no more than the TV's most), then returns the
 // level it says it got to (device.Leveler).
 func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
+	var level int
+	err := s.AudioDestination().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+		var err error
+		level, err = s.setLevel(ctx, ch.To, active)
+		return err
+	})
+	return level, err
+}
+
+func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
 	v := s.volume(ctx)
 	if v == nil {
 		return 0, device.Errorf(device.ErrCantDo, "the TV didn't say its volume, so it can't be set to a number; use vol up / down")
 	}
 	want := max(0, min(to, v.Max))
+	hasQuietHours, err := s.AudioDestination().HasQuietHours(ctx)
+	if err != nil {
+		return 0, err
+	}
 	for range rounds {
 		level := s.r.State().Volume.Level
-		if level == want {
+		if level == want || limited && level < want {
 			break
 		}
 		k, n := remotev2.KeyVolumeUp, want-level
@@ -226,6 +241,11 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 			k, n = remotev2.KeyVolumeDown, -n
 		}
 		for range n {
+			if hasQuietHours && k == remotev2.KeyVolumeUp {
+				if err := s.AudioDestination().CheckVolumeRetry(ctx, device.VolumeChange{Step: 1}); err != nil {
+					return 0, err
+				}
+			}
 			if err := s.send(k); err != nil {
 				return 0, err
 			}
@@ -241,10 +261,58 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 
 // Mute presses VOLUME_MUTE, which toggles: unless the TV said it's that way already.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	if v := s.volume(ctx); v != nil && v.Muted == on {
+	return s.withMuteSession(ctx, func(ctx context.Context, current *session, hasQuietHours bool) error {
+		return current.AudioDestination().MuteVolumeWithFallback(ctx, on, current.Volume, func(cap int, active bool) error {
+			return current.mute(ctx, on, cap, active, hasQuietHours)
+		}, nil)
+	})
+}
+
+func (s *session) mute(ctx context.Context, on bool, cap int, active, hasQuietHours bool) error {
+	v := s.volume(ctx)
+	if v != nil && v.Muted == on {
 		return nil
 	}
-	return s.send(remotev2.KeyVolumeMute)
+	if err := s.requireFreshMutePolicy(ctx, hasQuietHours); err != nil {
+		return err
+	}
+	if hasQuietHours {
+		// Recheck after waiting for the fresh session's report. A quiet
+		// window may start while that read is blocked. An unknown toggle
+		// can unmute even when the caller requested mute.
+		return s.AudioDestination().MuteVolume(ctx, on && v != nil, func(context.Context) (device.Volume, error) {
+			if v == nil {
+				return device.Volume{}, nil
+			}
+			return device.Volume{Level: v.Level, Known: true, Muted: v.Muted}, nil
+		}, func(_ int, active bool) error {
+			return s.toggleMute(ctx, on, active)
+		})
+	}
+	if active && (v == nil || !on && v.Level > cap) {
+		return device.Wrap(device.ErrCantDo, fmt.Sprintf("volume limit is %d right now; can't safely toggle mute", cap), device.ErrVolumePolicy)
+	}
+	return s.toggleMute(ctx, on, active)
+}
+
+func (s *session) toggleMute(ctx context.Context, on, confirm bool) error {
+	if err := s.send(remotev2.KeyVolumeMute); err != nil {
+		return err
+	}
+	if !confirm {
+		return nil
+	}
+	// With a cap, keep the audio lock until a toggle has been confirmed.
+	// A successful socket write alone does not establish the mute state.
+	if !s.settle(ctx, func(state remotev2.State) bool {
+		return state.Volume != nil && state.Volume.Muted == on
+	}) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return device.Errorf(device.ErrNoAnswer, "the TV didn't confirm the mute state")
+	}
+	return nil
 }
 
 // keyGap is the wait after every key, the last included, as androidtv key's.
@@ -259,7 +327,7 @@ func (s *session) PacesKeys() {}
 
 // Key presses a key by beam's name for it, or Android's (keyCode), then waits keyGap.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	if err := s.press(string(k)); err != nil {
+	if err := s.press(ctx, string(k)); err != nil {
 		return err
 	}
 	sleep(ctx, keyGap)
@@ -267,7 +335,7 @@ func (s *session) Key(ctx context.Context, k device.Key) error {
 }
 
 // press presses a key by name, and waits for nothing but a long press's hold.
-func (s *session) press(name string) error {
+func (s *session) press(ctx context.Context, name string) error {
 	if isInfo(name) {
 		return s.longPress(remotev2.KeyDpadCenter)
 	}
@@ -280,7 +348,7 @@ func (s *session) press(name string) error {
 		}
 		return device.Errorf(device.ErrCantDo, "unknown key "+textfmt.Repr(name))
 	}
-	return s.send(code)
+	return s.policyKey(ctx, code)
 }
 
 // isInfo says whether a key name is beam's INFO (any case, spaces around), which is a long
@@ -373,7 +441,7 @@ func (s *session) InputMenu(ctx context.Context) error {
 }
 
 // inputUsage is what androidtv input said for an input it can't switch to.
-const inputUsage = "usage: beam tv input [1-4]"
+const inputUsage = "usage: rimokon tv input [1-4]"
 
 // SetInput switches to HDMI 1 to 4 (beam input <n> asks for "HDMI_<n>", n as typed), as
 // androidtv input <n>: TV_INPUT_HDMI_<n>, n as typed, for a number from 1 to 4.

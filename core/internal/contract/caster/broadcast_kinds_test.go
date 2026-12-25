@@ -131,7 +131,7 @@ func TestBroadcastToWithNoTVsSetUp(t *testing.T) {
 	a := f.video("a.mp4", nil, nil)
 	f.configure()
 	for _, args := range [][]string{{"play", a, "--to", "living"}, {"play", "--to=living,den", a}, {"play", "--all", a}} {
-		f.fails("no TVs are set up yet; run: beam setup", args...)
+		f.fails("no TVs are set up yet; run: rimokon setup", args...)
 	}
 }
 

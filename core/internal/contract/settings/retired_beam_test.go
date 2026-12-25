@@ -36,7 +36,7 @@ func TestUseAndForget_NoTVsOrUnknownNames(t *testing.T) {
 	h.wantKeys("bed2.lg-key")
 	h.write("", nil)
 	for _, cmd := range []string{"use", "forget"} {
-		h.Beam(cmd, "living").Want(2, "", "beam: no TV called 'living' (known: none yet; run: beam setup)\n")
+		h.Beam(cmd, "living").Want(2, "", "beam: no TV called 'living' (known: none yet; run: rimokon setup)\n")
 	}
 }
 

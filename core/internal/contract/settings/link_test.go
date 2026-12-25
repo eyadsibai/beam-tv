@@ -46,11 +46,11 @@ func TestLink_WhatsRefused(t *testing.T) {
 	h.Beam("link", "attic").Want(2, "", "beam: no speaker called 'attic' (known: arc, den)\n")
 	h.Beam("-t", "garage", "link", "den").Want(2, "", "beam: no TV called 'garage' ("+known+")\n")
 	for _, args := range [][]string{{"link"}, {"link", "den", "arc"}} {
-		h.Beam(args...).Want(1, "", "beam: usage: beam link <speaker|none>   (see: beam speakers)\n")
+		h.Beam(args...).Want(1, "", "beam: usage: rimokon link <speaker|none>   (see: rimokon speakers)\n")
 	}
 	h.wantConf(usual)
 	h.write("[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.40'\n", nil)
-	h.Beam("link", "arc").Want(1, "", "beam: no TV set up yet; run: beam setup\n")
+	h.Beam("link", "arc").Want(1, "", "beam: no TV set up yet; run: rimokon setup\n")
 }
 
 func TestLink_AReadOnlyConfig(t *testing.T) {
@@ -148,7 +148,7 @@ func TestForget_WhatsRefusedChangesNothing(t *testing.T) {
 		h.Beam("forget", c.word).Want(2, "", "beam: no TV called '"+c.word+"' ("+c.why+")\n")
 	}
 	for _, args := range [][]string{{"forget"}, {"forget", "living", "bed2"}} {
-		h.Beam(args...).Want(1, "", "beam: usage: beam forget <tv>\n")
+		h.Beam(args...).Want(1, "", "beam: usage: rimokon forget <tv>\n")
 	}
 	h.wantConf(usual)
 	h.wantKeys(before...)

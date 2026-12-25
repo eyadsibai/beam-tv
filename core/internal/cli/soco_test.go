@@ -47,7 +47,7 @@ func TestSoco(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	code, _, errs, _ = runBeam(t, "sonos", "start")
-	if want := "beam: beam sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli\n"; code != 1 || errs != want {
+	if want := "rimokon: rimokon sonos knows volume, relative_volume, mute, playback, state, play, pause, stop and track; for 'start', install soco-cli\n"; code != 1 || errs != want {
 		t.Errorf("without soco-cli: exit %d %q", code, errs)
 	}
 }
@@ -137,7 +137,7 @@ func TestSonosWithNoAddress(t *testing.T) {
 	soco(t, "echo ran\n")
 	for _, cmd := range []string{"pause", "volume"} {
 		code, out, errs, _ := runBeam(t, "sonos", cmd)
-		if want := "beam: the Sonos has no address; set host in its [speaker.<name>] table\n"; code != 1 || out != "" || errs != want {
+		if want := "rimokon: the Sonos has no address; set host in its [speaker.<name>] table\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d %q %q", cmd, code, out, errs)
 		}
 	}
@@ -152,7 +152,7 @@ func TestSocoThatCannotRun(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	code, _, errs, b := runBeam(t, "sonos", "start")
-	if want := "beam: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
+	if want := "rimokon: can't run soco-cli's sonos: [Errno 2] No such file or directory"; code != 1 || !strings.HasPrefix(errs, want) || b.logErr != "" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
 }
@@ -192,7 +192,8 @@ func TestSpeakerLine(t *testing.T) {
 // beam status has the speaker's line whatever becomes of it; a speaker that fails is
 // reported there, and why goes to the log only, in Beam's own words.
 func TestStatusWithASpeaker(t *testing.T) {
-	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.speaker = \"arc\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n"+
+	refuseLocalPorts(t, "::1", 3001)
+	home := sandbox(t, "default = \"living\"\nlog.debug = true\ntv.living.speaker = \"arc\"\ntv.living.kind = \"lg\"\ntv.living.host = \"::1\"\nspeaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n"+
 		"speaker.off.kind = \"heos\"\nspeaker.off.host = \"127.0.0.1\"\nspeaker.off.port = 1\nspeaker.bare.kind = \"heos\"\n"+
 		"speaker.zig.kind = \"zigbee\"\nspeaker.zig.host = \"127.0.0.1\"\n")
 	// Old machine-learned entries still need the driver's validation.
@@ -205,7 +206,7 @@ func TestStatusWithASpeaker(t *testing.T) {
 
 	t.Setenv("BEAM_LOG_DEBUG", "1")
 	log := func() string {
-		file := filepath.Join(home, "state", "beam", "beam.log")
+		file := filepath.Join(home, "state", "rimokon", "beam.log")
 		b, _ := os.ReadFile(file)
 		os.Remove(file)
 		return string(b)
@@ -287,7 +288,7 @@ func TestStatusAsksTheSpeakerWithTheTV(t *testing.T) {
 		want := "volume 25"
 		if json {
 			want = `"playback": "PAUSED_PLAYBACK"`
-			c.statusJSON(context.Background(), nil)
+			c.statusJSON(context.Background(), nil, false)
 		} else {
 			c.status(context.Background())
 		}

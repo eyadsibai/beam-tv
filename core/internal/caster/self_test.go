@@ -28,7 +28,7 @@ func TestBeamCommandRunsThisProgramWhileItsFileIsThere(t *testing.T) {
 		t.Setenv("BEAM_SELF", c.env)
 		cmd := beamCommand(context.Background(), "tv", "host")
 		if cmd.Path != c.want || cmd.Args[0] != "beam" || len(cmd.Args) != 3 {
-			t.Errorf("%s: runs %s as %q, want %s as beam tv host", c.what, cmd.Path, cmd.Args, c.want)
+			t.Errorf("%s: runs %s as %q, want %s as rimokon tv host", c.what, cmd.Path, cmd.Args, c.want)
 		}
 	}
 }

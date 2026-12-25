@@ -106,7 +106,7 @@ func TestLGYouTubeSearch_ForegroundPermissionDenied(t *testing.T) {
 
 func TestLGYouTubeSearch_UsageAndTVOff(t *testing.T) {
 	h := newTV(t)
-	h.Beam("tv", "ytsearch", "--on-tv").Want(1, "", "lgtv: usage: beam tv ytsearch [--on-tv] <query> | --stdin\n")
+	h.Beam("tv", "ytsearch", "--on-tv").Want(1, "", "lgtv: usage: rimokon tv ytsearch [--on-tv] <query> | --stdin\n")
 	h.input("\n").Beam("tv", "ytsearch", "--on-tv", "--stdin").Want(1, "", "lgtv: nothing came on stdin\n")
 	h.sim.Set(to{"power": "off"})
 	h.Beam("tv", "ytsearch", "--on-tv", "rain").Want(1, "", notOn)
@@ -116,7 +116,7 @@ func TestLGYouTubeSearch_UsageAndTVOff(t *testing.T) {
 func TestLGYouTubeSearch_RefusesLinks(t *testing.T) {
 	h := newTV(t)
 	h.input("https://youtu.be/dQw4w9WgXcQ?t=s3cret\n").Beam("tv", "ytsearch", "--on-tv", "--stdin").Want(1, "",
-		"lgtv: that's a link, not a search: play it with beam tv youtube (a YouTube video) or beam cast (any other link)\n")
+		"lgtv: that's a link, not a search: play it with rimokon tv youtube (a YouTube video) or rimokon cast (any other link)\n")
 	h.baseWantLaunches()
 }
 

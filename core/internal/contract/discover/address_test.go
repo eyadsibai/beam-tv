@@ -94,7 +94,7 @@ func TestOneAddress_NotAnAddress(t *testing.T) {
 	// TestWanted. The seal won't give one to a run.)
 	for _, given := range []string{"tv.example", "192.0.2.070", "192.0.2.9 192.0.2.14"} {
 		r := h.beam([]contract.Device{bravia}, "setup", given)
-		r.Want(1, "", "beam: '"+given+"' isn't an address Beam can ask; give the TV's in numbers, like 192.168.1.20\n")
+		r.Want(1, "", "beam: '"+given+"' isn't an address Rimokon can ask; give the TV's in numbers, like 192.168.1.20\n")
 		if heard := r.Heard["192.0.2.9"]; len(heard.SSDP)+len(heard.MDNS) > 0 {
 			t.Errorf("%q: 192.0.2.9 heard %+v", given, heard)
 		}

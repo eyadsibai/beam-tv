@@ -254,7 +254,7 @@ func dialErr(err error) error {
 	var ue *url.Error
 	switch {
 	case errors.Is(err, ws.ErrBadURL) || errors.As(err, &ue): // never the URL, which holds the token
-		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Beam can connect to"}
+		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Rimokon can connect to"}
 	case errors.As(err, &he):
 		return &remoteErr{device.ErrUnreachable, "Handshake status " + he.Status()}
 	case errors.Is(err, context.DeadlineExceeded) || ws.IsTimeout(err):
@@ -377,8 +377,10 @@ func (s *session) PacesKeys() {}
 
 // press sends one key, at least keyGap after the one before.
 func (s *session) press(ctx context.Context, code string) error {
-	_, err := s.sendKey(ctx, "Click", code)
-	return s.keyErr(err)
+	return s.policyKey(ctx, code, false, func() error {
+		_, err := s.sendKey(ctx, "Click", code)
+		return s.keyErr(err)
+	})
 }
 
 func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, error) {
@@ -392,6 +394,12 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := s.checkAudioKey(ctx, cmd, code); err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

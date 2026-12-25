@@ -132,7 +132,7 @@ func (e *tunnelRefused) why(host string) *Error {
 			e.proxy + " in https_proxy or http_proxy, then run: cast quit", "the proxy wants a password"}
 	}
 	return &Error{"the proxy wouldn't connect to " + e.to.String() + " for " + host + " (it answered " + strconv.Itoa(e.status) + "). " +
-		"Beam gives the proxy the address it checked, not the name, which the proxy would look up again and might find at home. " +
+		"Rimokon gives the proxy the address it checked, not the name, which the proxy would look up again and might find at home. " +
 		"If " + host + " can be reached without the proxy, add it to NO_PROXY, then run: cast quit",
-		"the proxy wouldn't connect to the address Beam checked"}
+		"the proxy wouldn't connect to the address Rimokon checked"}
 }

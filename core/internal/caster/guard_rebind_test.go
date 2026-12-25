@@ -342,7 +342,7 @@ func TestANameOnlyTheProxyKnows(t *testing.T) {
 				t.Errorf("CAST_PROXY_DNS=%q, %s: the proxy connected to %q", says, name, to)
 			}
 			why := s.Refused()
-			if !byName && (why == nil || name != "home.example" && !strings.Contains(why.Message, "set proxy_dns = true in [cast] in Beam's config.toml, then run: cast quit")) {
+			if !byName && (why == nil || name != "home.example" && !strings.Contains(why.Message, "set proxy_dns = true in [cast] in Rimokon's config.toml, then run: cast quit")) {
 				t.Errorf("CAST_PROXY_DNS=%q, %s: refused with %v", says, name, why)
 			}
 			if !byName && name == "failing.example" && why != nil && !strings.Contains(why.Message, "NO_PROXY") {

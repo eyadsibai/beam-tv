@@ -167,18 +167,18 @@ func TestBeamSonos(t *testing.T) {
 		{[]string{"-s", "arc", "sonos", "volume", "-5"}, 1, "", "", "sonos: usage: volume [0-100]\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume", "x"}, 1, "", "", "sonos: usage: relative_volume <+/-N>\n"},
 		{[]string{"-s", "arc", "sonos", "relative_volume"}, 1, "", "",
-			"sonos: usage: beam sonos relative_volume N\n"},
-		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: beam sonos mute [on|off]\n"},
-		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: beam sonos volume [N]\n"},
-		{[]string{"-s", "arc", "sonos"}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
-		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "beam: usage: beam sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
+			"sonos: usage: rimokon sonos relative_volume N\n"},
+		{[]string{"-s", "arc", "sonos", "mute", "maybe"}, 1, "", "", "sonos: usage: rimokon sonos mute [on|off]\n"},
+		{[]string{"-s", "arc", "sonos", "volume", "1", "2"}, 1, "", "", "sonos: usage: rimokon sonos volume [N]\n"},
+		{[]string{"-s", "arc", "sonos"}, 1, "", "", "rimokon: usage: rimokon sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
+		{[]string{"-s", "arc", "sonos", ""}, 1, "", "", "rimokon: usage: rimokon sonos volume [N] | relative_volume N | mute [on|off] | playback | state | play | pause | stop | track\n"},
 		// which speaker
-		{[]string{"sonos", "volume"}, 1, "", "", "beam: which speaker? beam -s <name> ... (arc, den)\n"},
-		{[]string{"-s", "den", "sonos", "play"}, 1, "", "", "beam: den is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"},
-		{[]string{"-s", "heos:127.0.0.7", "sonos"}, 1, "", "", "beam: 127.0.0.7 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n"},
-		{[]string{"-s", "attic", "sonos", "volume"}, 2, "", "", "beam: no speaker called 'attic' (known: arc, den)\n"},
-		{[]string{"-s", "attic", "status"}, 2, "", "", "beam: no speaker called 'attic' (known: arc, den)\n"},
-		{[]string{"-s", "heos:bad..host", "vol"}, 2, "", "", "beam: not a host name or IP address: 'bad..host'\n"},
+		{[]string{"sonos", "volume"}, 1, "", "", "rimokon: which speaker? rimokon -s <name> ... (arc, den)\n"},
+		{[]string{"-s", "den", "sonos", "play"}, 1, "", "", "rimokon: den is a heos speaker, not a Sonos; rimokon vol and rimokon mute work on it\n"},
+		{[]string{"-s", "heos:127.0.0.7", "sonos"}, 1, "", "", "rimokon: 127.0.0.7 is a heos speaker, not a Sonos; rimokon vol and rimokon mute work on it\n"},
+		{[]string{"-s", "attic", "sonos", "volume"}, 2, "", "", "rimokon: no speaker called 'attic' (known: arc, den)\n"},
+		{[]string{"-s", "attic", "status"}, 2, "", "", "rimokon: no speaker called 'attic' (known: arc, den)\n"},
+		{[]string{"-s", "heos:bad..host", "vol"}, 2, "", "", "rimokon: not a host name or IP address: 'bad..host'\n"},
 	} {
 		code, out, errs, _ := runBeam(t, c.args...)
 		sent := strings.Join(f.take(), ",")
@@ -195,9 +195,9 @@ func TestBeamSonosTheOnlySpeaker(t *testing.T) {
 		code                   int
 	}{
 		{"speaker.arc.kind = \"sonos\"\nspeaker.arc.host = \"127.0.0.1\"\n", "25\n", "", 0},
-		{"", "", "beam: no speaker set up (beam setup finds them)\n", 1},
+		{"", "", "rimokon: no speaker set up (rimokon setup finds them)\n", 1},
 		// the only one, not a Sonos: said by its address, as the bash beam's require_speaker has it
-		{"speaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.6\"\n", "", "beam: 127.0.0.6 is a heos speaker, not a Sonos; beam vol and beam mute work on it\n", 1},
+		{"speaker.den.kind = \"heos\"\nspeaker.den.host = \"127.0.0.6\"\n", "", "rimokon: 127.0.0.6 is a heos speaker, not a Sonos; rimokon vol and rimokon mute work on it\n", 1},
 	} {
 		sandbox(t, c.config)
 		code, out, errs, _ := runBeam(t, "sonos", "volume")
@@ -230,7 +230,7 @@ func TestSpeakerErrorsLogBeamsWordsOnly(t *testing.T) {
 		b.logErr != "the Sonos didn't answer (its message is on stderr)" {
 		t.Errorf("exit %d %q, logged %q", code, errs, b.logErr)
 	}
-	log, err := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	log, err := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 			t.Errorf("%s: exit %d %q, logged %q", id, code, errs, b.logErr)
 		}
 	}
-	log, err := os.ReadFile(filepath.Join(home, "state", "beam", "beam.log"))
+	log, err := os.ReadFile(filepath.Join(home, "state", "rimokon", "beam.log"))
 	if err != nil || !strings.Contains(string(log), " speaker DEBUG [") || strings.Contains(string(log), "secret") {
 		t.Errorf("%v, the log:\n%s", err, log)
 	}
@@ -361,7 +361,8 @@ func TestSpeakerPyErrorsLogBeamsWordsOnly(t *testing.T) {
 
 // Unknown TV kinds and malformed speaker settings get direct diagnostics.
 func TestSpeakerCommandErrors(t *testing.T) {
-	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"127.0.0.9\"\ntv.living.speaker = \"arc\"\n"+
+	refuseLocalPorts(t, "::1", 3001)
+	sandbox(t, "default = \"living\"\ntv.living.kind = \"lg\"\ntv.living.host = \"::1\"\ntv.living.speaker = \"arc\"\n"+
 		"tv.odd.kind = \"toaster\"\ntv.odd.host = \"127.0.0.7\"\ntv.odd.speaker = \"arc\"\n"+speakers)
 	newSonosFake(t)
 	for _, args := range [][]string{
@@ -370,7 +371,7 @@ func TestSpeakerCommandErrors(t *testing.T) {
 		{"-t", "odd", "sonos", "volume"},
 	} {
 		code, _, errs, _ := runBeam(t, args...)
-		if code != 1 || errs != "beam: TV 'odd' has an unknown kind 'toaster' "+
+		if code != 1 || errs != "rimokon: TV 'odd' has an unknown kind 'toaster' "+
 			"(lg, samsung, androidtv, chromecast, dlna or cec)\n" {
 			t.Errorf("%q: exit %d %q", args, code, errs)
 		}

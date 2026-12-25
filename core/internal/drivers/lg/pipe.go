@@ -362,7 +362,8 @@ var pipeGridGatherWait = 350 * time.Millisecond
 // runPipe is the pipe on an open connection: commands from in, what changes to out. It
 // returns nil when in ends, ctx.Err() when ctx is done, and the error to say when the TV
 // goes away (errTVGone) or a request fails.
-func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
+func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer, wakeOnOpen bool) error {
+	tv.audioSettings.WarnOnInvalidConfig(tv.stderr(), "lgtv pipe")
 	sock, err := tv.buttonsCtx(ctx)
 	if err != nil {
 		return err
@@ -466,6 +467,7 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 			}
 			id, _ := msg.Get("id").(string)
 			payload := payloadOf(msg)
+			wake := false
 			p.mu.Lock()
 			switch id {
 			case "kbd":
@@ -480,6 +482,10 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				if st := payload.Get("state"); py.Truthy(st) && py.Str(st) != p.power {
 					p.power = py.Str(st)
 					p.emit(obj("power", p.power))
+					if wakeOnOpen {
+						wakeOnOpen = false
+						wake = p.power != "Active" && p.power != "Screen Off"
+					}
 				}
 			case "vol":
 				p.sayVolume(payload)
@@ -499,6 +505,13 @@ func runPipe(ctx context.Context, tv *TV, in io.Reader, out io.Writer) error {
 				}
 			}
 			p.mu.Unlock()
+			if wake && ctx.Err() == nil {
+				// This uses the same configuration snapshot as the connected
+				// session. A refusal to wake doesn't end an otherwise live pipe.
+				if _, err := tv.conf.wake(); err != nil {
+					fmt.Fprintf(tv.stderr(), "lgtv pipe: wake: %s\n", err)
+				}
+			}
 		}
 	}()
 
@@ -664,7 +677,16 @@ loop:
 		case onGrid && cmd == "enter":
 			// these apps search as you type
 		case cmd == "key" && rest != "":
-			err = sendPointer(func() error { return press(sock, strings.ToUpper(py.Strip(rest))) })
+			name := strings.ToUpper(py.Strip(rest))
+			audio := &session{tv: tv}
+			err = audio.policyKey(ctx, name, func() error {
+				if err := flushPointer(); err != nil {
+					return err
+				}
+				return flushSSAP()
+			}, func() error {
+				return sendPointer(func() error { return press(sock, name) })
+			})
 		case cmd == "move":
 			f := py.Fields(rest)
 			if len(f) < 2 {
@@ -706,6 +728,10 @@ loop:
 			if work := p.seekWork(rest); work != nil {
 				go work()
 			}
+		}
+		if errors.Is(err, device.ErrVolumePolicy) {
+			fmt.Fprintf(tv.stderr(), "lgtv pipe: key: %v\n", err)
+			continue
 		}
 		if err != nil {
 			lostTV, sendErr = true, err

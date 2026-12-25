@@ -44,7 +44,7 @@ func TestLibraryOneServerThatIsntOne(t *testing.T) {
 	mediaServer(t, "b", "jellyfin", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"Items": [{"Id": "m1", "Name": "Two  \u001b[2Jspaces", "ProductionYear": 2016}]}`)
 	})
-	said := "beam: a: " + odd + " didn't answer like a media server (it sent something else); is the address right?\n"
+	said := "rimokon: a: " + odd + " didn't answer like a media server (it sent something else); is the address right?\n"
 	for _, args := range [][]string{{"library", "recent"}, {"library", "search", "x"}} {
 		code, out, errs, _ := runBeam(t, args...)
 		if want := fmt.Sprintf("%-24s %s\n", "b:m1", "Two [2Jspaces (2016)"); code != 0 || out != want || errs != said {

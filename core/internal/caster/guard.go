@@ -175,11 +175,11 @@ func proxyLooksUp() bool {
 
 // errProxyOnly is a name that the proxy alone could find an address for.
 func errProxyOnly(host string, madeUp bool) *Error {
-	why := "Beam found no address of its own for " + host + ", so it can't tell where the proxy would take it. "
+	why := "Rimokon found no address of its own for " + host + ", so it can't tell where the proxy would take it. "
 	if madeUp {
-		why = "Beam got a made-up address for " + host + ": your proxy app answers made-up addresses, and finds the real one itself, so Beam can't tell where it would take it. "
+		why = "Rimokon got a made-up address for " + host + ": your proxy app answers made-up addresses, and finds the real one itself, so Rimokon can't tell where it would take it. "
 	}
-	return &Error{why + "If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), set proxy_dns = true in [cast] in Beam's config.toml, then run: cast quit",
+	return &Error{why + "If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), set proxy_dns = true in [cast] in Rimokon's config.toml, then run: cast quit",
 		"a proxied cast's name has no address but the proxy's"}
 }
 
@@ -414,16 +414,16 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 			"a DNS blocker may be blocking the link's video"}
 	case isMadeUp(ip):
 		return &Error{"the link's video leads to " + ip.String() + ". VPN and proxy apps make up such addresses for every site, those at home too, " +
-			"so Beam can't tell where it goes. Turn off the app's fake IP setting, or set the app as http_proxy and https_proxy, then run: cast quit",
+			"so Rimokon can't tell where it goes. Turn off the app's fake IP setting, or set the app as http_proxy and https_proxy, then run: cast quit",
 			"the link's video leads to an address that a VPN or proxy app made up"}
 	case p != nil && p.missed && p.owns(asked):
-		return &Error{"the link's server, " + ip.String() + ", didn't answer when Beam first tried it, so Beam couldn't tell that it's the link's own; try again",
+		return &Error{"the link's server, " + ip.String() + ", didn't answer when Rimokon first tried it, so Rimokon couldn't tell that it's the link's own; try again",
 			"the link's server didn't answer at first"}
 	case p != nil && p.public && p.owns(asked):
 		said := "the link's server, " + asked.Hostname() + ", is at " + ip.String() + " on the home network, but by a name that anyone could have, " +
 			"which its owner may point anywhere"
 		if u, err := url.Parse(p.URL); err == nil && u.Scheme == "https" {
-			said += ", and Beam couldn't verify its certificate for that name. If it's your own server, add it as a media library with beam library add"
+			said += ", and Rimokon couldn't verify its certificate for that name. If it's your own server, add it as a media library with rimokon library add"
 		} else {
 			said += ". If it's your own server, give its link with its address in numbers or its .local name, or its https:// link if it has a certificate for that name"
 		}
@@ -431,7 +431,7 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 	case p != nil && plain(p.home) == ip: // (for the words: guard told the zones apart)
 		if u, err := url.Parse(p.URL); err == nil && portOf(u) != strconv.Itoa(int(to.Port())) {
 			return &Error{"the link's video leads to port " + strconv.Itoa(int(to.Port())) + " of " + ip.String() + ". For a link to a server at home " +
-				"Beam goes to that server and the link's own port only, here " + portOf(u), "the link's video leads to another port at home"}
+				"Rimokon goes to that server and the link's own port only, here " + portOf(u), "the link's video leads to another port at home"}
 		}
 	}
 	return errLeadsHome(ip.String())
@@ -439,25 +439,25 @@ func (p *Page) whyKept(asked *url.URL, to netip.AddrPort) *Error {
 
 // errProxyDNS is a failed local lookup for a host the proxy would resolve again.
 func errProxyDNS(host string) *Error {
-	return &Error{"the DNS lookup for " + host + " failed, so Beam can't tell where the proxy would take it. " +
+	return &Error{"the DNS lookup for " + host + " failed, so Rimokon can't tell where the proxy would take it. " +
 		"Check your local DNS. If your proxy looks names up itself (a proxy app, a company's proxy, or split DNS), " +
-		"set proxy_dns = true in [cast] in Beam's config.toml, then run: cast quit. If the host is reachable directly, you can add it to NO_PROXY",
+		"set proxy_dns = true in [cast] in Rimokon's config.toml, then run: cast quit. If the host is reachable directly, you can add it to NO_PROXY",
 		"a DNS lookup failed while checking a proxied cast"}
 }
 
 // Why a link's media wasn't fetched. The user is told where it led; the log isn't.
 func errLeadsHome(where string) *Error {
-	return &Error{"the link's video leads to " + where + ", on this computer or the home network. Beam goes there only for a link " +
+	return &Error{"the link's video leads to " + where + ", on this computer or the home network. Rimokon goes there only for a link " +
 		"that is at that address itself; if it's your own server, give its link", "the link's video leads to this computer or the home network"}
 }
 
 var (
-	errDASH = &Error{"the link's video is a DASH manifest, which Beam can't play; try another link to the same video, or the TV's own app",
+	errDASH = &Error{"the link's video is a DASH manifest, which Rimokon can't play; try another link to the same video, or the TV's own app",
 		"the link's video is a DASH manifest"}
 	errNoHost   = &Error{"the link's video is at an address with no server's name in it", "the link's video is at an address with no server's name in it"}
-	errPlaylist = &Error{"the link's playlist has an address in it that isn't a web address, so Beam doesn't play it",
+	errPlaylist = &Error{"the link's playlist has an address in it that isn't a web address, so Rimokon doesn't play it",
 		"the link's playlist has an address in it that isn't a web address"}
-	errAround = &Error{"the link's video has addresses in it that Beam can't check, so it wasn't fetched from them",
+	errAround = &Error{"the link's video has addresses in it that Rimokon can't check, so it wasn't fetched from them",
 		"ffmpeg was kept from fetching an address by itself"}
 )
 

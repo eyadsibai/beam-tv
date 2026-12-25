@@ -20,8 +20,8 @@ import (
 
 const (
 	rule    = "### tuple ### allow any 8765 0.0.0.0/0 any 192.0.2.9 in comment=00\n"
-	add     = "ufw allow from 192.0.2.9 to any port 8765 comment beam: beam cast (tcp+udp 8765)"
-	shown   = "ufw allow from 192.0.2.9 to any port 8765 comment 'beam: beam cast (tcp+udp 8765)'"
+	add     = "ufw allow from 192.0.2.9 to any port 8765 comment rimokon: rimokon cast (tcp+udp 8765)"
+	shown   = "ufw allow from 192.0.2.9 to any port 8765 comment 'rimokon: rimokon cast (tcp+udp 8765)'"
 	deleted = "ufw delete allow from 192.0.2.9 to any port 8765"
 )
 
@@ -58,13 +58,13 @@ func TestFirewall_LettingTheTVInAndOut(t *testing.T) {
 	h := newFirewall(t)
 	fw := []string{"firewall"}
 	h.ufw("", false)
-	h.firewall(fw, 0, "adding:   beam cast (tcp+udp 8765)\ndone. 192.0.2.9 can now reach this machine for casting.\n", asksFor(shown), add)
+	h.firewall(fw, 0, "adding:   rimokon cast (tcp+udp 8765)\ndone. 192.0.2.9 can now reach this machine for casting.\n", asksFor(shown), add)
 	h.firewall([]string{"firewall", "remove"}, 0, "", asksFor())
-	h.with("DLNA_PORT=8799").firewall(fw, 0, regexp.MustCompile(`\Aadding:   beam cast \(tcp\+udp 8799\)\n`),
+	h.with("DLNA_PORT=8799").firewall(fw, 0, regexp.MustCompile(`\Aadding:   rimokon cast \(tcp\+udp 8799\)\n`),
 		asksFor(strings.ReplaceAll(shown, "8765", "8799")), strings.ReplaceAll(add, "8765", "8799"))
 	h.ufw(rule, false)
-	h.firewall(fw, 0, "ok:       beam cast (tcp+udp 8765)\n", asksFor())
-	h.firewall([]string{"firewall", "remove"}, 0, "removing: beam cast (tcp+udp 8765)\n", asksFor(deleted), deleted)
+	h.firewall(fw, 0, "ok:       rimokon cast (tcp+udp 8765)\n", asksFor())
+	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\n", asksFor(deleted), deleted)
 	h.ufw("### tuple ### allow any any 0.0.0.0/0 any 192.0.2.9 in\n", false)
 	h.firewall(fw, 0, "the firewall already allows everything from 192.0.2.9\n", asksFor())
 }
@@ -109,8 +109,8 @@ func TestFirewall_AnIPv6Address(t *testing.T) {
 	h.ufw("", true)
 	h.firewall(fw, 0, adding, v6(asksFor(shown)), v6(add))
 	h.ufw(v6(rule), true)
-	h.firewall(fw, 0, "ok:       beam cast (tcp+udp 8765)\n", v6(asksFor()))
-	h.firewall([]string{"firewall", "remove"}, 0, "removing: beam cast (tcp+udp 8765)\n", v6(asksFor(deleted)), v6(deleted))
+	h.firewall(fw, 0, "ok:       rimokon cast (tcp+udp 8765)\n", v6(asksFor()))
+	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\n", v6(asksFor(deleted)), v6(deleted))
 	h.ufw("### tuple ### allow any any ::/0 any fe80::9 in\n", true)
 	h.firewall(fw, 0, "the firewall already allows everything from fe80::9\n", v6(asksFor()))
 }
@@ -128,11 +128,11 @@ func TestFirewall_AUFWThatFailsIsSaid(t *testing.T) {
 	notes := `echo "$*" >> '` + h.Path(sudoRuns) + "'\n"
 	h.ufw("", false)
 	h.Stub("sudo", notes+`[ "$1" = cat ] || exit 1`)
-	h.firewall([]string{"firewall"}, 1, "adding:   beam cast (tcp+udp 8765)\n",
+	h.firewall([]string{"firewall"}, 1, "adding:   rimokon cast (tcp+udp 8765)\n",
 		asksFor(shown)+"beam: ufw didn't add it, so the TV still can't reach this machine\n", add)
 	h.ufw(rule, false)
 	h.Stub("sudo", notes+`[ "$1" = cat ] || exit 1`+"\ncat '"+h.rules()+"'")
-	h.firewall([]string{"firewall", "remove"}, 1, "removing: beam cast (tcp+udp 8765)\n", asksFor(deleted)+"beam: ufw didn't remove it\n", deleted)
+	h.firewall([]string{"firewall", "remove"}, 1, "removing: rimokon cast (tcp+udp 8765)\n", asksFor(deleted)+"beam: ufw didn't remove it\n", deleted)
 	h.Stub("sudo", "exit 1")
 	h.firewall([]string{"firewall"}, 1, "", asksFor()+"beam: can't read /etc/ufw/user.rules to check the rules\n")
 }
@@ -142,7 +142,7 @@ func TestFirewall_AUFWThatFailsIsSaid(t *testing.T) {
 
 func TestFirewall_Usage(t *testing.T) {
 	h := newFirewall(t)
-	h.firewall([]string{"firewall", "open"}, 1, "", "beam: usage: beam firewall [remove]\n")
+	h.firewall([]string{"firewall", "open"}, 1, "", "beam: usage: rimokon firewall [remove]\n")
 }
 
 // The first command somebody runs, without the lab, so on macOS too: the simulated LG TV is
@@ -178,7 +178,7 @@ func TestOnThisComputer_AFirstTVAndASecondRunThatsStopped(t *testing.T) {
 	h := newLGHome(t)
 	h.forget()
 	r := h.OnATerminal([]contract.Answer{asked("(one word, like living_room) [lg] ", "Den TV")}, "setup", h.host)
-	if r.Code != 0 || !strings.Contains(r.Out, " — "+h.host+"  (LG webOS: full control)\n") || !strings.HasSuffix(r.Out, "\ndone. Try: beam status\n") {
+	if r.Code != 0 || !strings.Contains(r.Out, " — "+h.host+"  (LG webOS: full control)\n") || !strings.HasSuffix(r.Out, "\ndone. Try: rimokon status\n") {
 		t.Fatalf("exit %d; the terminal shows %q, stderr %q", r.Code, r.Out, r.Err)
 	}
 	conf, key := h.conf(), keys+"/den_tv.lg-client-key"
@@ -255,7 +255,7 @@ func TestWaitTV_OneThatDoesnt(t *testing.T) {
 func TestWaitTV_Usage(t *testing.T) {
 	h := newLGHome(t)
 	for _, word := range []string{"soon", "-1", ""} { // 1.5, which the seal reads as 1.0.0.5: cli's TestFirewallWithoutUfw
-		h.Beam("wait-tv", word).Want(1, "", "beam: usage: beam wait-tv [seconds]\n")
+		h.Beam("wait-tv", word).Want(1, "", "beam: usage: rimokon wait-tv [seconds]\n")
 	}
 }
 
@@ -286,7 +286,7 @@ func TestWaitTV_ATVWithNoAddress(t *testing.T) {
 		h.write("default = 'den'\n[tv.den]\nkind = '" + kind + "'\n")
 		must(t, removeFile(h.Path(logFile)))
 		start := time.Now()
-		h.Beam("wait-tv").Want(1, "", "beam: set the TV's host in "+h.Path(config)+" (or run: beam setup)\n")
+		h.Beam("wait-tv").Want(1, "", "beam: set the TV's host in "+h.Path(config)+" (or run: rimokon setup)\n")
 		if took := time.Since(start); took >= 5*time.Second {
 			t.Errorf("%s: it took %v", kind, took)
 		}

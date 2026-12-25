@@ -1,0 +1,39 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -256,6 +256,16 @@
+           width: flick.width
+           spacing: Style.space(12)
+
++          Text {
++            width: parent.width
++            text: strings.t("panel.renameNotice")
++            textFormat: Text.PlainText
++            wrapMode: Text.Wrap
++            font.family: root.fontFamily
++            font.pixelSize: Style.font.bodySmall
++            color: root.foreground
++          }
++
+           PanelHero {
+             id: hero
+             width: parent.width
+--- a/i18n/en.json
++++ b/i18n/en.json
+@@ -69,6 +69,7 @@
+   "cast.tv.starting": "starting",
+   "cast.tv.stopped": "stopped",
+   "cast.windowTitle": "Cast",
++  "panel.renameNotice": "This widget is now Rimokon · after updating, run rimokon --widget-migrate",
+   "panel.install": "Install Beam (Enter)",
+   "panel.installDetail": "This widget needs the beam command · installs it in a terminal",
+   "panel.mute": "Mute (m)",
+--- a/i18n/ar.json
++++ b/i18n/ar.json
+@@ -73,6 +73,7 @@
+   "cast.tv.starting": "جارٍ البدء",
+   "cast.tv.stopped": "متوقف",
+   "cast.windowTitle": "البث",
++  "panel.renameNotice": "أصبحت هذه الأداة ريموكون · بعد التحديث، شغّل rimokon --widget-migrate",
+   "panel.install": "ثبّت Beam (Enter)",
+   "panel.installDetail": "تحتاج هذه الأداة إلى أمر beam · يثبّته في نافذة طرفية",
+   "panel.mute": "كتم الصوت (m)",

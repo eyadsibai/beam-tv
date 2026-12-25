@@ -72,7 +72,7 @@ func (h *home) wantSpeakerCommands() {
 	}
 	must(h.t, json.Unmarshal([]byte(r.Out), &got))
 	if got.Speaker.ID != "den" || got.Speaker.Kind != "heos" || got.Speaker.Reachable {
-		h.t.Errorf("beam status --json: speaker %+v", got.Speaker)
+		h.t.Errorf("rimokon status --json: speaker %+v", got.Speaker)
 	}
 	h.wantVolume(12, false)
 }
@@ -105,7 +105,7 @@ func TestTVCommands_ScreenOffAndOn(t *testing.T) {
 	h.wantPower("Screen Off")
 	h.Beam("tv", "screen", "on").Want(0, "", "")
 	h.wantPower("Active")
-	h.Beam("tv", "screen").Want(1, "", "lgtv: usage: beam tv screen off|on\n")
+	h.Beam("tv", "screen").Want(1, "", "lgtv: usage: rimokon tv screen off|on\n")
 }
 
 func TestTVCommands_HostAndForeground(t *testing.T) {
@@ -118,7 +118,7 @@ func TestTVCommands_AppsAsLgtvListedThem(t *testing.T) {
 	h := newTV(t)
 	r := h.Beam("tv", "apps", "--json")
 	if r.Code != 0 || r.Err != "" || strings.Count(r.Out, "\n") != 1 {
-		t.Fatalf("beam tv apps --json: exit %d, %q, %q", r.Code, r.Out, r.Err)
+		t.Fatalf("rimokon tv apps --json: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
 	var apps []map[string]any
 	must(t, json.Unmarshal([]byte(r.Out), &apps))
@@ -140,10 +140,10 @@ func TestTVCommands_AppsAsLgtvListedThem(t *testing.T) {
 func TestTVCommands_HelpAndAnUnknownCommand(t *testing.T) {
 	h := newTV(t)
 	r := h.Beam("tv", "--help")
-	if r.Code != 0 || r.Err != "" || !strings.HasPrefix(r.Out, "beam tv ") {
-		t.Errorf("beam tv --help: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	if r.Code != 0 || r.Err != "" || !strings.HasPrefix(r.Out, "rimokon tv ") {
+		t.Errorf("rimokon tv --help: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
-	h.Beam("tv", "frob").Want(1, "", "lgtv: unknown command 'frob'; see: beam tv --help\n")
+	h.Beam("tv", "frob").Want(1, "", "lgtv: unknown command 'frob'; see: rimokon tv --help\n")
 }
 
 func TestTVCommands_StatusWithLinkedSpeaker(t *testing.T) {
@@ -161,7 +161,7 @@ func TestTVCommands_StatusWithLinkedSpeaker(t *testing.T) {
 	}
 	must(t, json.Unmarshal([]byte(r.Out), &got))
 	if r.Code != 0 || !got.TV.Reachable || got.TV.Power != "Active" || got.TV.App != liveTV || got.TV.Volume != 12.0 {
-		t.Errorf("beam status --json: exit %d, tv %+v, %q", r.Code, got.TV, r.Err)
+		t.Errorf("rimokon status --json: exit %d, tv %+v, %q", r.Code, got.TV, r.Err)
 	}
 }
 
@@ -184,7 +184,7 @@ func TestCommands_HelpAndUnknown(t *testing.T) {
 	h := newTV(t)
 	r := h.Beam("help")
 	if r.Code != 0 || r.Out == "" || r.Err != "" {
-		t.Errorf("beam help: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
+		t.Errorf("rimokon help: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 	}
-	h.Beam("nope", "x").Want(1, "", "beam: unknown command or scene 'nope' (beam --help, beam scenes)\n")
+	h.Beam("nope", "x").Want(1, "", "beam: unknown command or scene 'nope' (rimokon --help, rimokon scenes)\n")
 }

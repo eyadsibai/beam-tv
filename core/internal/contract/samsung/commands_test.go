@@ -169,7 +169,7 @@ func TestPower_OnWithoutASavedMAC(t *testing.T) {
 	h := newTV(t)
 	h.sim.Set(to{"power": "standby"})
 	h.noMAC()
-	h.with(noWOL).Beam("on").Want(1, "", "samsungtv: no MAC address saved yet; run beam status once while the TV is on\n")
+	h.with(noWOL).Beam("on").Want(1, "", "samsungtv: no MAC address saved yet; run rimokon status once while the TV is on\n")
 }
 
 func TestPower_OnForATVGivenBySamsungtvHost(t *testing.T) {
@@ -214,8 +214,8 @@ func TestSound_StepsAreKeys(t *testing.T) {
 
 func TestSound_ABadLevel(t *testing.T) {
 	h := newTV(t)
-	h.Beam("vol", "loud").Want(1, "", "samsungtv: usage: beam tv vol [N|up|down]\n")
-	h.Beam("vol", "-5").Want(1, "", "samsungtv: usage: beam tv vol [N|up|down]\n")
+	h.Beam("vol", "loud").Want(1, "", "samsungtv: usage: rimokon tv vol [N|up|down]\n")
+	h.Beam("vol", "-5").Want(1, "", "samsungtv: usage: rimokon tv vol [N|up|down]\n")
 }
 
 func TestSound_MuteAndUnmute(t *testing.T) {
@@ -239,7 +239,7 @@ func TestSound_InStandbyDLNASaysSo(t *testing.T) {
 			h := newTV(t)
 			h.sim.Set(to{"power": "standby"})
 			h.Beam(args...).Want(1, "", "dlna: "+h.host+" didn't answer DLNA discovery. Is the TV on? If it is, the firewall is\n"+
-				"probably dropping the reply. Fix it once with:  beam firewall\n")
+				"probably dropping the reply. Fix it once with:  rimokon firewall\n")
 		})
 	}
 }
@@ -283,7 +283,7 @@ func TestKeys_AGapBetweenKeys(t *testing.T) {
 }
 
 func TestKeys_NoKeys(t *testing.T) {
-	newTV(t).Beam("key").Want(1, "", "samsungtv: usage: beam tv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)\n")
+	newTV(t).Beam("key").Want(1, "", "samsungtv: usage: rimokon tv key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)\n")
 }
 
 func TestKeys_TheTVOff(t *testing.T) {
@@ -339,7 +339,7 @@ func TestInputs_HDMIN(t *testing.T) {
 }
 
 func TestInputs_ABadInput(t *testing.T) {
-	newTV(t).Beam("input", "hdmi2").Want(1, "", "samsungtv: usage: beam tv input [N]   (N = HDMI number)\n")
+	newTV(t).Beam("input", "hdmi2").Want(1, "", "samsungtv: usage: rimokon tv input [N]   (N = HDMI number)\n")
 }
 
 func TestUnsupported_WhatSamsungCant(t *testing.T) {
@@ -375,7 +375,7 @@ func TestUnsupported_PipeWithASpeaker(t *testing.T) {
 func TestUnsupported_WhatOnlyLGHas(t *testing.T) {
 	h := newTV(t)
 	for _, args := range [][]string{{"foreground"}, {"ytsearch", "cats"}, {"devmode"}, {"frob"}, {"tv", "on"}} {
-		h.Beam(append([]string{"tv"}, args...)...).Want(1, "", "samsungtv: unknown command '"+args[0]+"'; see: beam tv --help\n")
+		h.Beam(append([]string{"tv"}, args...)...).Want(1, "", "samsungtv: unknown command '"+args[0]+"'; see: rimokon tv --help\n")
 	}
 }
 

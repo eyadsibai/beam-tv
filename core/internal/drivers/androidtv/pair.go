@@ -125,7 +125,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	}
 	if address == "" && d.elsewhere() {
 		return "paired; not saved, since ANDROIDTV_HOST names a TV other than the one set up " +
-			"(beam setup <ip> sets it up)", nil
+			"(rimokon setup <ip> sets it up)", nil
 	}
 	saved, err := config.AdoptTV("androidtv", h, d.info.Name)
 	if err != nil {

@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// portHolder looks the listening socket up in /proc/net, then for the process that has it: one
-// that's in the way of this address, or with none given of any.
-func portHolder(address string, port int) holder {
+// portHolders looks the listening sockets up in /proc/net, then for the processes that have
+// them: those in the way of this address, or with none given all that have the port.
+func portHolders(address string, port int) (found []holder) {
 	sockets := map[string]bool{}
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		data, _ := os.ReadFile(table)
@@ -27,7 +27,7 @@ func portHolder(address string, port int) holder {
 		}
 	}
 	if len(sockets) == 0 {
-		return holder{}
+		return nil
 	}
 	procs, _ := os.ReadDir("/proc")
 	for _, p := range procs {
@@ -41,12 +41,13 @@ func portHolder(address string, port int) holder {
 			if to, err := os.Readlink(dir + "/fd/" + fd.Name()); err == nil && sockets[to] {
 				line, _ := os.ReadFile(dir + "/cmdline")
 				if name := programName(strings.Split(strings.TrimRight(string(line), "\x00"), "\x00")); name != "" {
-					return holder{name, pid}
+					found = append(found, holder{name, pid})
 				}
+				break
 			}
 		}
 	}
-	return holder{}
+	return found
 }
 
 // procAddress is an address as /proc/net has it: each four bytes of it are a number in the

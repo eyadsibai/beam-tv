@@ -133,6 +133,18 @@ func TestBrowse_SearchJellyfin(t *testing.T) {
 	l.wantIDs([]string{"jf:m1", "jf:e1"}, "search", "--limit", "2", "zanzibar")
 }
 
+func TestBrowse_SearchLiteralHelpFlag(t *testing.T) {
+	l := newLibraries(t)
+	l.putOnly("jf")
+	l.beam(l.h, "search", "--", "--help").WantMatch(0, `(?s).*jf:m1.*`, "")
+	for _, ask := range l.jf.requests() {
+		if ask.Path == "/Items" && ask.Query.Get("searchTerm") == "--help" {
+			return
+		}
+	}
+	t.Fatal("the library didn't receive the literal help flag as its search term")
+}
+
 func TestBrowse_SearchPlex(t *testing.T) {
 	l := newLibraries(t)
 	l.putOnly("px")
@@ -287,9 +299,9 @@ func TestBrowse_WhatsRefused(t *testing.T) {
 		stderr string
 	}{
 		{[]string{"search"}, searchUsage}, {[]string{"search", " "}, searchUsage}, {[]string{"search", "--stdin", "x"}, searchUsage},
-		{[]string{"search", "--wide", "x"}, "beam: unknown option '--wide' (beam library --help)\n"},
-		{[]string{"search", "x", "--library"}, "beam: unknown option '--library' (beam library --help)\n"},
-		{[]string{"recent", "--stdin"}, "beam: unknown option '--stdin' (beam library --help)\n"},
+		{[]string{"search", "--wide", "x"}, "beam: unknown option '--wide' (rimokon library --help)\n"},
+		{[]string{"search", "x", "--library"}, "beam: unknown option '--library' (rimokon library --help)\n"},
+		{[]string{"recent", "--stdin"}, "beam: unknown option '--stdin' (rimokon library --help)\n"},
 		{[]string{"recent", "--limit", "few"}, "beam: --limit takes a number\n"},
 		{[]string{"recent", "--library", "tv"}, "beam: no library called 'tv' (known: jf, px)\n"},
 	} {

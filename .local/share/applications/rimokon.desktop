@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Rimokon
+Name[ar]=ريموكون
+Comment=Control your TVs and speakers
+Comment[ar]=تحكّم في أجهزة التلفاز ومكبرات الصوت
+Exec=rimokon remote --window
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;Utility;
+Actions=Cast;
+
+[Desktop Action Cast]
+Name=Cast
+Name[ar]=بث
+Exec=rimokon cast --window

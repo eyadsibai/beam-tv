@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +28,8 @@ type lab struct {
 	t     *testing.T
 	tools map[string]bool
 	open  map[string]bool // "host:port"
+	fail  map[string]error
+	macs  map[string]string
 	mu    sync.Mutex
 	tried []string // the ports knocked on
 	ran   []string
@@ -38,7 +42,7 @@ func newLab(t *testing.T, conf string) *lab {
 		"XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "DLNA_PORT": "", "BEAM_NO_DISCOVERY": "1"} {
 		t.Setenv(k, v)
 	}
-	l := &lab{t: t, open: map[string]bool{}, tools: map[string]bool{}}
+	l := &lab{t: t, open: map[string]bool{}, fail: map[string]error{}, macs: map[string]string{}, tools: map[string]bool{}}
 	for _, tool := range []string{"python3", "uv", "jq", "ffmpeg", "yt-dlp", "systemctl"} {
 		l.tools[tool] = true
 	}
@@ -47,13 +51,14 @@ func newLab(t *testing.T, conf string) *lab {
 		Command: func(w string) bool { return w == "web" },
 		DevMode: func(context.Context, *config.Dict) (string, bool) { t.Error("LG was asked"); return "", false },
 		which:   func(p string) bool { return l.tools[p] },
-		answers: func(_ context.Context, host string, port int) bool {
+		probe: func(_ context.Context, host string, port int) portReply {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			at := net.JoinHostPort(host, strconv.Itoa(port))
 			l.tried = append(l.tried, at)
-			return l.open[at]
+			return portReply{open: l.open[at], peer: host, err: l.fail[at]}
 		},
+		mac: func(host string) string { return l.macs[host] },
 		run: func(_ context.Context, program string, args ...string) (string, error) {
 			l.ran = append(l.ran, strings.Join(append([]string{program}, args...), " "))
 			return "", nil
@@ -146,7 +151,7 @@ func TestLegacyUserConfigDiagnostic(t *testing.T) {
 	}
 	l.write(filepath.Join(config.ConfigDir(), "config"), "BEAM_TV_a='lg 192.0.2.1'\n")
 	want := Check{Group: "config", Title: "config", Status: Fail,
-		Detail: "the old settings format is no longer read; run: beam settings migrate (or: beam settings migrate --print)"}
+		Detail: "the old settings format is no longer read; run: rimokon settings migrate (or: rimokon settings migrate --print)"}
 	if got := l.check(want.Group, want.Title); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -265,6 +270,266 @@ host = "192.0.2.15"
 	}
 }
 
+func TestTVDiagnosisDoesNotMistakeSilenceOrALocalKeyForProof(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.box]
+kind = "samsung"
+host = "192.0.2.2"
+`)
+	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "network") || !strings.Contains(c.Fix, "rimokon -t den tv on") {
+		t.Errorf("silence has no definite cause: %+v", c)
+	}
+	if c := l.check("tv den", "paired"); c.Status != OK || !strings.Contains(c.Detail, "acceptance not checked") || !strings.Contains(c.Detail, "rimokon -t den pair") {
+		t.Errorf("a saved key does not prove the TV remembers us: %+v", c)
+	}
+	if c := l.check("tv box", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "rimokon -t box pair") || !strings.Contains(c.Fix, "confirm its address") {
+		t.Errorf("missing local key needs the named TV's pairing step: %+v", c)
+	}
+	l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "")
+	if c := l.check("tv den", "paired"); c.Status != Fail || !strings.Contains(c.Fix, "rimokon -t den pair") {
+		t.Errorf("an empty file is not a key: %+v", c)
+	}
+	l.open["192.0.2.1:3001"] = true
+	if c := l.check("tv den", "answers"); c.Status != OK || !strings.Contains(c.Detail, "TCP") || !strings.Contains(c.Detail, "identity not checked") {
+		t.Errorf("a port answering does not prove the device's identity: %+v", c)
+	}
+}
+
+func TestTVDiagnosisUsesNetworkAndIdentityEvidence(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.box]
+kind = "samsung"
+host = "192.0.2.2"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.droid]
+kind = "androidtv"
+host = "not-there.example"
+[tv.cast]
+kind = "chromecast"
+host = "192.0.2.4"
+`)
+	l.fail["192.0.2.1:3001"], l.fail["192.0.2.1:3000"] = syscall.ENETUNREACH, syscall.ENETUNREACH
+	l.fail["192.0.2.2:8002"], l.fail["192.0.2.2:8001"] = syscall.EACCES, syscall.EPERM
+	l.fail["not-there.example:6466"] = &net.DNSError{IsNotFound: true}
+	l.fail["192.0.2.4:8009"] = syscall.ECONNREFUSED
+	for _, tc := range []struct{ name, detail, fix string }{
+		{"den", "no network route", "connect to the TV's network"},
+		{"box", "denied", "network permissions or firewall"},
+		{"droid", "can't resolve", "address or hostname"},
+		{"cast", "connection refused", "check the TV's network"},
+	} {
+		if c := l.check("tv "+tc.name, "answers"); !strings.Contains(c.Detail, tc.detail) || !strings.Contains(c.Fix, tc.fix) || strings.Contains(c.Fix, "rimokon firewall") {
+			t.Errorf("%s did not report the socket evidence: %+v", tc.name, c)
+		}
+	}
+	// A different error on one of the two ports is not proof of a local route
+	// failure. Neither a live TCP port nor a stale MAC establishes the TV's kind.
+	l.fail["192.0.2.1:3000"] = context.DeadlineExceeded
+	if c := l.check("tv den", "answers"); !strings.Contains(c.Detail, "can't tell") || strings.Contains(c.Detail, "no network route") {
+		t.Errorf("mixed failures were overinterpreted: %+v", c)
+	}
+	// A mismatched cached identity at the connected peer is a reason not to
+	// suggest either waking or pairing there. The report doesn't reveal MACs.
+	l.open["192.0.2.1:3001"] = true
+	l.macs["192.0.2.1"] = "02:00:00:00:00:01"
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") || !strings.Contains(c.Fix, "rimokon setup") || strings.Contains(c.Fix, " on") {
+		t.Errorf("different neighbour MAC: %+v", c)
+	}
+	if c := l.check("tv den", "paired"); strings.Contains(c.Fix, "pair") && !strings.Contains(c.Fix, "address") {
+		t.Errorf("pairing hint ignored the possible wrong device: %+v", c)
+	}
+	if output := l.Run(context.Background()).Text(); strings.Contains(output, "02:00:00:00:00:01") || strings.Contains(output, "aa:bb:cc:dd:ee:ff") {
+		t.Errorf("diagnostic exposed MAC addresses")
+	}
+	l.macs["192.0.2.1"] = "AA-BB-CC-DD-EE-FF"
+	if c := l.check("tv den", "answers"); c.Status != OK || !strings.Contains(c.Detail, "MAC matches") {
+		t.Errorf("matching normalized neighbour MAC: %+v", c)
+	}
+}
+
+func TestDoctorComparesEachTVWithItsOwnWholeMAC(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+[tv.alias]
+kind = "lg"
+host = "192.0.2.1"
+[tv.bed]
+kind = "lg"
+host = "192.0.2.2"
+mac = "02:00:00:00:00:02"
+[tv.no_mac]
+kind = "lg"
+host = "192.0.2.3"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.open["192.0.2.2:3001"] = true
+	l.open["192.0.2.3:3001"] = true
+	// The vendor prefix agrees, but the device-specific half differs.
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	l.macs["192.0.2.2"] = "02:00:00:00:00:02"
+	l.macs["192.0.2.3"] = "02:00:00:00:00:03"
+	var looked []string
+	l.mac = func(peer string) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		looked = append(looked, peer)
+		return l.macs[peer]
+	}
+	for _, want := range []struct {
+		name, detail string
+		status       Status
+	}{
+		{"den", "may belong to another device", Warn},
+		{"bed", "MAC matches", OK},
+		{"alias", "identity not checked", OK},
+		{"no_mac", "identity not checked", OK},
+	} {
+		if got := l.check("tv "+want.name, "answers"); got.Status != want.status || !strings.Contains(got.Detail, want.detail) {
+			t.Errorf("%s: %+v, want %s and %q", want.name, got, want.status, want.detail)
+		}
+	}
+	// Explicitly put the TV with no MAC last at this shared address. The
+	// need to examine its neighbour cache must survive either TV order.
+	h, err := readHouse()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(h.tvs, func(a, b *config.Dict) int {
+		return strings.Compare(b.Value("name"), a.Value("name"))
+	})
+	for range 2 {
+		looked = nil
+		replies := l.knockOnAll(context.Background(), h)
+		if got := tvIdentity("aa:bb:cc:dd:ee:01", []portReply{replies[address{"192.0.2.1", 3001}]}); got != otherMAC {
+			t.Errorf("shared port lost the neighbour comparison: %v", got)
+		}
+		slices.Sort(looked)
+		if !slices.Equal(looked, []string{"192.0.2.1", "192.0.2.2"}) {
+			t.Errorf("neighbour lookups: %v", looked)
+		}
+		slices.Reverse(h.tvs)
+	}
+}
+
+func TestDoctorNeverSuggestsPairingAtAnUncertainAddress(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	l.open["192.0.2.1:3001"] = true
+	l.macs["192.0.2.1"] = "aa:bb:cc:dd:ee:02"
+	for _, saved := range []bool{false, true} {
+		if saved {
+			l.write(filepath.Join(config.KeysDir(), "den.lg-client-key"), "saved")
+		}
+		c := l.check("tv den", "paired")
+		if strings.Contains(c.Detail+c.Fix, "rimokon -t den pair") {
+			t.Errorf("saved=%t: the address mismatch makes pairing unsafe: %+v", saved, c)
+		}
+		if !saved && !strings.Contains(c.Fix, "confirm the TV's address") {
+			t.Errorf("missing key and uncertain address: %+v", c)
+		}
+		if saved && !strings.Contains(c.Detail, "acceptance not checked") {
+			t.Errorf("saved key and uncertain address: %+v", c)
+		}
+	}
+}
+
+func TestDoctorKeepsHostUnreachableTimeoutAndTemporaryDNSAmbiguous(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "192.0.2.1"
+mac = "aa:bb:cc:dd:ee:01"
+`)
+	for _, err := range []error{
+		syscall.EHOSTUNREACH,
+		syscall.ETIMEDOUT,
+		context.DeadlineExceeded,
+		&net.DNSError{IsTimeout: true, IsTemporary: true},
+		&net.DNSError{IsTemporary: true},
+	} {
+		l.fail["192.0.2.1:3001"] = err
+		l.fail["192.0.2.1:3000"] = err
+		if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "can't tell") || !strings.Contains(c.Detail, "off") || !strings.Contains(c.Detail, "network or a firewall") {
+			t.Errorf("%T %v gives no definite cause: %+v", err, err, c)
+		}
+	}
+}
+
+func TestDoctorLooksUpOnlyTheConnectedNumericPeer(t *testing.T) {
+	l := newLab(t, `[tv.den]
+kind = "lg"
+host = "den.example"
+mac = "aa:bb:cc:dd:ee:ff"
+[tv.bed]
+kind = "lg"
+host = "192.0.2.8"
+mac = "aa:bb:cc:dd:ee:ff"
+`)
+	l.probe = func(_ context.Context, host string, port int) portReply {
+		if host == "den.example" && port == 3001 {
+			return portReply{open: true, peer: "192.0.2.44"}
+		}
+		return portReply{err: context.DeadlineExceeded}
+	}
+	var looked []string
+	l.mac = func(peer string) string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		looked = append(looked, peer)
+		return "02:00:00:00:00:01"
+	}
+	if c := l.check("tv den", "answers"); c.Status != Warn || !strings.Contains(c.Detail, "may belong to another device") {
+		t.Errorf("did not compare connected peer: %+v", c)
+	}
+	if !slices.Equal(looked, []string{"192.0.2.44"}) {
+		t.Errorf("neighbour cache looked up %v, want only the connected numeric peer", looked)
+	}
+}
+
+func TestProbePortClosesWithoutSendingACommand(t *testing.T) {
+	l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if err := l.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		c, err := l.AcceptTCP()
+		if err != nil {
+			read <- err
+			return
+		}
+		defer c.Close()
+		if err := c.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			read <- err
+			return
+		}
+		var buf [1]byte
+		_, err = c.Read(buf[:])
+		read <- err
+	}()
+	if reply := probePort(context.Background(), "127.0.0.1", l.Addr().(*net.TCPAddr).Port); !reply.open || reply.err != nil || reply.peer != "127.0.0.1" {
+		t.Errorf("unexpected port reply: %+v", reply)
+	}
+	if err := <-read; !errors.Is(err, io.EOF) {
+		t.Errorf("the port probe must close without writing: read returned %v", err)
+	}
+}
+
 func TestAProgramThatHangsIsStopped(t *testing.T) {
 	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer stop()
@@ -307,7 +572,7 @@ func TestTheFirewallsLine(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	l.write(rules, "")
-	if c := l.check("casting", title); c.Status != Fail || c.Fix != "beam -t tv firewall" ||
+	if c := l.check("casting", title); c.Status != Fail || c.Fix != "rimokon -t tv firewall" ||
 		c.Detail != "ufw blocks 192.0.2.10 from fetching what's cast (port 8765)" {
 		t.Errorf("%+v", c)
 	}
@@ -444,8 +709,8 @@ func TestUFWVerdict(t *testing.T) {
 		{"deny any 8765 0.0.0.0/0 any 192.0.2.10 in_eth0\n" + allow, "192.0.2.10", "8765", unsettled},
 		{"deny any 8765 192.0.2.5 any 192.0.2.10 in\n" + allow, "192.0.2.10", "8765", unsettled},
 		{"deny any 8765 0.0.0.0/0 5000 192.0.2.10 in\n" + allow, "192.0.2.10", "8765", unsettled},
-		{"deny tcp 8765 0.0.0.0/0 any 0.0.0.0/0 Beam - in\n" + allow, "192.0.2.10", "8765", unsettled},
-		{"deny tcp Beam 0.0.0.0/0 any 0.0.0.0/0 in\n" + allow, "192.0.2.10", "8765", unsettled},
+		{"deny tcp 8765 0.0.0.0/0 any 0.0.0.0/0 Rimokon - in\n" + allow, "192.0.2.10", "8765", unsettled},
+		{"deny tcp Rimokon 0.0.0.0/0 any 0.0.0.0/0 in\n" + allow, "192.0.2.10", "8765", unsettled},
 		// a TV saved by its name, or a port that isn't one: a rule may be about it
 		{allow, "tv.local", "8765", unsettled},
 		{allow, "192.0.2.10", "x", unsettled},
@@ -499,7 +764,7 @@ func TestTheLogIsTheOneBeamStartedWith(t *testing.T) {
 			said = append(said, c.Title+" "+c.Detail)
 		}
 	}
-	want := []string{"log " + state + "/beam/beam.log  (beam logs; beam logs --bundle for a bug report)",
+	want := []string{"log " + state + "/beam/beam.log  (rimokon logs; rimokon logs --bundle for a bug report)",
 		"error at " + now[11:] + " cast: [2] real"}
 	if !slices.Equal(said, want) {
 		t.Errorf("%q, want %q", said, want)
@@ -555,17 +820,17 @@ func TestDevMode(t *testing.T) {
 	}{
 		{"Developer Mode session: 31:12:00 remaining\n", true, OK, "Developer Mode session: 31:12:00 remaining", ""},
 		{"a warning\nlgtv: LG refused the Developer Mode token (expired)\n", false, Fail, "lgtv: LG refused the Developer Mode token (expired)",
-			"turn Developer Mode on again on the TV, reinstall Moonlight, then: beam -t tv devmode fetch"},
+			"turn Developer Mode on again on the TV, reinstall Moonlight, then: rimokon -t tv devmode fetch"},
 		{"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token\n", false, Fail,
 			"lgtv: LGTV_DEVMODE_TOKEN doesn't look like an LG Developer Mode token; unset LGTV_DEVMODE_TOKEN or set it to the token",
 			"unset LGTV_DEVMODE_TOKEN, or set it to the token"},
-		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`\n", false, Fail,
-			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `beam tv devmode fetch` (after adding the TV in `beam tv devmode gui`) or `beam tv devmode set <token>`",
-			"beam -t tv devmode fetch"},
+		{"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`\n", false, Fail,
+			"lgtv: " + tokenFile + " doesn't look like an LG Developer Mode token; run `rimokon tv devmode fetch` (after adding the TV in `rimokon tv devmode gui`) or `rimokon tv devmode set <token>`",
+			"rimokon -t tv devmode fetch"},
 		{"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'\n", false, Fail,
 			"lgtv: [Errno 13] Permission denied: '" + tokenFile + "'",
 			"check permissions on " + tokenFile},
-		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: beam doctor"}, // it took too long
+		{"", false, Warn, "couldn't check the session with LG (no answer)", "try again later: rimokon doctor"}, // it took too long
 	} {
 		l.DevMode = func(ctx context.Context, tv *config.Dict) (string, bool) {
 			if at, ok := ctx.Deadline(); !ok || time.Until(at) > lgLimit || tv.Value("name") != "tv" {
@@ -595,74 +860,75 @@ func TestDevMode(t *testing.T) {
 
 func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 	for line, runs := range map[string]bool{
-		"ExecStart=lgtv off":                                   true,
-		"ExecStart=/usr/bin/lgtv off":                          true,
-		`ExecStart="/home/a b/lgtv" off`:                       true,
-		"ExecStop=-+/usr/bin/lgtv off":                         true,
-		"ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off":         true,
-		"ExecStart=timeout -k 1 5s lgtv off":                   true,
-		"ExecStart=/bin/true ; /usr/bin/lgtv off":              true,
-		"ExecStart=/bin/sh -c 'sleep 1; lgtv off'":             true,
-		"ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'":    true,
-		"ExecStart=sh -c 'if true; then X=1 lgtv off; fi'":     true,
-		"ExecStart=sh -c 'sleep 1; \\\n  lgtv off'":            true, // a line that goes on
-		"ExecStart=sh -c 'echo a#1; lgtv off'":                 true,
-		"ExecStart=lgtv off 'tv":                               true, // quotes that don't close
-		"ExecStart=sh -c 'lgtv \"off'":                         false,
-		"ExecStart=sh -c":                                      false,
-		"ExecStart=":                                           false,
-		`ExecStart=/usr/bin/beam notify "lgtv is gone"`:        false,
-		"ExecStart=/usr/bin/beam notify lgtv":                  false,
-		"ExecStart=/usr/bin/cat /usr/share/doc/lgtv":           false,
-		"ExecStart=/opt/bin/run-lgtv on":                       false,
-		"ExecStart=sh -c 'beam notify \"bye; lgtv is gone\"'":  false,
-		"ExecStart=sh -c 'echo lgtv off'":                      false,
-		"ExecStart=sh /home/u/lgtv":                            false, // a script's name: no -c
-		"ExecStart=sh /home/u/run 'lgtv off'":                  false,
-		"ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'":    true,
-		"ExecStart=\nExecStart=/usr/bin/lgtv off":              true, // an empty one doesn't take the next line with it
-		"ExecStartPre=\nExecStart=%h/.local/bin/lgtv off":      true,
-		"ExecStart =\t-lgtv off":                               true,
-		"ExecStart=sh -c 'command -v lgtv || beam tv off'":     false, // asking whether there's one
-		"ExecStart=sh -c 'command -V lgtv'":                    false,
-		"ExecStart=sh -c 'command -v lgtv && lgtv off'":        true,
-		"ExecStart=sh -c 'command lgtv off'":                   true,
-		"ExecStart=sh -c 'command -p lgtv off'":                true,
-		"ExecStart=sh -c 'if lgtv status; then true; fi'":      true,
-		"ExecStart=sh -c 'if a; then b; elif lgtv on; fi'":     true,
-		"ExecStart=sh -c 'if a; then b; else lgtv off; fi'":    true,
-		"ExecStart=sh -c 'while lgtv status; do sleep 1;done'": true,
-		"ExecStart=sh -c 'until lgtv status; do sleep 1;done'": true,
-		"ExecStart=sh -c 'for i in 1 2; do lgtv off; done'":    true,
-		"ExecStart=sh -c '! lgtv status'":                      true,
-		"ExecStart=sh -c '{ lgtv off; }'":                      true,
-		"ExecStart=sh -c '(lgtv off)'":                         true,
-		"ExecStart=nohup lgtv off":                             true,
-		"ExecStart=setsid lgtv off":                            true,
-		"ExecStart=time -v lgtv off":                           true,
-		"ExecStart=nice -n 5 lgtv off":                         true,
-		"ExecStart=/usr/bin/sudo lgtv off":                     true,
-		"ExecCondition=lgtv off":                               true,
-		"ExecStartPre=lgtv off":                                true,
-		"ExecStartPost=lgtv off":                               true,
-		"ExecReload=lgtv off":                                  true,
-		"ExecStopPost=lgtv off":                                true,
-		"ExecStart=@lgtv off":                                  true,
-		"ExecStart=!lgtv off":                                  true,
-		"ExecStart=:lgtv off":                                  true,
-		"ExecStart=|lgtv off":                                  true,
-		"ExecStart=sh -ce 'lgtv off'":                          true, // only a -c (or -lc, -ce) has a script after it
-		"ExecStart=bash -x 'lgtv off'":                         false,
-		"ExecStart=bash --norc 'lgtv off'":                     false,
-		"ExecSearchPath=/opt/lgtv":                             false,
-		"# ExecStart=lgtv off":                                 false,
-		"Description=lgtv off":                                 false,
+		"ExecStart=lgtv off":                                     true,
+		"ExecStart=/usr/bin/lgtv off":                            true,
+		`ExecStart="/home/a b/lgtv" off`:                         true,
+		"ExecStop=-+/usr/bin/lgtv off":                           true,
+		"ExecStart=/usr/bin/env LGTV_HOST=tv lgtv off":           true,
+		"ExecStart=timeout -k 1 5s lgtv off":                     true,
+		"ExecStart=/bin/true ; /usr/bin/lgtv off":                true,
+		"ExecStart=/bin/sh -c 'sleep 1; lgtv off'":               true,
+		"ExecStart=bash -lc 'ping -c1 tv && exec lgtv off'":      true,
+		"ExecStart=sh -c 'if true; then X=1 lgtv off; fi'":       true,
+		"ExecStart=sh -c 'sleep 1; \\\n  lgtv off'":              true, // a line that goes on
+		"ExecStart=sh -c 'echo a#1; lgtv off'":                   true,
+		"ExecStart=lgtv off 'tv":                                 true, // quotes that don't close
+		"ExecStart=sh -c 'lgtv \"off'":                           false,
+		"ExecStart=sh -c":                                        false,
+		"ExecStart=":                                             false,
+		`ExecStart=/usr/bin/beam notify "lgtv is gone"`:          false,
+		"ExecStart=/usr/bin/beam notify lgtv":                    false,
+		"ExecStart=/usr/bin/cat /usr/share/doc/lgtv":             false,
+		"ExecStart=/opt/bin/run-lgtv on":                         false,
+		"ExecStart=sh -c 'rimokon notify \"bye; lgtv is gone\"'": false,
+		"ExecStart=sh -c 'echo lgtv off'":                        false,
+		"ExecStart=sh /home/u/lgtv":                              false, // a script's name: no -c
+		"ExecStart=sh /home/u/run 'lgtv off'":                    false,
+		"ExecStart=sh -c 'sleep 1; %h/.local/bin/lgtv off'":      true,
+		"ExecStart=\nExecStart=/usr/bin/lgtv off":                true, // an empty one doesn't take the next line with it
+		"ExecStartPre=\nExecStart=%h/.local/bin/lgtv off":        true,
+		"ExecStart =\t-lgtv off":                                 true,
+		"ExecStart=sh -c 'command -v lgtv || beam tv off'":       false, // asking whether there's one
+		"ExecStart=sh -c 'command -V lgtv'":                      false,
+		"ExecStart=sh -c 'command -v lgtv && lgtv off'":          true,
+		"ExecStart=sh -c 'command lgtv off'":                     true,
+		"ExecStart=sh -c 'command -p lgtv off'":                  true,
+		"ExecStart=sh -c 'if lgtv status; then true; fi'":        true,
+		"ExecStart=sh -c 'if a; then b; elif lgtv on; fi'":       true,
+		"ExecStart=sh -c 'if a; then b; else lgtv off; fi'":      true,
+		"ExecStart=sh -c 'while lgtv status; do sleep 1;done'":   true,
+		"ExecStart=sh -c 'until lgtv status; do sleep 1;done'":   true,
+		"ExecStart=sh -c 'for i in 1 2; do lgtv off; done'":      true,
+		"ExecStart=sh -c '! lgtv status'":                        true,
+		"ExecStart=sh -c '{ lgtv off; }'":                        true,
+		"ExecStart=sh -c '(lgtv off)'":                           true,
+		"ExecStart=nohup lgtv off":                               true,
+		"ExecStart=setsid lgtv off":                              true,
+		"ExecStart=time -v lgtv off":                             true,
+		"ExecStart=nice -n 5 lgtv off":                           true,
+		"ExecStart=/usr/bin/sudo lgtv off":                       true,
+		"ExecCondition=lgtv off":                                 true,
+		"ExecStartPre=lgtv off":                                  true,
+		"ExecStartPost=lgtv off":                                 true,
+		"ExecReload=lgtv off":                                    true,
+		"ExecStopPost=lgtv off":                                  true,
+		"ExecStart=@lgtv off":                                    true,
+		"ExecStart=!lgtv off":                                    true,
+		"ExecStart=:lgtv off":                                    true,
+		"ExecStart=|lgtv off":                                    true,
+		"ExecStart=sh -ce 'lgtv off'":                            true, // only a -c (or -lc, -ce) has a script after it
+		"ExecStart=bash -x 'lgtv off'":                           false,
+		"ExecStart=bash --norc 'lgtv off'":                       false,
+		"ExecSearchPath=/opt/lgtv":                               false,
+		"# ExecStart=lgtv off":                                   false,
+		"Description=lgtv off":                                   false,
 	} {
 		want := []string{"lgtv"}
 		if !runs {
 			want = nil
 		}
-		if got := unitRuns("[Service]\n" + line + "\n"); !slices.Equal(got, want) {
+		got := slices.DeleteFunc(unitRuns("[Service]\n"+line+"\n"), func(name string) bool { return name == "beam" }) // (below)
+		if !slices.Equal(got, want) {
 			t.Errorf("%q: %v, not %v", line, got, want)
 		}
 	}
@@ -682,6 +948,65 @@ func TestUnitsThatRunACommandThatsGone(t *testing.T) {
 func TestDoctorReportsBeamVersion(t *testing.T) {
 	l := newLab(t, "")
 	if c := l.check("beam", "version"); c.Status != OK || c.Detail == "" {
-		t.Errorf("missing Beam version: %+v", c)
+		t.Errorf("missing Rimokon version: %+v", c)
+	}
+}
+
+func TestVolumePolicyDoctorWarnsForUnknownTargets(t *testing.T) {
+	l := newLab(t, `default="living"
+[tv.living]
+kind="lg"
+host="127.0.0.1"
+[speaker.arc]
+kind="sonos"
+host="127.0.0.2"
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.livng]
+quiet_hours=[{from="00:00",to="12:00",max=25}]
+[volume_limits.speaker.arcc]
+quiet_hours=[{from="00:00",to="12:00",max=25}]
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=30}]
+[volume_limits.speaker.arc]
+quiet_hours=[{from="00:00",to="12:00",max=30}]
+`)
+	var report Report
+	l.checkConfig(&report)
+	var got []Check
+	for _, c := range report.Checks {
+		if c.Title == "volume limits" {
+			got = append(got, c)
+		}
+	}
+	want := []Check{
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.speaker.arcc] names an unknown speaker; this limit is not applied", Fix: "use a name from rimokon speakers"},
+		{Group: "config", Status: Warn, Title: "volume limits", Detail: "[volume_limits.tv.livng] names an unknown TV; this limit is not applied", Fix: "use a name from rimokon tvs"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("warnings: %+v, want %+v", got, want)
+	}
+}
+
+// A unit that runs beam works for now, and is said to have the old name; one that runs rimokon,
+// or only names beam, isn't.
+func TestUnitsThatRunBeam(t *testing.T) {
+	for line, runs := range map[string]bool{
+		"ExecStart=/usr/bin/beam devmode renew":                  true,
+		"ExecStart=sh -c 'command -v lgtv || beam tv off'":       true,
+		"ExecStart=/usr/bin/env BEAM_TV=living beam tv off":      true,
+		"ExecStart=/usr/bin/rimokon devmode renew":               false,
+		"ExecStart=/usr/bin/rimokon notify rimokon":              false,
+		"ExecStart=/usr/lib/beam/helper":                         false,
+		"Description=rimokon devmode renew":                      false,
+		"ExecStart=/usr/bin/notify-send 'rimokon devmode renew'": false,
+	} {
+		var want []string
+		if runs {
+			want = []string{"beam"}
+		}
+		if got := unitRuns("[Service]\n" + line + "\n"); !slices.Equal(got, want) {
+			t.Errorf("%q: %v, not %v", line, got, want)
+		}
 	}
 }

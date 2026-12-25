@@ -16,6 +16,7 @@ import (
 
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/command"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
 )
 
 const maxOutput = 64 << 10 // characters of a command's output in an answer
@@ -28,7 +29,7 @@ type tool struct {
 
 // limits are how long each tool's command may take.
 var limits = map[string]time.Duration{"status": 30, "list_tvs": 15, "list_speakers": 15, "power_on": 60,
-	"power_off": 60, "volume": 30, "open_app": 30, "press_key": 30, "type_text": 30, "run_scene": 180, "cast": 90,
+	"power_off": 60, "volume": 30, "open_app": 30, "press_key": 30, "type_text": 30, "alert": 60, "run_scene": 180, "cast": 90,
 	"cast_control": 30, "youtube_search": 45, "youtube_play": 60}
 
 var tools = func() map[string]*tool {
@@ -235,7 +236,7 @@ func (b Beam) answer(ctx context.Context, limit time.Duration, args []string, in
 // do runs one of a tool's commands, on the TV tv or else the one beam mcp is pinned to. input (a
 // link, a path, a search, text) goes on its stdin: any program here can read a command line.
 func (b Beam) do(ctx context.Context, limit time.Duration, tv, input string, args ...string) outcome {
-	what := "beam " + strings.Join(args[:min(2, len(args))], " ")
+	what := "rimokon " + strings.Join(args[:min(2, len(args))], " ")
 	var pin []string
 	if tv == "" {
 		tv = b.TV
@@ -332,10 +333,10 @@ func (b Beam) call(ctx context.Context, t *tool, args *py.Object) (outcome, erro
 	if tv != "" {
 		known, ok := b.tvs(ctx)
 		if !ok {
-			return outcome{"couldn't list the TVs (beam tvs --json failed)", true}, nil
+			return outcome{"couldn't list the TVs (rimokon tvs --json failed)", true}, nil
 		}
 		if !slices.Contains(known, tv) {
-			return outcome{}, fmt.Errorf("no TV called %s; the TVs are: %s", py.Repr(tv), list(known, "none (run beam setup)"))
+			return outcome{}, fmt.Errorf("no TV called %s; the TVs are: %s", py.Repr(tv), list(known, "none (run rimokon setup)"))
 		}
 	}
 	run := func(args ...string) (outcome, error) { return b.do(ctx, t.limit, tv, "", args...), nil }
@@ -393,6 +394,22 @@ func (b Beam) call(ctx context.Context, t *tool, args *py.Object) (outcome, erro
 			words = append(words, "--enter")
 		}
 		return give(text, err, append(words, "--stdin")...)
+	case "alert":
+		msg := str("message")
+		if strings.TrimSpace(msg) == "" {
+			return outcome{}, errors.New("alert message is empty")
+		}
+		if !textfmt.IsNotificationLine(msg) {
+			return outcome{}, errors.New("alert message can't contain control characters or bidi formatting")
+		}
+		words := []string{"alert", "--stdin"}
+		if args.Has("seconds") {
+			words = append(words, "--for", py.Str(args.Get("seconds"))+"s")
+		}
+		// Check the inventory above, then demand the same exact name
+		// at dispatch time. A renamed TV must never match by prefix.
+		tv = "=" + tv
+		return give(msg, nil, words...)
 	case "run_scene":
 		// beam runs its own command over a scene of the same name: a scene called off mustn't
 		// turn the TV off by a way that the app wouldn't ask about

@@ -48,7 +48,7 @@ var apis = map[string]api{"jellyfin": jellyfin{}, "plex": plex{}}
 func (l Library) Open() (*Server, error) {
 	s := l.withSavedToken(readToken(l.Name))
 	if s == nil {
-		return nil, &Error{Msg: fmt.Sprintf("no token for the library %s; add it again: beam library add %s %s", l.Name, l.Kind, l.URL),
+		return nil, &Error{Msg: fmt.Sprintf("no token for the library %s; add it again: rimokon library add %s %s", l.Name, l.Kind, l.URL),
 			ForLog: "no token for the library"}
 	}
 	return s, nil

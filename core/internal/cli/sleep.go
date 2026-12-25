@@ -11,6 +11,7 @@ import (
 	"github.com/eyadsibai/beam-tv/core/internal/py"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
 	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
 	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
 )
 
@@ -39,7 +40,7 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 	switch {
 	case args[0] == "--cancel":
 		if len(args) != 1 {
-			return b.die("usage: beam tv off --cancel")
+			return b.die("usage: rimokon tv off --cancel")
 		}
 		there, err := sleeptimer.Cancel(ctx, name)
 		if err != nil {
@@ -53,32 +54,32 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 		return 0
 	case given:
 		if len(args) != 1 {
-			return b.die("usage: beam tv off --in <time>")
+			return b.die("usage: rimokon tv off --in <time>")
 		}
 	default:
 		if len(args) != 2 {
-			return b.die("usage: beam tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)")
+			return b.die("usage: rimokon tv off --in <time>   (90s, 45m, 1h30m, or a number of minutes)")
 		}
 		length = args[1]
 	}
 	switch kind := sleeptimer.TVOf(tv).Kind; {
 	case kind == "dlna":
-		return b.die(name + " is set up for casting only, so beam can't turn it off")
+		return b.die(name + " is set up for casting only, so rimokon can't turn it off")
 	case kind == "chromecast":
-		return b.die(name + " is a Google Cast device, which beam can't turn off")
+		return b.die(name + " is a Google Cast device, which rimokon can't turn off")
 	case !device.Has(kind):
 		return b.die(fmt.Sprintf("TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)", name, kind))
 	}
 	secs, err := sleeptimer.Parse(length)
 	if err != nil {
-		fmt.Fprintf(b.stderr, "beam: %s\n", err)
+		fmt.Fprintf(b.stderr, "%s: %s\n", naming.Command(), err)
 		return 2
 	}
 	when, err := sleeptimer.Set(ctx, name, sleeptimer.TVOf(tv), secs, b.launcher())
 	if err != nil {
 		return b.die(err.Error())
 	}
-	fmt.Fprintf(b.stdout, "%s turns off in %s, at %s (cancel: beam -t %s tv off --cancel)\n",
+	fmt.Fprintf(b.stdout, "%s turns off in %s, at %s (cancel: rimokon -t %s tv off --cancel)\n",
 		name, sleeptimer.Human(secs), when.Format("15:04"), name)
 	return 0
 }
@@ -198,7 +199,7 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 		}
 	}
 	if why != "" {
-		fmt.Fprintf(b.stderr, "beam: the sleep timer turned nothing off: %s\n", why)
+		fmt.Fprintf(b.stderr, "%s: the sleep timer turned nothing off: %s\n", naming.Command(), why)
 		b.logAs = "-"
 		beamlog.LogSafe("sleep", "WARN", "the sleep timer turned nothing off: "+why, "")
 		return 2

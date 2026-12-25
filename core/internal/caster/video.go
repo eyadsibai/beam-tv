@@ -31,6 +31,7 @@ type Stream struct {
 type Info struct {
 	Format   string // its container, as ffprobe names it: "mov,mp4,m4a,3gp,3g2,mj2"
 	Duration float64
+	HDR      bool
 	Streams  []Stream
 }
 
@@ -88,6 +89,9 @@ func infoOf(o *py.Object) Info {
 			PixFmt: text(s.Get("pix_fmt")), FPS: frameRate(s), Default: py.Truthy(py.AsObject(s.Get("disposition")).Get("default")),
 			AttachedPicture: py.Truthy(py.AsObject(s.Get("disposition")).Get("attached_pic"))}
 		st.Width, st.Height = size(s)
+		if st.Type == "video" && (s.Get("color_transfer") == "smpte2084" || s.Get("color_transfer") == "arib-std-b67") {
+			i.HDR = true
+		}
 		i.Streams = append(i.Streams, st)
 	}
 	return i

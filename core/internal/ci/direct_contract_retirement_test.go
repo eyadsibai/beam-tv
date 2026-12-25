@@ -27,8 +27,8 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 		t.Error("the retired Python unit/direct contract commands remain scheduled")
 	}
 	for _, check := range []struct{ job, command string }{
-		{"contract-go", "go test -count=1 -v ./internal/contract/..."},
-		{"contract-one-loopback", "BEAM_TEST_ONE_LOOPBACK=1 go test"},
+		{"contract-go", "go run ./cmd/contract-shards linux run normal"},
+		{"contract-one-loopback", "BEAM_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback"},
 		{"macos-contract-go", "go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}"},
 		{"e2e", "run: tests/e2e/run -v"},
 	} {
@@ -115,9 +115,12 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 		{"Native CI policy and protocol oracle tests", "1", []nativeSelection{
 			{"./internal/ci", "^(TestCIPlanClassification|TestCIWorkflow(SchedulingPolicy|RequiredGateVerdicts|PlanStepOnMergeCommit)|TestCIExternalWorkflowsWaitForReady|TestFrozenProtocolFixtureCorpus|TestFrozenOracleCorpusRejectsMissingChangedExtraAndLinkedFiles|TestFrozenProtocolOracleScheduled|TestSwiftStdinScannerSeesArguments|TestQMLStdinScannerSeesArrayArguments|TestPluginKeepsPastedValuesOffArgv|TestMacAppKeepsPastedValuesOffArgv|TestPluginStdinJobRefusesLineBreaksAndCleansUp)$", 13},
 		}},
-		{"Native package and link policy tests", "2", []nativeSelection{
+		{"Native package and link policy tests", "1", []nativeSelection{
 			{"./internal/ci", "^(TestAURPackagesNeedSamePrograms|TestAURDefaultInstallKeepsFFmpegAndOptionalExtractor|TestOtherPackagesDoNotWrapOptionalOrTestTools|TestAURPackagesReplaceEachOtherAndOldGitPackage|TestAURReleaseWorkflowLinesToFillIn|TestReleaseLayoutComesFromCheckedOutTag|TestAURUpgradeMessageExplainsPersistedMenuRows|TestAURPackagesShareInstallMessage)$", 8},
 			{"./internal/shared/youtube", "^TestLinkCases$", 1},
+		}},
+		{"Settings folders move on a Mac's file system", "1", []nativeSelection{
+			{"./internal/shared/config", "^TestMoveFolders", 7}, // the swap is a system call of its own there
 		}},
 	}
 	for _, selected := range additional {

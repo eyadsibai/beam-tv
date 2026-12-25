@@ -60,7 +60,7 @@ func processFixture(mode string, args []string) int {
 		if err := os.WriteFile(os.Getenv("BEAM_INSTALLER_RECEIPT"), []byte(cwd+"\n"+os.Getenv("PWD")+"\n"+os.Getenv("HOME")+"\n"), 0o600); err != nil {
 			return 65
 		}
-		body := []byte("dummy beam\n")
+		body := []byte("dummy rimokon\n")
 		if os.Getenv("BEAM_INSTALLER_DUMMY_NATIVE") == "1" {
 			self, err := os.Executable()
 			if err != nil {

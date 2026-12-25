@@ -586,7 +586,7 @@ func TestDLNADiscoverFindsRenderer(t *testing.T) {
 	}
 	for _, device := range found {
 		if device.IP == DLNA {
-			if device.Kind != "dlna" || device.Name != "Beam Test Renderer" || !device.CanCast || device.CanControl {
+			if device.Kind != "dlna" || device.Name != "Rimokon Test Renderer" || !device.CanCast || device.CanControl {
 				t.Fatalf("renderer discovery %+v", device)
 			}
 			return

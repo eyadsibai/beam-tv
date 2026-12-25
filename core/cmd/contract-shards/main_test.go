@@ -161,40 +161,29 @@ func TestRunPassesExactlyItsPackagesToUncachedStrictGoTest(t *testing.T) {
 // measured workload, including the extra job-specific steps, to catch
 // nominally balanced contract assignments that leave a real job much longer.
 func TestPlanBalancesMeasuredMacJobs(t *testing.T) {
-	observed := map[string]int{
-		".": 12, "adb": 1, "androidtv": 34, "appbuttons": 11, "apps": 104, "beam": 23,
-		"caster": 455, "castlauncher": 2, "cec": 1, "chromecast": 49,
-		"completions": 65, "config": 6, "desktop": 2, "discover": 1,
-		"dlna": 63, "e2e": 1, "emulator": 1, "emulatorscript": 42,
-		"eureka": 1, "frontend": 2, "infokey": 3, "lastact": 2, "lg": 431,
-		"library": 18, "logs": 1, "mcp": 7, "mpris": 1, "plugin": 1,
-		"refusals": 2, "samsung": 334, "scenes": 5, "screen": 1,
-		"screensetup": 1, "screentv": 1, "settings": 4, "setup": 44,
-		"speakers": 115, "status": 62, "web": 29, "websend": 1,
-	}
-	var packages []string
-	for name := range observed {
-		if name == "." {
-			packages = append(packages, rootPackage)
-		} else {
-			packages = append(packages, rootPackage+"/"+name)
-		}
-	}
+	packages := darwinPackages(t)
 	shards, err := plan(packages)
 	if err != nil {
 		t.Fatal(err)
 	}
-	loads := []int{0, 40, 250}
+	var loads [shardCount]int
+	for _, cost := range extraSteps {
+		loads[cost.index] += cost.seconds
+	}
 	for i, shard := range shards {
 		for _, pkg := range shard {
 			name := strings.TrimPrefix(pkg, rootPackage+"/")
 			if pkg == rootPackage {
 				name = "."
 			}
-			loads[i] += observed[name]
+			elapsed, measured := seconds[name]
+			if !measured {
+				elapsed = newPackageSeconds
+			}
+			loads[i] += elapsed
 		}
 	}
-	if spread := slices.Max(loads) - slices.Min(loads); spread > 60 {
+	if spread := slices.Max(loads[:]) - slices.Min(loads[:]); spread > 60 {
 		t.Errorf("measured Mac job loads %v differ by %ds; want within one minute", loads, spread)
 	}
 }
@@ -202,14 +191,7 @@ func TestPlanBalancesMeasuredMacJobs(t *testing.T) {
 // Discover the real Mac package set with the same target as the packaged
 // contract runners. The map of historical timings is not the test inventory.
 func TestPlanKeepsActualDarwinContractPackages(t *testing.T) {
-	cmd := exec.Command("go", "list", "./internal/contract/...")
-	cmd.Dir = filepath.Join("..", "..")
-	cmd.Env = append(os.Environ(), "GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list on Darwin: %v: %s", err, out)
-	}
-	packages := strings.Fields(string(out))
+	packages := darwinPackages(t)
 	shards, err := plan(packages)
 	if err != nil {
 		t.Fatal(err)
@@ -223,4 +205,16 @@ func TestPlanKeepsActualDarwinContractPackages(t *testing.T) {
 	if !slices.Equal(packages, assigned) {
 		t.Fatalf("native assignment %v, want exactly %v", assigned, packages)
 	}
+}
+
+func darwinPackages(t *testing.T) []string {
+	t.Helper()
+	cmd := exec.Command("go", "list", "./internal/contract/...")
+	cmd.Dir = filepath.Join("..", "..")
+	cmd.Env = append(os.Environ(), "GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list on Darwin: %v: %s", err, out)
+	}
+	return strings.Fields(string(out))
 }

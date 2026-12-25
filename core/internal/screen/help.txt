@@ -1,5 +1,5 @@
 tv-screen — use the TV as a wireless 4K second screen (Sunshine + Moonlight).
-Use beam screen for the same options, or beam headless for the virtual monitor.
+Use rimokon screen for the same options, or rimokon headless for the virtual monitor.
 
   tv-screen [on] [--extend|--mirror] [--audio|--no-audio] [--mode WxH@Hz] [--pos POS] [--scale S]
                              wake the TV and stream to it with Sunshine + Moonlight:
@@ -20,10 +20,10 @@ Use beam screen for the same options, or beam headless for the virtual monitor.
   tv-screen setup            the one-time setup, guided: checks each piece (Sunshine, the TV,
                              Moonlight, LG's Developer Mode, the pairing), says what to do next,
                              and does the safe steps after a yes; run it again any time
-  tv-screen pair [--web]     pair Moonlight on the TV: Beam opens it, you type the PIN the TV
-                             shows, and Beam gives it to Sunshine (--web: Sunshine's own page)
+  tv-screen pair [--web]     pair Moonlight on the TV: Rimokon opens it, you type the PIN the TV
+                             shows, and Rimokon gives it to Sunshine (--web: Sunshine's own page)
 
-Defaults in ~/.config/beam/config.toml:
+Defaults in ~/.config/rimokon/config.toml:
   [screen]
   mode = "3840x2160@60"
   pos = "auto-right"

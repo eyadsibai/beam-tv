@@ -1,4 +1,4 @@
-# fish completion for tv-screen (Beam: https://github.com/eyadsibai/beam-tv)
+# fish completion for tv-screen (Beam: https://github.com/eyadsibai/rimokon)
 #
 # tv-screen [on] [--extend|--mirror] ... : options alone mean "on", so after one only
 # options follow.

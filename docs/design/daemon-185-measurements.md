@@ -1,5 +1,7 @@
 # Measuring the case for a Beam service (#185)
 
+> Rimokon was called Beam when this was written, and the old name is kept here.
+
 This experiment compares the current Go CLI, a shared short-lived snapshot, and
 an experimental process holding one LG session. It uses Beam's native LG
 simulator and existing cast service. The prototype is part of a Linux test binary.
