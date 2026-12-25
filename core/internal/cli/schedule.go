@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -293,7 +294,7 @@ func targetOf(d *config.Dict, sel schedule.Selection) schedule.Target {
 }
 
 func sameScheduleAction(was, now schedule.Action) bool {
-	return was.Target.Same(now.Target) && was.Command == now.Command && was.Level == now.Level && was.App == now.App
+	return was.Target.Same(now.Target) && was.Command == now.Command && was.Level == now.Level && was.App == now.App && was.Text == now.Text
 }
 
 func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) (schedule.Action, error) {
@@ -360,6 +361,19 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 			return schedule.Action{}, invalid
 		}
 		a.App = app.Label
+	case "message":
+		if sel.Type != "tv" || device.About(kind).NoNetwork || len(arg) == 0 {
+			return schedule.Action{}, invalid
+		}
+		if arg[0] == "--" {
+			arg = arg[1:]
+		} else if strings.HasPrefix(arg[0], "-") {
+			return schedule.Action{}, errors.New("a scheduled message has only its text: no --over, and always the default look and length (put -- before text that starts with a dash)")
+		}
+		a.Text = strings.Join(arg, " ")
+		if err := message.Check(message.Options{Text: a.Text}); err != nil {
+			return schedule.Action{}, err
+		}
 	default:
 		return schedule.Action{}, invalid
 	}
@@ -491,6 +505,8 @@ func actionWords(a schedule.Action) []string {
 		return []string{a.Command, strconv.Itoa(a.Level)}
 	case "app":
 		return []string{a.Command, a.App}
+	case "message":
+		return []string{a.Command, "--", a.Text}
 	default:
 		return []string{a.Command}
 	}
@@ -636,7 +652,9 @@ func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func(
 		if off {
 			cancellation, captureErr = sleeptimer.CaptureCancellation(a.Target.Name, sleeptimer.TVOf(d))
 		}
-		if err := runScheduleAction(ctx, d, a); err != nil {
+		if err := runScheduleAction(ctx, d, a); errors.Is(err, schedule.ErrTVOff) {
+			return schedule.ErrTVOff
+		} else if err != nil {
 			return errors.New("scheduled action failed")
 		}
 		if off && (captureErr != nil || cancellation.Cancel(ctx) != nil) {
@@ -698,6 +716,17 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 	}
 	if a.Command == "wait-tv" {
 		return waitScheduledTV(ctx, drv, time.Duration(a.Level)*time.Second)
+	}
+	if a.Command == "message" {
+		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard, logAs: "-"}, drv: drv, tv: cfg.Name, kind: cfg.Kind}
+		to, err := c.messageTo(ctx, cfg, screenUsesCast(cfg.Kind, d))
+		if err == nil {
+			err = c.sendMessage(ctx, to, false, messageLasts, message.Options{Text: a.Text})
+		}
+		if k := device.KindOf(err); k == device.ErrOff || k == device.ErrUnreachable {
+			return schedule.ErrTVOff
+		}
+		return err
 	}
 	session, err := drv.Connect(ctx, device.PairNever)
 	if err != nil {

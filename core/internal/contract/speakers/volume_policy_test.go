@@ -259,3 +259,17 @@ app_startup={netflix=20}
 	p.Signal(syscall.SIGTERM)
 	p.Wait()
 }
+
+// The speaker's volume is put back too when the TV refuses to open the app.
+func TestVolumePolicyStartupVolumeIsPutBackOnTheSpeaker(t *testing.T) {
+	h := newHome(t)
+	h.configured("arc", h.speakerLines(), speakerCaps, `
+[volume_limits.tv.living]
+app_startup={netflix=10}
+`)
+	h.tv.Set(to{"errors": to{"ssap://system.launcher/launch": "500 not now"}})
+	h.Beam("app", "netflix").WantMatch(1, "^$", ".*500 not now.*\n")
+	if got := h.sonosVolume(); got != 25 { // as it was
+		t.Errorf("the speaker is at %d", got)
+	}
+}

@@ -643,3 +643,27 @@ quiet_hours=[{from="00:00",to="12:00",max=10}]
 	h.Beam("vol", "26").WantMatch(1, "^$", ".*volume limit is 25 right now.*\n")
 	h.wantVolume(12, false)
 }
+
+// The app's startup volume isn't left behind when the TV refuses to open it.
+func TestVolumePolicyStartupVolumeIsPutBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		caps string
+		want int
+		says string
+	}{
+		"no limit":        {"[volume_limits]\ntimezone = \"UTC\"\n[volume_limits.tv.living]\n", 40, ""},
+		"a limit of 25":   {tvCaps, 20, "the volume is still 20; it was 40 before\n"},
+		"within its rule": {strings.ReplaceAll(tvCaps, "max=25", "max=45"), 40, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(c.caps + "\napp_startup={netflix=20}")
+			h.sim.Set(to{"volume": 40, "errors": to{"ssap://system.launcher/launch": "500 not now"}})
+			r := h.Beam("app", "netflix")
+			if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "500 not now") || strings.Contains(r.Err, "the volume is still") != (c.says != "") || !strings.Contains(r.Err, c.says) {
+				t.Errorf("%+v", r)
+			}
+			h.wantVolume(c.want, false)
+		})
+	}
+}
