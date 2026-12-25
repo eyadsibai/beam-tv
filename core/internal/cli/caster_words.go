@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -57,16 +59,38 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 	if args[0] != "play" && args[0] != "add" {
 		args = append([]string{"play"}, args...)
 	}
+	if ofScene {
+		rest, input, err := caster.LinksOnStdin(args[1:])
+		if err != nil {
+			return b.die(err.Error())
+		}
+		if input != "" && slices.Contains(args, "--stdin") { // the scene's own has more
+			more, err := io.ReadAll(io.LimitReader(os.Stdin, textfmt.StdinMax+1)) // cast says when that's too much
+			if err != nil {
+				return b.die("can't read stdin: " + err.Error())
+			}
+			input += string(more)
+		}
+		return b.foregroundInput(ctx, input, "cast", append(args[:1:1], rest...)...)
+	}
 	return b.foregroundCommand(ctx, "cast", args...)
 }
 
 // Bash waited for these foreground children before acting on its own signals. Keep the
 // terminal attached to the child, so a terminal Ctrl-C reaches both processes by itself.
 func (b *beam) foregroundCommand(ctx context.Context, name string, args ...string) int {
+	return b.foregroundInput(ctx, "", name, args...)
+}
+
+// foregroundInput is foregroundCommand with input on the command's stdin; none: beam's own.
+func (b *beam) foregroundInput(ctx context.Context, input, name string, args ...string) int {
 	ctx, catching := untilSignalThen(ctx, func(func()) {}, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer catching.stop()
 	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, b.stdout, b.stderr
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	if last, ok := b.stderr.(*rimokonlog.LastLine); ok {
 		cmd.Stderr = last.W
 	}

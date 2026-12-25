@@ -16,7 +16,7 @@ import (
 
 // A queue that only waits, paused, has no TV yet, and the caster refuses a jump: neither window offers one
 // then. Play and stop stay, and next where there's another video. An older service, which doesn't say that
-// it waits, gets what it did (#819).
+// it waits, gets what it did (#819). Nor is there a jump in a live stream (#279).
 func TestAQueueThatWaitsIsOfferedNoJump(t *testing.T) {
 	s := newSmoke(t)
 	s.copyApp()
@@ -76,6 +76,7 @@ func TestAQueueThatWaitsIsOfferedNoJump(t *testing.T) {
 	}{
 		{"on a TV", `,"waiting":false`, true},
 		{"only waits", `,"waiting":true`, false},
+		{"a radio station", `,"waiting":false,"live":true`, false},
 		{"an older service", "", true},
 	} {
 		says(c.title, c.waiting)

@@ -46,6 +46,8 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
 | FFmpeg with libass | optional: [a full-screen message](using-beam.md#show-a-full-screen-message) on the TV | `ffmpeg` | `ffmpeg-full`, beside `ffmpeg` | `ffmpeg-headless` |
 | `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
+| `pdfinfo`, `pdftoppm` | optional: [presenting](using-beam.md#present-photos-a-pdf-or-slides) a PDF or slides | `poppler` | `poppler` | `poppler-utils` (optional) |
+| `soffice` | optional: presenting slides (`.pptx`, `.odp`) | `libreoffice-fresh` | `libreoffice` (a cask) | `libreoffice` (optional) |
 | `ip` | optional: Linux neighbour lookup fallback for Wake-on-LAN, and the doctor's check of the route to the TV | `iproute2` | built in | `iproute2` (optional) |
 | `avahi-resolve` | optional: finding an LG TV as `LGwebOSTV.local` | `avahi` | Bonjour, built in | — |
 | `cec-client` | optional: [a TV over HDMI-CEC](#a-tv-over-hdmi-cec) (Linux) | `libcec` | — | — |

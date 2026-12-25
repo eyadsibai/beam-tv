@@ -225,6 +225,9 @@ func lockForeground(activity string) (string, func(), error) {
 	}
 	unlock, err := (&Service{dir: dir}).claim(0)
 	if errors.Is(err, errAnother) || errors.Is(err, errSilent) {
+		if presenting(dir) {
+			return "", nil, errPresenting
+		}
 		return "", nil, errors.New("a caster session is running; finish playback and run rimokon cast quit before " + activity)
 	}
 	return dir, unlock, err

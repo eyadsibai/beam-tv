@@ -5,6 +5,7 @@ import (
 	"io"
 	"slices"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -122,14 +123,14 @@ var usages = map[string]string{
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
-	"roku": {command: "rimokon tv", failedAs: true, help: rokuHelp, parse: parseRoku},
+	"roku": {command: "rimokon tv", failedAs: true, help: commandlist.Text(rokuHelp), parse: parseRoku},
 
 	"lg": {tool: "lgtv", command: "rimokon tv", failedAs: true, parse: parseTV},
-	"samsung": {tool: "samsungtv", command: "rimokon tv", parse: parseSamsung, discovers: true, plainVolume: true, help: samsungHelp, usages: map[string]string{
+	"samsung": {tool: "samsungtv", command: "rimokon tv", parse: parseSamsung, discovers: true, plainVolume: true, help: commandlist.Text(samsungHelp), usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
 		"input": "input [N]   (N = HDMI number)",
 	}},
-	"chromecast": {tool: "chromecast", parse: parseChromecast, casts: true, help: chromecastHelp,
+	"chromecast": {tool: "chromecast", parse: parseChromecast, casts: true, help: commandlist.Text(chromecastHelp),
 		wrapper: "%[1]s is a Google Cast device (kind chromecast): rimokon cast, vol, mute, and rimokon tv play, pause, " +
 			"stop, youtube work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "on": true, "vol": true, "volume": true, "mute": true, "unmute": true,
@@ -140,7 +141,7 @@ var voices = map[string]voice{
 		badVolume:    "the volume is a number from 0 to 100, up or down",
 		noAppList:    true,
 	},
-	"dlna": {tool: "dlna", parse: parseDLNA, casts: true, castsToHost: true, help: dlnaHelp,
+	"dlna": {tool: "dlna", parse: parseDLNA, casts: true, castsToHost: true, help: commandlist.Text(dlnaHelp),
 		wrapper: "%[1]s is set up for casting only (kind dlna): rimokon cast, vol, mute work; '%[2]s' doesn't",
 		wraps: map[string]bool{"status": true, "host": true, "vol": true, "volume": true, "mute": true, "unmute": true,
 			"cast": true},
@@ -163,7 +164,7 @@ var voices = map[string]voice{
 			"notify": "show a message", "screen": "turn its screen off or on", "shot": "take a screenshot",
 			"peek": "take a screenshot", "gridtype": "type on an app's letter grid", "pair": "pair",
 			"close": "close apps"},
-		help: cecHelp,
+		help: commandlist.Text(cecHelp),
 	},
 	"androidtv": {tool: "androidtv", command: "rimokon tv", parse: parseAndroidTV, levelOnly: true, joinedVolume: true,
 		usageFirst: []string{"key", "app", "open"},
@@ -185,7 +186,7 @@ var voices = map[string]voice{
 		// What it couldn't do, said as beam says what a TV can't: exit 2 (design #100, Q11)
 		cant: map[string]string{"notify": "show a message", "screen": "turn its screen off or on",
 			"gridtype": "type on an app's letter grid"},
-		help: androidtvHelp,
+		help: commandlist.Text(androidtvHelp),
 	},
 }
 
@@ -197,50 +198,84 @@ Works with Google TV and Android TV sets and boxes (Sony, Philips, TCL, Hisense,
 Chromecast with Google TV, Nvidia Shield, ...) over the protocol Google's own phone remote
 uses: no developer mode, no ADB. Pair once; the TV shows a code to type here.
 
+= pair: pair; type the code the TV shows
   rimokon tv pair [ip]         pair; type the code the TV shows. With an address: the TV
                                there, which becomes the current one once it's paired
+= status: power state, app on screen, volume
   rimokon tv status            power state, foreground app, volume (with ADB: what's playing)
+= on: turn the TV on
+= off: standby
   rimokon tv on | off          power on / standby
+= vol: show or set the volume
   rimokon tv vol [N|up|down]   show or set volume
+= mute: mute | zsh:
+= unmute: unmute | zsh:
   rimokon tv mute | unmute
+= play: play
+= pause: pause
+= stop: stop
+= ff: fast forward
+= rew: rewind
+= next: next
+= prev: previous
   rimokon tv play|pause|stop|ff|rew|next|prev
+= input: input menu, or HDMI N
   rimokon tv input [N]         open the input menu, or switch to HDMI N
+= apps: apps known by name
   rimokon tv apps [--json]     the apps installed (with ADB), or the ones ` + "`" + `app` + "`" + ` knows by name
+= app: launch an app or open a link
   rimokon tv app <name|package|url>
                                launch an app (e.g. rimokon tv app netflix), or open a link in
                                the app that handles it; with ADB, any app on the home screen by name
+= foreground: the app on screen
   rimokon tv foreground        the app on screen (its package)
+= open: open a link on the TV
   rimokon tv open <url>        open a link on the TV
+= youtube: play a YouTube video
   rimokon tv youtube <url|id>  play a video in the YouTube app
+= ytsearch: search YouTube
   rimokon tv ytsearch <query>  search YouTube; one JSON line per video (id, title, channel, ...)
                                open, youtube and ytsearch take --stdin instead: the link or
                                search on stdin's first line, kept out of the process list
+= key: press remote keys
   rimokon tv key <KEY>...      press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU ...
                                or any Android key name, e.g. SETTINGS, CHANNEL_UP)
+= type: type into the text field on screen
   rimokon tv type [--enter] [--adb] <text>
                                type into the text field on screen (a search box, say); with
                                ADB, a field the remote's keyboard can't reach gets key presses
+= remote: interactive remote in this terminal
   rimokon tv remote            interactive remote in this terminal
+= pipe: drive one connection from stdin
   rimokon tv pipe              one connection driven from stdin, for the bar widget:
                                key NAME · text STR · enter · del [N] · wake · move DX DY ·
                                click · scroll N (the touchpad, as arrows and OK) · seek SECS
                                (ADB); prints {"ready", "pad": "dpad"}, {"power"}, {"app"} and,
                                with ADB, {"playing"} each second something plays
+= cast: play videos on the TV
   rimokon tv cast <file|url>...  play videos on the TV (rimokon cast: Google Cast when the TV's
                                cast field enables it, which rimokon setup adds; else DLNA)
+= host: the TV's address
   rimokon tv host              print the TV's address
 
 With network debugging (ADB) on the TV, set up once with ` + "`" + `rimokon tv adb setup` + "`" + `:
+= adb: network debugging (ADB): set up, check, stop
   rimokon tv adb [status|setup|pair|connect|off]
                                set up, check or stop using network debugging (see below)
+= shot: save a screenshot of the TV (ADB)
   rimokon tv shot [file|-]     save a screenshot of the TV (PNG; default ~/Pictures/tv-<time>.png,
                                - writes it to stdout). Protected video (Netflix, live TV) is black
+= peek: watch the TV's screen in a window (ADB)
   rimokon tv peek [secs]       watch the TV's screen in a window (mpv), a new frame every
                                secs (default 1)
+= playing: what's playing and where (ADB)
   rimokon tv playing [--json]  what's playing in any app that says so: title, state, position
+= seek: jump in what's playing (ADB) | zsh: jump in what is playing (ADB)
   rimokon tv seek <secs|H:MM:SS>  jump there in what's playing, in the app's fast-forward and
                                rewind steps (Android has no seek command)
+= close: stop an app (ADB)
   rimokon tv close <app>       stop an app (force-stop)
+= moonlight: open Moonlight (rimokon screen uses it)
   rimokon tv moonlight [<host-uuid> <app-id>]
                                open Moonlight (rimokon screen uses it): with ADB and a host,
                                straight into that host's app
@@ -261,17 +296,36 @@ are 6466 and 6467; the TV's api_port and pair_port fields change them (for an em
 // cecHelp is beam tv --help for an HDMI-CEC TV.
 const cecHelp = `rimokon tv — the TV this computer is plugged into, over HDMI-CEC. No network needed.
 
+= status: power state and volume
   rimokon tv status            the TV's power, and the volume when an audio system reports it
+= on: turn the TV on
+= off: standby
   rimokon tv on | off          turn the TV on / put it in standby
+= input: switch the TV to this computer
   rimokon tv input             switch the TV to this computer (make it the active source)
+= vol: show or set the volume
   rimokon tv vol [N|up|down]   show or set the volume (through the audio system, else the TV)
+= mute: mute | zsh:
+= unmute: unmute | zsh:
   rimokon tv mute | unmute
+= play: play
+= pause: pause
+= stop: stop
+= ff: fast forward
+= rew: rewind
+= next: next
+= prev: previous
   rimokon tv play|pause|stop|ff|rew|next|prev
+= key: press remote keys
   rimokon tv key <KEY>...      press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO ...)
+= remote: interactive remote in this terminal
   rimokon tv remote            interactive remote in this terminal
+= pipe: drive one connection from stdin
   rimokon tv pipe              one connection driven from stdin, for the bar widget:
                                key NAME · enter · wake
+= find: list the CEC adapters on this computer
   rimokon tv find [--json]     list the CEC adapters on this computer (rimokon adapters)
+= host: the TV's adapter
   rimokon tv host              print the TV's adapter ("auto": the first one found)
 
 Linux only: it drives libcec's cec-client. HDMI-CEC has no apps, casting or typing, so

@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -40,7 +41,7 @@ func (c *Conversion) run(ctx context.Context, env []string, w io.Writer, at floa
 func (c *Conversion) stream(ctx context.Context, env []string, w io.Writer, at float64, onCPU bool, log func(level, line string)) (wrote int64, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	cmd := exec.CommandContext(ctx, "ffmpeg", c.Args(at, onCPU)...)
+	cmd := exec.CommandContext(ctx, cmp.Or(c.Program, "ffmpeg"), c.Args(at, onCPU)...)
 	cmd.Env, cmd.WaitDelay = env, time.Second
 	said := &tail{}
 	cmd.Stderr = said

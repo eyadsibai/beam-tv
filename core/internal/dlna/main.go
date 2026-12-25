@@ -6,34 +6,22 @@ package dlna
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 )
 
-const usage = `dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
-
-  dlna cast <host> <file> [subs.srt]
-                               serve a local video file and play it on the TV; Ctrl-C stops.
-                               A subtitle file next to the video (same name, .srt) is found
-                               on its own. Prints "position <secs> <total>" while it plays
-                               and exits when the TV stops playing it.
-  dlna seek <host> <secs|H:MM:SS>  jump to a point in what the TV is playing
-  dlna state <host>            the TV's player state (PLAYING, STOPPED, ...); fails if it doesn't answer
-  dlna volume <host> [N]       show or set the volume (RenderingControl)
-  dlna mute <host> on|off
-
-The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
-answers discovery on UDP to the same port, so a firewall must allow both:
-  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)
-`
+//go:embed usage.txt
+var usage string
 
 var stdout io.Writer = os.Stdout
 
@@ -42,7 +30,7 @@ var stdout io.Writer = os.Stdout
 func Main(args []string) int {
 	if err := run(context.Background(), args); err != nil {
 		if errors.Is(err, errUsage) {
-			fmt.Fprint(stdout, usage)
+			fmt.Fprint(stdout, commandlist.Text(usage))
 			if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
 				return 0
 			}

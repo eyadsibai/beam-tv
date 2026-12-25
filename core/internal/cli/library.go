@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/library"
@@ -23,20 +24,27 @@ import (
 // beam library: media servers set up, searched and forgotten, as library.py did it but for
 // what docs/go-redesign.md lists; internal/contract/library holds Beam to that behavior.
 
-const libraryHelp = `  rimokon library add jellyfin URL [--name NAME] [--user USER] [--api-key]
+const libraryHelp = `= add: set up a Jellyfin or Plex server | zsh: set up a Jellyfin, Plex or DLNA server
+  rimokon library add jellyfin URL [--name NAME] [--user USER] [--api-key]
                                  sign in once (the password is asked without echo and never
                                  saved), or paste an API key; Rimokon keeps only the token
   rimokon library add plex URL [--name NAME]
                                  paste a Plex token (asked without echo)
+= discover: look for DLNA media servers | zsh: look for media servers
   rimokon library discover dlna [--json]
                                  ask for local media servers without saving any
   rimokon library add dlna DESCRIPTION_URL [--name NAME]
                                  register a read-only media server
+= browse: browse a DLNA folder | zsh: open a DLNA folder
   rimokon library browse --library NAME [--container ID] [--offset N] [--limit N] [--json]
                                  browse media server folders
+= list: the libraries set up
   rimokon library list [--json]  the libraries set up
+= remove: forget a library
   rimokon library remove NAME    forget one, and its token
+= search: find movies and episodes
   rimokon library search [--json] [--library NAME] [--limit N] [--] QUERY | --stdin
+= recent: what was added last
   rimokon library recent [--json] [--library NAME] [--limit N]
                                  videos to cast: movies and episodes (a matching show brings
                                  its episodes), newest first for recent; after --, the
@@ -58,7 +66,7 @@ func (b *beam) library(args []string) int {
 	}
 	switch cmd {
 	case "", "-h", "--help", "help":
-		fmt.Fprint(b.stdout, libraryHelp)
+		fmt.Fprint(b.stdout, commandlist.Text(libraryHelp))
 	case "add":
 		err = b.untilStopped(ctx, func(ctx context.Context) error { return b.libraryAdd(ctx, args) })
 	case "list":

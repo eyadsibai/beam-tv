@@ -1,0 +1,20 @@
+dlna — talk to any DLNA/UPnP TV (LG, Samsung, ...).
+
+= cast: serve a video file and play it on the TV
+  dlna cast <host> <file> [subs.srt]
+                               serve a local video file and play it on the TV; Ctrl-C stops.
+                               A subtitle file next to the video (same name, .srt) is found
+                               on its own. Prints "position <secs> <total>" while it plays
+                               and exits when the TV stops playing it.
+= seek: jump to a point
+  dlna seek <host> <secs|H:MM:SS>  jump to a point in what the TV is playing
+= state: the TV's player state
+  dlna state <host>            the TV's player state (PLAYING, STOPPED, ...); fails if it doesn't answer
+= volume: show or set the volume
+  dlna volume <host> [N]       show or set the volume (RenderingControl)
+= mute: mute on or off
+  dlna mute <host> on|off
+
+The TV fetches the file from this machine on TCP port $DLNA_PORT (default 8765) and
+answers discovery on UDP to the same port, so a firewall must allow both:
+  sudo ufw allow from <tv-ip> to any port 8765      (or just: rimokon firewall)

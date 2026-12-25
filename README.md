@@ -43,7 +43,7 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 With it you can:
 
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
-- **Local photo presentations** use `rimokon present living_room ~/Photos/album` to show PNG and JPEG pages on one explicitly named TV. Step through the photos from the terminal. See [photo presentations](docs/using-beam.md#present-local-photos).
+- **Presentations:** `rimokon present living_room talk.pdf` shows a PDF, slides or a folder of photos on one TV or several. Turn the pages from the terminal, a key binding or your phone. See [presentations](docs/using-beam.md#present-photos-a-pdf-or-slides).
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
 - **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
@@ -172,6 +172,7 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 - **Keep watching in another room.** `rimokon -t =living move =bedroom` moves the playing file and its queue once the second TV confirms playback. [How it works](docs/using-beam.md#move-playback-to-another-tv)
 - **Several TVs at once**, of any make: `rimokon cast movie.mkv --to living,bedroom`, or `--all` for every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). `rimokon cast pause`, `seek` and `stop` then go to every TV, and `rimokon cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `rimokon web` have an *All TVs* choice.
 - **Local music** plays in the same queue: `rimokon cast song.mp3` or `rimokon cast ~/Music/album`. MP3, and AAC in M4A, go to the TV as they are. Other audio, FLAC too, is converted to MP3 on the way.
+- **Only the sound**: `rimokon cast --audio LINK` plays the sound of a video link or a radio station, and `rimokon cast --audio desktop` what your computer is playing, live and some seconds behind (Linux). [More about sound](docs/using-beam.md#cast-only-the-sound)
 - **Subtitles** from `.srt` files or the video itself. `rimokon cast sub-offset +0.5` delays them by half a second on the next load of the current item.
 - **Recent plays** are off by default. `rimokon cast recent enable` starts a private, 30-day list. [Manage the list](docs/using-beam.md#subtitle-timing-and-recent-plays).
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.

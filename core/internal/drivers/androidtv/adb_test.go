@@ -36,7 +36,8 @@ type adbSays struct {
 
 var sleepPath string // sleep's, found before the tests' PATH has nothing (TestMain)
 
-// script is a shell script (with no programs but sleep) that notes its arguments in dir/log
+// script is a shell script (with no programs but sleep) that notes its arguments in dir/log, with the line that
+// the TV's shell was given after a <
 // and answers as says has them, by the arguments joined with spaces ("*": any others).
 // After breakAfter runs (0: never) it empties itself, and can't be run any more.
 func script(dir string, says map[string][]adbSays, breakAfter int) string {
@@ -49,7 +50,8 @@ func script(dir string, says map[string][]adbSays, breakAfter int) string {
 		return b.String()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "#!/bin/sh\ncd %s\nprintf '%%s\\tADB_MDNS=%%s\\n' \"$*\" \"$ADB_MDNS\" >> log\n"+
+	fmt.Fprintf(&b, "#!/bin/sh\ncd %s\ngiven=\ncase \"$*\" in *' shell sh') read -r given; given=\" < $given\" ;; esac\n"+
+		"printf '%%s%%s\\tADB_MDNS=%%s\\n' \"$*\" \"$given\" \"$ADB_MDNS\" >> log\n"+
 		"t=0; [ -e runs ] && read -r t < runs; t=$((t+1)); echo $t > runs\ncase \"$*\" in\n", quote(dir))
 	keys := slices.Sorted(maps.Keys(says))
 	slices.Reverse(keys) // "*" last
@@ -188,6 +190,8 @@ func also(shell map[string][]adbSays) map[string][]adbSays {
 }
 
 func sh(cmd string) string { return "-s " + tvSerial + " shell " + cmd }
+
+func typed(text string) string { return sh("sh < input text " + text + " </dev/null; exit $?") }
 
 func adbDriver(fields map[string]string) *Driver {
 	f := map[string]string{"adb": "1"}
@@ -378,7 +382,7 @@ func TestTheTVsCommands(t *testing.T) {
 	if err := tv.inputText(bg, "50%s %%ss it's"); err != nil {
 		t.Error(err)
 	}
-	a.called(sh("input text 50%"), sh("input text s%s%%"), sh(`input text 'ss%sit'"'"'s'`))
+	a.called(typed("50%"), typed("s%s%%"), typed(`'ss%sit'"'"'s'`))
 	says(t, tv.inputText(bg, "é"), device.ErrNoAnswer, asciiOnly)
 	// packages are checked before they're sent
 	a.set(nil)
@@ -676,7 +680,7 @@ func TestTyping(t *testing.T) {
 	if err := d.TypeText(bg, "hi you", true, false); err != nil || len(typed()) != 0 {
 		t.Errorf("as keys: %v %v", err, typed())
 	}
-	a.called("devices", "-s "+d.host+":5555 shell input text hi%syou")
+	a.called("devices", "-s "+d.host+":5555 shell sh < input text hi%syou </dev/null; exit $?")
 	if k := pressed(sim); !reflect.DeepEqual(k, codes(t, "DPAD_CENTER")) {
 		t.Errorf("pressed %v", k)
 	}

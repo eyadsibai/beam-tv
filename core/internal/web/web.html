@@ -412,8 +412,9 @@ function showCast(c) {
   const why = c.message || "";
   $("now-why").hidden = !why;
   if ($("now-why").textContent !== why) $("now-why").textContent = why;
-  $("now-time").hidden = $("now-bar-box").hidden = failed;
-  $("now-time").textContent = c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
+  $("now-time").hidden = failed;
+  $("now-bar-box").hidden = failed || !!c.live;   // a radio station has no end, and no place to jump to
+  $("now-time").textContent = c.live ? "Live" : c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
   $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
   $("now-toggle").setAttribute("aria-label", failed ? "Try again" : paused ? "Resume" : "Pause");
   $("now-toggle").querySelector("use").setAttribute("href", casting && !paused ? "#i-pause" : "#i-play");
@@ -423,6 +424,7 @@ function showCast(c) {
   // Nothing's left to stop or line up in a broadcast that failed, and it has one video only
   for (const b of $("now").querySelectorAll("[data-cast]")) {
     const how = b.dataset.cast;
+    b.disabled = false;   // showPages greys them
     b.hidden = how === "resync" ? failed || !group.length : how !== "toggle" && failed && group.length > 0;
   }
   const lines = group.some((t) => t.message) ? group.map((t) => [`${t.name} ${t.state}`, t.message || ""]) :
@@ -433,6 +435,26 @@ function showCast(c) {
     if (message) line.append(el("span", { dir: "auto" }, message));
     return line;
   });
+}
+
+// The pages of a presentation (rimokon present), in the same card: the arrows turn them.
+function showPages(p) {
+  $("now").hidden = false;
+  $("now").classList.toggle("failed", false);
+  $("now-state").textContent = "Presenting";
+  $("now-title").textContent = `Page ${p.page} of ${p.pages}`;
+  for (const id of ["now-why", "now-time"]) $(id).hidden = true;
+  $("now-bar-box").hidden = false;
+  $("now-bar").style.width = `${100 * p.page / p.pages}%`;
+  const tvs = p.tvs || [];
+  $("now-group").hidden = tvs.length < 2;
+  $("now-group").classList.toggle("each", false);
+  rebuild("now-group", [tvs.join(" · ")], (l) => l, (names) => el("div", { dir: "auto" }, names));
+  for (const b of $("now").querySelectorAll("[data-cast]")) {
+    const how = b.dataset.cast;
+    b.hidden = !["prev", "next", "stop"].includes(how);
+    b.disabled = how === "prev" && p.page === 1 || how === "next" && p.page === p.pages;
+  }
 }
 
 // ---- end of the cast
@@ -569,7 +591,11 @@ function render(s) {
   $("playback").setAttribute("aria-label", speaker ? "Playback on the speaker" : "Playback on the TV");
   rebuild("playback", items, c => [c.action, c.enabled, c.source], playbackButton);
 
-  showCast(s.cast || {});
+  if (s.present) showPages(s.present);
+  else {
+    for (const b of $("now").querySelectorAll("[data-cast]")) b.disabled = false;
+    showCast(s.cast || {});
+  }
   showAbilities(s, speaker, apps);
   if (demo) showDemo(s);
 }
@@ -621,7 +647,7 @@ document.addEventListener("click", (e) => {
     inTurn("keys", "media", body);
   }
   else if (b.dataset.vol) setVolume({ step: b.dataset.vol });
-  else if (b.dataset.cast) act("cast", { cmd: b.dataset.cast });
+  else if (b.dataset.cast) act(state?.present ? "present" : "cast", { cmd: b.dataset.cast });
 });
 $("demo-sample").addEventListener("click", () => act("demo-sample"));
 $("power").addEventListener("click", () => {

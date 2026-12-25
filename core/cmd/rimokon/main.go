@@ -94,6 +94,7 @@ func self(exe string) []string {
 }
 
 func main() {
+	os.Args = append(os.Args[:1:1], cli.SceneWords(os.Args[1:])...)
 	if code, handled := demoEntry(os.Args); handled {
 		os.Exit(code)
 	}

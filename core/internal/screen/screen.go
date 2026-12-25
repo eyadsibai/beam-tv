@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -244,7 +245,7 @@ func (s *Screen) paced(d time.Duration) time.Duration {
 }
 
 // Help is what beam screen --help says.
-func (s *Screen) Help() { io.WriteString(s.Out, help) }
+func (s *Screen) Help() { io.WriteString(s.Out, commandlist.Text(help)) }
 
 // Run does beam screen <args> and returns its exit code. A signal is ctx done: a screen
 // being started is undone, one being stopped is stopped all the same, and Run returns 1 (the

@@ -26,6 +26,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	dlnasim "github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 )
 
 type photoPage struct {
@@ -87,37 +88,39 @@ func (o photoObservation) paused() bool {
 	return o.state == "PAUSED" || o.state == "PAUSED_PLAYBACK"
 }
 
-func photoDLNA(t *testing.T, f *fixture) photoReceiver {
+func photoDLNA(t *testing.T, f *fixture) photoReceiver { return photoDLNAOn(t, f, f.tv) }
+
+func photoDLNAOn(t *testing.T, f *fixture, tv *dlnasim.Sim) photoReceiver {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	player, err := dlna.FindPlayer(ctx, f.tv.Host(), 0)
+	player, err := dlna.FindPlayer(ctx, tv.Host(), 0)
 	must(t, err)
 	return photoReceiver{
-		host: f.tv.Host(),
-		peer: func() photoReceiver { return photoDLNA(t, f) },
+		host: tv.Host(),
+		peer: func() photoReceiver { return photoDLNAOn(t, f, tv) },
 		observe: func() photoObservation {
-			state := f.tv.State()
+			state := tv.State()
 			return photoObservation{state.URI, state.State, float64(state.Position)}
 		},
 		pause:        func() { must(t, player.Pause(ctx)) },
 		clipDuration: func() {},
 		load: func(link, mime string, size int64) {
 			t.Helper()
-			before := len(f.tv.State().Fetches)
+			before := len(tv.State().Fetches)
 			must(t, player.Load(ctx, dlna.Video{URL: link, MIME: mime, Title: "Page", Seekable: true}))
 			must(t, player.Play(ctx, 5*time.Second))
 			f.Within(5*time.Second, "DLNA simulator's complete page fetch", func() bool {
-				fetches := f.tv.State().Fetches
+				fetches := tv.State().Fetches
 				return len(fetches) > before && fetches[before].Done
 			})
-			fetch := f.tv.State().Fetches[before]
+			fetch := tv.State().Fetches[before]
 			if fetch.Status != 200 && fetch.Status != 206 {
 				t.Errorf("DLNA page fetch status: %d", fetch.Status)
 			}
 			mediaEqual(t, fetch.Bytes, size)
-			mediaEqual(t, f.tv.State().State, "PLAYING")
-			if f.tv.State().URI != link {
+			mediaEqual(t, tv.State().State, "PLAYING")
+			if tv.State().URI != link {
 				t.Error("DLNA loaded a different page")
 			}
 			if !strings.Contains(f.metadata(), "http-get:*:"+mime+":") {
@@ -130,7 +133,7 @@ func photoDLNA(t *testing.T, f *fixture) photoReceiver {
 		stop: func() {
 			t.Helper()
 			must(t, player.Stop(ctx))
-			mediaEqual(t, f.tv.State().State, "STOPPED")
+			mediaEqual(t, tv.State().State, "STOPPED")
 		},
 	}
 }

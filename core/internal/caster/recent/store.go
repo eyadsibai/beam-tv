@@ -51,6 +51,7 @@ type Target struct {
 type Source struct {
 	Kind, Ref, Title, LibraryServer string
 	Transcode, Subs                 bool
+	Audio                           bool `json:",omitempty"` // only its sound
 }
 
 // Item is the display-only representation that may be sent to the palette.

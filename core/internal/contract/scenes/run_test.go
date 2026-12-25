@@ -29,7 +29,7 @@ func TestLines(t *testing.T) {
 		"cast https://example.com/v#t=10\n   \n  cast stop")
 	h.Beam("movie").Want(0, "> beam cast pause  \n"+cast+"> beam cast https://example.com/v#t=10\n"+cast+
 		"> beam   cast stop\n"+cast, castErr+castErr+castErr)
-	wantRan(t, h, box+"pause", box+"play https://example.com/v#t=10", box+"stop")
+	wantRan(t, h, box+"pause", box+"play --stdin <https://example.com/v#t=10>", box+"stop")
 
 	logLine(t, h, `INFO \[\d+\] scene: exit 0 in \S+`)
 }
