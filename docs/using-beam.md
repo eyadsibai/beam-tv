@@ -21,7 +21,7 @@ rimokon cast resume
 rimokon cast stop
 ```
 
-`sample.mp4` always means the bundled 20-second test clip, even if your folder contains a file with that name. The demo plays the clip offline and rejects other files, folders and links. To cast your own files, exit the demo and run `rimokon setup`.
+`sample.mp4` always means the bundled 20-second test clip, even if your folder contains a file with that name. If it has ended before you pause it, cast it again. The demo plays the clip offline and rejects other files, folders and links. To cast your own files, exit the demo and run `rimokon setup`.
 
 Type `exit` or press Ctrl+C to stop. Closing the browser leaves the prompt running. Each session has its own temporary settings and pairing keys. The demo never reads your settings, discovers devices or contacts a real TV or speaker. **Commands in another terminal still use your normal setup.**
 
