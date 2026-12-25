@@ -191,12 +191,13 @@ func (h *home) statusJSON(host string, tv ...field) string {
 	want := obj{{"id", "living"}, {"backend", "androidtv"}, {"reachable", true}, {"power", "Active"},
 		{"app", launcher}, {"name", "Sony BRAVIA 4K VH2"}, {"app_name", "Tvlauncher"}, {"app_builtin", ""},
 		{"on", true}, {"screen_off", false}, {"volume", 25}, {"muted", false}, {"sleep_at", nil},
-		{"sleep_in", nil}, {"playing", nil}}
+		{"sleep_in", nil}, {"playing", nil}, {"kind_name", "Android TV"}, {"can_cast", true}, {"can_keys", true},
+		{"can_type", true}, {"can_youtube", true}, {"can_youtube_search", false}, {"can_level", true}}
 	for _, f := range tv {
 		want = want.set(f.k, f.v)
 	}
 	return jq(obj{{"tv", want}, {"speaker", noSpeaker()}, {"screen", contract.InactiveScreenJSON()}, {"setup", obj{{"configured", true}}},
-		{"tvs", []obj{{{"id", "living"}, {"kind", "androidtv"}, {"host", cmpOr(host, h.host)}, {"speaker", ""},
+		{"tvs", []obj{{{"id", "living"}, {"kind", "androidtv"}, {"can_cast", true}, {"host", cmpOr(host, h.host)}, {"speaker", ""},
 			{"sonos", ""}, {"current", true}, {"default", true}, {"sleep_at", nil}, {"sleep_in", nil}}}},
 		{"speakers", []any{}}, {"scenes", []any{}}, {"sonos", noSpeaker()}})
 }

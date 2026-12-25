@@ -387,7 +387,7 @@ func TestHandoffAQuestionInANewWindowTouchesNoTV(t *testing.T) {
 	})
 	time.Sleep(1500 * time.Millisecond) // time for a pipe or a wake, were one to start
 	for _, line := range s.callsSince(mark) {
-		if strings.Contains(line, "-t =den") && line != "beam -t =den status --json" || strings.HasPrefix(line, "pipe<") || strings.Contains(line, "tv on") {
+		if strings.Contains(line, "-t =den") && line != "beam -t =den status --json --remote-controls" || strings.HasPrefix(line, "pipe<") || strings.Contains(line, "tv on") {
 			t.Errorf("before the answer: %q", line)
 		}
 	}
@@ -397,7 +397,7 @@ func TestHandoffAQuestionInANewWindowTouchesNoTV(t *testing.T) {
 	s.waitFor("remote on bedroom", func(state appState) bool { return state.Connected && state.Target == "bedroom" })
 	s.pressReaches("UP", "bedroom", "den")
 	for _, line := range s.callsSince(mark) {
-		if strings.Contains(line, "-t =den") && line != "beam -t =den status --json" || strings.Contains(line, "tv on") {
+		if strings.Contains(line, "-t =den") && line != "beam -t =den status --json --remote-controls" || strings.Contains(line, "tv on") {
 			t.Errorf("den was asked something, or a TV woken: %q", line)
 		}
 	}

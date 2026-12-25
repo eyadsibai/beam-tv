@@ -112,7 +112,7 @@ FloatingWindow {
   readonly property bool queryIsLink: queryLink !== ""
   readonly property bool queryIsYouTube: queryLink === "youtube" || queryLink === "youtubeNoVideo"
   readonly property bool queryHasVideo: queryLink !== "youtubeNoVideo"
-  readonly property bool youTubeApp: queryLink === "youtube" && ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
+  readonly property bool youTubeApp: queryLink === "youtube" && svc.tvYouTube
 
   readonly property var matches: {
     if (queryIsLink) return []
@@ -132,7 +132,7 @@ FloatingWindow {
   // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
   // A broadcast plays one video, from this computer or a link: no queue, folder or library.
   property var castTo: []
-  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" }) : []
+  readonly property var castableTvs: svc ? svc.castableTvs : []
   readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
   function castArgs() {
     if (!broadcasting) return []

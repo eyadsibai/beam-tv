@@ -135,7 +135,7 @@ let reply, state, canType, canTvSearch, active, busy, calls=[], textFocused=fals
 const elements={}, $=id=>elements[id]??=Object.assign(mock(),{id});
 function mock(){return {children:[],dataset:{},style:{},classList:{toggle(){}},querySelector:()=>mock(),querySelectorAll:()=>[],append(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(k,f){this[k]=f},replaceChildren(...kids){this.children=kids},focus(){textFocused=true}}}
 const document={createElement:mock,createElementNS:mock,querySelector:mock};
-const syncTextButtons=()=>{},act=(...args)=>{calls.push(args);return reply},toast=()=>{};
+const showAbilities=()=>{},act=(...args)=>{calls.push(args);return reply},toast=()=>{};
 const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id:"room",reachable:true}} : {tv:{backend:"lg",id:"room"}}), contextual:{mode,target:"room",sequence:serial,source:"room"+serial,controls:actions.map(action=>({action,enabled:true}))}});
 const row=$("playback");
 render({tv:{id:"room",paired:false,reachable:false}});

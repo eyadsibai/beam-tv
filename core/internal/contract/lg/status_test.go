@@ -144,6 +144,7 @@ func TestStatus_JSONListsWhatsSetUp(t *testing.T) {
     {
       "id": "box",
       "kind": "dlna",
+      "can_cast": true,
       "host": "127.0.0.9",
       "speaker": "x",
       "sonos": "x",
@@ -155,6 +156,7 @@ func TestStatus_JSONListsWhatsSetUp(t *testing.T) {
     {
       "id": "desk",
       "kind": "cec",
+      "can_cast": false,
       "host": "auto",
       "speaker": "",
       "sonos": "",

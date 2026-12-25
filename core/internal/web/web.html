@@ -352,7 +352,6 @@ function rebuild(id, items, key, make) {
 
 let switching = false;
 let switches = 0;  // another TV picked: an answer about the one before is dropped
-let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
 // Every action stays on the phone's normal command path. Only controls for
 // this exact source carry its stamp. A refresh of the same source keeps them.
 const transport = ["rew", "play", "pause", "ff"];
@@ -495,18 +494,7 @@ function render(s) {
   const group = (casting && c.group) || [];
   $("now-group").hidden = $("now-resync").hidden = group.length === 0;
   $("now-group").textContent = group.map((t) => `${t.name} ${t.state}`).join(" · ");
-  tvCount = (s.tvs || []).filter((t) => t.kind !== "cec").length;  // HDMI-CEC can't take a video
-  const kind = tv.backend || "";
-  $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
-  canType = kind === "lg" || kind === "androidtv";
-  canTvSearch = kind === "lg";   // only LG's YouTube app takes a search
-  syncTextButtons();
-  // HDMI-CEC: keys, power and volume; no apps, typing or casting
-  $("apps-card").hidden = speaker || !apps.length || kind === "cec";
-  $("type-card").hidden = speaker || kind === "cec";
-  $("foot").textContent = kind === "samsung" ? "Typing and search aren't available on Samsung TVs." :
-    kind === "dlna" || kind === "chromecast" ? "This TV takes casting only." :
-    kind === "cec" ? "This TV is controlled over HDMI-CEC: power, volume and the keys it accepts." : "";
+  showAbilities(s, speaker, apps);
 }
 
 async function poll() {
@@ -613,9 +601,13 @@ function youTubeNoVideoReason(text) {
 }
 // ---- pasted links: end ----
 const isLink = (t) => linkKind(t) !== "";
-// A YouTube video opens the TV's YouTube app, except on a TV that only takes casting
-const tvKind = () => (state && state.tv && state.tv.backend) || "";
-const opensApp = (t) => linkKind(t) === "youtube" && !["dlna", "cec"].includes(tvKind());
+
+// ---- what the TV can do
+// The status says it (its can_ fields), whatever the brand. Before the first answer nothing is known:
+// then the page offers what most TVs take, and nothing to type.
+let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
+// A YouTube video opens the TV's YouTube app, where it has one
+const opensApp = (t) => linkKind(t) === "youtube" && state?.tv?.can_youtube !== false;
 // A link is never typed into the TV (it would land in its search history): Play link instead
 // nor searched for on the TV (a link isn't words to search: it plays)
 let canType = false, canTvSearch = false;
@@ -627,6 +619,20 @@ function syncTextButtons() {
   $("do-type").hidden = !canType || link;
   $("do-tvsearch").hidden = !canTvSearch || link;
 }
+function showAbilities(s, speaker, apps) {
+  tvCount = (s.tvs || []).filter((t) => t.can_cast !== false).length;
+  const tv = s.tv || {};
+  canType = tv.can_type === true;
+  $("do-search").hidden = !canType;
+  canTvSearch = tv.can_youtube_search === true;
+  syncTextButtons();
+  $("apps-card").hidden = speaker || !apps.length;
+  $("type-card").hidden = speaker || tv.can_cast === false && !canType;   // it's for links too
+  $("foot").textContent = tv.can_cast === false ? `This TV is controlled over ${tv.kind_name}: power, volume and the keys it accepts.` :
+    tv.can_keys === false ? "This TV takes casting only." :
+    tv.can_type === false ? `Typing and search aren't available on ${tv.kind_name} TVs.` : "";
+}
+// ---- end of what the TV can do
 $("text").addEventListener("input", syncTextButtons);
 let typing = false; // a second tap mustn't type it twice
 async function typeText(enter) {

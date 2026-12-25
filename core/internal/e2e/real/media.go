@@ -479,7 +479,7 @@ func webTVsNeedsToken(ctx context.Context, r *runner, _ io.Writer) (err error) {
 		return errors.New("web /tvs did not accept the correct token")
 	}
 	data, ok := response["data"].(map[string]any)
-	if !ok || !reflect.DeepEqual(data["tvs"], []any{map[string]any{"name": r.selection.TV.Name, "kind": "lg", "current": true}}) {
+	if !ok || !reflect.DeepEqual(data["tvs"], []any{map[string]any{"name": r.selection.TV.Name, "kind": "lg", "current": true, "can_cast": true}}) {
 		return errors.New("web /tvs did not expose exactly the selected TV")
 	}
 	// Even the denied request names a loopback URL, as in the native
