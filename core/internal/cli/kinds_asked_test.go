@@ -109,10 +109,10 @@ func TestTheAppInFrontIsAskedOfAKindThatSaysIt(t *testing.T) {
 }
 
 // A message goes to an LG as one whose player speaks of the video before for a while, and to no
-// other kind; and never to a TV over HDMI-CEC, which can't take a video.
+// other kind; and never to a TV that can't take a video, as one over HDMI-CEC or a Roku.
 func TestHowEachKindTakesAMessage(t *testing.T) {
 	for _, kind := range recordedKinds {
-		if kind == "unknown" || kind == "cec" {
+		if kind == "unknown" || kind == "cec" || kind == "roku" {
 			continue
 		}
 		setupBox(t, "")
@@ -127,9 +127,11 @@ func TestHowEachKindTakesAMessage(t *testing.T) {
 			t.Errorf("%s: as an LG: %v, %v", kind, to.LG, err)
 		}
 	}
-	setupBox(t, "default = 'box'\n[tv.box]\nkind = 'cec'\nhost = 'auto'\n")
-	if code, _, errs, _ := runBeam(t, "message", "hello"); code != 1 || !strings.Contains(errs, "an HDMI-CEC TV can't receive a message video") {
-		t.Errorf("cec: exit %d, %q", code, errs)
+	for kind, says := range map[string]string{"cec": "an HDMI-CEC TV can't receive a message video", "roku": "Roku can't receive a message video"} {
+		setupBox(t, "default = 'box'\n[tv.box]\nkind = '"+kind+"'\nhost = '127.0.0.9'\n")
+		if code, _, errs, _ := runBeam(t, "message", "hello"); code != 1 || !strings.Contains(errs, says) {
+			t.Errorf("%s: exit %d, %q", kind, code, errs)
+		}
 	}
 }
 
@@ -143,7 +145,7 @@ func TestExplainNamesTheKindToPair(t *testing.T) {
 			t.Errorf("no %q in %s", want, out)
 		}
 	}
-	says("the " + about.Name + " remote needs pairing")
+	says("no pairing key for box is saved on this computer")
 	for _, key := range about.SharedKeys {
 		if err := pair.Save(config.SecretFile(key), "a key"); err != nil {
 			t.Fatal(err)
