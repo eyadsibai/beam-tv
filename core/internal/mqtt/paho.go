@@ -1,6 +1,7 @@
 package mqtt
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -31,6 +32,7 @@ type connection struct {
 	dialError atomic.Value
 	ctx       context.Context
 	cancel    context.CancelFunc
+	in        atomic.Pointer[incoming]
 }
 
 func isTLSFailure(err error) bool {
@@ -97,8 +99,11 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 				default:
 					s.dialError.Store(errReach)
 				}
+				return nil, err
 			}
-			return c, err
+			in := &incoming{Conn: c, in: bufio.NewReader(c)}
+			s.in.Store(in)
+			return in, nil
 		}).
 		SetConnectionLostHandler(func(paho.Client, error) { cancel() })
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
@@ -173,6 +178,9 @@ func (c *connection) Subscribe(ctx context.Context, topics []string) error {
 			return errors.New("use literal command topics")
 		}
 		requested[topic] = 0
+	}
+	if in := c.in.Load(); in != nil {
+		in.topics.Store(int32(len(requested)))
 	}
 	token := c.client.SubscribeMultiple(requested, nil)
 	if err := wait(ctx, token); err != nil {
