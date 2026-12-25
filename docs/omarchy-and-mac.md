@@ -33,6 +33,8 @@ On an Android TV, which has no pointer, the remote's touchpad moves the focus in
 
 Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
 
+While an LG TV shows one of its HDMI inputs, the Remote has an **Inputs** button at the top of the touchpad: press it, and pick another input by the name the TV gives it.
+
 ## On the Omarchy bar
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.rimokon` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.

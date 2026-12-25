@@ -1499,6 +1499,7 @@ FloatingWindow {
             LayoutMirroring.childrenInherit: true
 
             Text {
+              visible: win.svc.inputs.length === 0   // the inputs' list is there
               anchors.centerIn: parent
               anchors.verticalCenterOffset: -Style.space(10)
               textFormat: Text.PlainText
@@ -1509,6 +1510,7 @@ FloatingWindow {
               font.pixelSize: Style.space(56)
             }
             Text {
+              visible: win.svc.inputs.length === 0
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
               anchors.bottomMargin: Style.space(12)
@@ -1609,6 +1611,47 @@ FloatingWindow {
                 if (wheel.angleDelta.y === 0) return   // sideways only: the TV has no sideways scroll
                 var steps = Math.round(-wheel.angleDelta.y / 120) || (wheel.angleDelta.y > 0 ? -1 : 1)
                 win.send("scroll " + steps)
+              }
+            }
+
+            // ---- an input's on the TV: the others, at the pad's top, beside its speed, so that no key moves ----
+            Item {
+              visible: win.svc.offersInputs && !win.padOn
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.margins: Style.space(6)
+              anchors.rightMargin: Style.space(48)
+              height: inputsRow.implicitHeight
+              MouseArea { anchors.fill: parent; enabled: win.svc.inputs.length > 0 }   // a press between two of them isn't the pad's
+              Flow {
+                id: inputsRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: Style.space(4)
+                LayoutMirroring.enabled: I18n.rightToLeft
+                LayoutMirroring.childrenInherit: true
+                Button {
+                  text: strings.t("remote.inputs")
+                  iconText: "\u{F0841}"
+                  tooltipText: strings.t("remote.inputsTip")
+                  bordered: true
+                  selected: win.svc.inputs.length > 0
+                  foreground: win.foreground
+                  fontFamily: win.fontFamily
+                  onClicked: win.svc.toggleInputs()
+                }
+                Repeater {
+                  model: win.svc.inputs
+                  Button {
+                    required property var modelData
+                    text: modelData.connected === false ? strings.t("remote.inputEmpty").arg(modelData.label || modelData.id) : modelData.label || modelData.id
+                    bordered: true
+                    foreground: win.foreground
+                    fontFamily: win.fontFamily
+                    onClicked: win.svc.chooseInput(modelData)
+                  }
+                }
               }
             }
           }

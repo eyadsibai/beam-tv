@@ -21,7 +21,7 @@ type looked struct {
 	Texts, Buttons  []string
 	Switches, Boxes int
 	Bars            []float64
-	Keys, Groups    []struct{ Width, Height, Radius float64 }
+	Keys, Groups    []struct{ Width, Height, Radius, X, Y float64 } // where they are, in the window
 }
 
 // controls is the app with both windows open, on a TV and a caster whose words the test gives: what
@@ -90,7 +90,10 @@ func (s *smoke) withLook() {
     }
     function testLook(surface: string): string {
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
-      let shape = function(item, round) { return { width: item.width, height: item.height, radius: round.radius } }
+      let shape = function(item, round) {
+        let at = item.mapToItem(null, 0, 0)
+        return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y }
+      }
       let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
@@ -109,6 +112,7 @@ func (s *smoke) withLook() {
       named.forEach(item => item.clicked())
       return named.length
     }
+    function testAsk(): void { media.refresh() }
     function testFill(surface: string, words: string): int {
       let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)
       boxes.forEach(box => box.text = words)
