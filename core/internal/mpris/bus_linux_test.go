@@ -59,7 +59,7 @@ func TestReply_OneTheBusWouldntTake(t *testing.T) {
 // What's said to have changed is what was sent: a change that couldn't be is sent with the next.
 func TestUpdate_AChangeThatWasntSent(t *testing.T) {
 	b, _ := onABus(t)
-	b.o.Kind = "lg"
+	b.o.Remote = true
 	b.cast = castState{"state": "playing", "title": "Movie", "src": "/v/a.mkv"}
 	b.conn.Close()
 	<-b.conn.Done()
@@ -107,7 +107,7 @@ func castReport(b *bridge, state string, position int, ago time.Duration) {
 // A pause comes after the time played: it's no seek. A jump is.
 func TestUpdate_PausedIsNoSeek(t *testing.T) {
 	b, caller := onABus(t)
-	b.o.Kind = "lg"
+	b.o.Remote = true
 	got := seekeds(t, caller)
 	castReport(b, "playing", 10, 0)
 	castReport(b, "paused", 15, 5*time.Second) // played 5 s, then paused
@@ -179,7 +179,7 @@ func TestWatchCast_TheEndAsksTheTV(t *testing.T) {
 	for name, last := range map[string]string{"said": `{"state": "idle"}` + "\n", "went": ""} {
 		t.Run(name, func(t *testing.T) {
 			b, _ := onABus(t)
-			b.o.Kind = "lg"
+			b.o.Remote = true
 			c := <-caster(t, b)
 			io.WriteString(c, `{"state": "playing", "src": "/v/a.mkv", "duration": 100, "position": 1}`+"\n")
 			if n := pokes(b, 300*time.Millisecond); n != 0 {
@@ -257,7 +257,7 @@ func TestWatchCast_TheServiceEnds(t *testing.T) {
 	t.Cleanup(func() { castLook = was }) // once the bridge has ended
 	castLook = 200 * time.Millisecond
 	b, _ := onABus(t)
-	b.o.Kind = "lg"
+	b.o.Remote = true
 	conns := caster(t, b)
 	next := func() asked {
 		t.Helper()
@@ -301,7 +301,7 @@ func TestWatchCast_TheServiceEnds(t *testing.T) {
 // stay for it (#818).
 func TestWatchCast_ItOnlyListens(t *testing.T) {
 	b, _ := onABus(t)
-	b.o.Kind = "lg"
+	b.o.Remote = true
 	c := <-caster(t, b)
 	var said struct {
 		Cmd  string

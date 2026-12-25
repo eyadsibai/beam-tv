@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -222,7 +223,7 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 		}
 		// A change during loading can be the TV player, or someone
 		// switching to a different app. Never reclaim the latter.
-		if app != foreground.App && !messagePlayer(app) {
+		if app != foreground.App && !slices.Contains(foreground.Players, app) {
 			resume = false
 			return errors.New("another app opened before the message appeared")
 		}
@@ -243,12 +244,4 @@ func ShowMessage(ctx context.Context, t MessageTarget, over bool, duration time.
 	case <-wait.C:
 		return nil
 	}
-}
-
-func messagePlayer(app string) bool {
-	switch app {
-	case "com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo", "com.google.android.apps.mediashell":
-		return true
-	}
-	return false
 }

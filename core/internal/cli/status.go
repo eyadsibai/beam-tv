@@ -174,7 +174,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	// which parts of status answered, inside this process.
 	if withControls {
 		var report remotecontrol.Report
-		if speakerOnly && config.OtherAddress("lg") == "" {
+		if speakerOnly && config.OtherAddress(config.DefaultKind) == "" {
 			if speakerDevice != nil {
 				report.Target = remotecontrol.SpeakerTarget(speakerDevice)
 				report.Speaker = remotecontrol.ObserveSpeaker(speakerDevice, st)

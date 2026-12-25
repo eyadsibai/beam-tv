@@ -101,7 +101,7 @@ func (b *beam) openTV(name string) *command {
 		return nil
 	}
 	_, all := config.TVs(s)
-	cfg := device.Config{Kind: "lg"}
+	cfg := device.Config{Kind: config.DefaultKind}
 	if tv := all[name]; tv != nil {
 		cfg = tvConfig(name, tv)
 	}

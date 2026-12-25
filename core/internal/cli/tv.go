@@ -95,9 +95,12 @@ func parseTV(args []string) (op, []string) {
 	return opTVUnknown, args
 }
 
-// parseAndroidTV is the command for beam tv <words> on an Android TV (at least one word),
-// but for on and off, which parse has: androidtv's commands.
+// parseAndroidTV is the command for beam tv <words> on an Android TV, but for on and off, which
+// parse has: androidtv's commands.
 func parseAndroidTV(words []string) (op, []string) {
+	if len(words) == 0 {
+		return opToolHelp, nil
+	}
 	rest := words[1:]
 	switch words[0] {
 	case "-h", "--help", "help":
@@ -120,10 +123,13 @@ func parseAndroidTV(words []string) (op, []string) {
 	return parseTV(words)
 }
 
-// parseSamsung is the command for beam tv <args> on a Samsung TV (args past "tv", never
-// none of them), but for on and off, which parse has: samsungtv's commands, and beam's own
-// that Samsung can't do, which say so as beam does. Main handles find via beam discover.
+// parseSamsung is the command for beam tv <args> on a Samsung TV (args past "tv"),
+// but for on and off, which parse has: samsungtv's commands, and beam's own that Samsung
+// can't do, which say so as beam does. Main handles find via beam discover (voice.discovers).
 func parseSamsung(args []string) (op, []string) {
+	if len(args) == 0 {
+		return opTVHelp, nil
+	}
 	switch args[0] {
 	case "find":
 		return opNone, nil
@@ -133,11 +139,14 @@ func parseSamsung(args []string) (op, []string) {
 	return parseTV(args)
 }
 
-// parseChromecast is the command for beam tv <args> on a Google Cast device (never none of
-// them), but for on and off, which parse has: beam's own words, but for these, and
-// opTVUnknown for the rest, which the kind's voice says doesn't work (voice.wrapper).
-// Main handles cast via the caster's ordinary command dispatch.
+// parseChromecast is the command for beam tv <args> on a Google Cast device, but for on and
+// off, which parse has: beam's own words, but for these, and opTVUnknown for the rest
+// (for none, too: it has no help of its own), which the kind's voice says doesn't work
+// (voice.wrapper). Main handles cast via the caster's ordinary command dispatch (voice.casts).
 func parseChromecast(args []string) (op, []string) {
+	if len(args) == 0 {
+		return opTVUnknown, []string{""}
+	}
 	switch args[0] {
 	case "cast":
 		return opNone, nil
@@ -158,8 +167,11 @@ func parseChromecast(args []string) (op, []string) {
 
 // parseDLNA is beam tv <args> on a TV set up for casting only, as the bash beam's function
 // for it (dlna_tv) took them: status, host, vol, mute and unmute. Main handles cast.
-// The kind's voice refuses the remaining commands (voice.wrapper).
+// The kind's voice refuses the remaining commands, and none (voice.wrapper).
 func parseDLNA(args []string) (op, []string) {
+	if len(args) == 0 {
+		return opTVUnknown, []string{""}
+	}
 	switch args[0] {
 	case "cast":
 		return opNone, nil
@@ -181,7 +193,7 @@ func parseDLNA(args []string) (op, []string) {
 // didn't answer them all, as lgtv status.
 func (c *command) tvStatusOnly(ctx context.Context) int {
 	if _, err := c.tvStatusResult(ctx, c.stdout, c.stderr); err != nil {
-		if c.kind == "dlna" {
+		if c.voice().statusWhy {
 			c.report(c.stderr, "status", err, true)
 		}
 		return 1

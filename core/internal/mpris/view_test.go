@@ -75,27 +75,26 @@ func TestApps(t *testing.T) {
 
 func TestDecide_NothingToControl(t *testing.T) {
 	for _, c := range []struct {
-		cast castState
-		tv   tvStatus
-		kind string
+		cast   castState
+		tv     tvStatus
+		remote bool
 	}{
-		{nil, tvStatus{}, "lg"},
-		{castState{"state": "idle"}, tvStatus{known: true, reachable: true, app: "netflix"}, "lg"},
-		{castState{"state": "stopped"}, tvStatus{known: true, reachable: true, on: true, app: "com.limelight.webos"}, "lg"},
-		{nil, tvNetflix, "dlna"}, // a TV with no remote shows only what's cast
-		{nil, tvNetflix, "chromecast"},
+		{nil, tvStatus{}, true},
+		{castState{"state": "idle"}, tvStatus{known: true, reachable: true, app: "netflix"}, true},
+		{castState{"state": "stopped"}, tvStatus{known: true, reachable: true, on: true, app: "com.limelight.webos"}, true},
+		{nil, tvNetflix, false}, // a TV with no remote shows only what's cast
 	} {
-		if v := decide(c.cast, c.tv, c.kind, "Playing", false); v != nil {
-			t.Errorf("%v, %+v, %s: %+v", c.cast, c.tv, c.kind, v)
+		if v := decide(c.cast, c.tv, c.remote, "Playing", false); v != nil {
+			t.Errorf("%v, %+v, a remote %v: %+v", c.cast, c.tv, c.remote, v)
 		}
 	}
-	if v := decide(casting("playing"), tvStatus{}, "dlna", "Playing", false); v == nil || v.source != "cast" {
+	if v := decide(casting("playing"), tvStatus{}, false, "Playing", false); v == nil || v.source != "cast" {
 		t.Errorf("a cast on a DLNA TV: %+v", v)
 	}
 }
 
 func TestDecide_TheCastWinsOverTheTV(t *testing.T) {
-	v := decide(casting("playing"), tvNetflix, "lg", "Paused", false)
+	v := decide(casting("playing"), tvNetflix, true, "Paused", false)
 	want := &view{source: "cast", status: "Playing", title: "Movie", artist: "Living room", track: "/org/beam_tv/cast/0",
 		length: 5400_000_000, position: 60_000_000, url: "file:///v/My%20Movie.mkv", canSeek: true, canNext: true,
 		canPrev: true} // past 0:10, previous goes back to the start
@@ -105,24 +104,24 @@ func TestDecide_TheCastWinsOverTheTV(t *testing.T) {
 }
 
 func TestDecide_CastStates(t *testing.T) {
-	if v := decide(casting("paused"), tvStatus{}, "lg", "Playing", false); v.status != "Paused" || v.artist != "TV" {
+	if v := decide(casting("paused"), tvStatus{}, true, "Playing", false); v.status != "Paused" || v.artist != "TV" {
 		t.Errorf("paused: %+v", v)
 	}
-	starting := decide(casting("starting", "position", 0.0, "duration", 0.0), tvStatus{}, "lg", "Playing", false)
+	starting := decide(casting("starting", "position", 0.0, "duration", 0.0), tvStatus{}, true, "Playing", false)
 	if starting.status != "Playing" || starting.canSeek || starting.length != 0 {
 		t.Errorf("starting: %+v", starting)
 	}
-	last := decide(casting("playing", "index", 1.0, "src", "https://example.com/x", "title", ""), tvStatus{}, "lg", "", false)
+	last := decide(casting("playing", "index", 1.0, "src", "https://example.com/x", "title", ""), tvStatus{}, true, "", false)
 	if last.canNext || last.url != "https://example.com/x" || last.track != "/org/beam_tv/cast/1" || last.title != "x" {
 		t.Errorf("last: %+v", last)
 	}
 	odd := decide(castState{"state": "playing", "src": "rel/a b.mkv", "position": "12", "duration": 7.9, "index": -3.0},
-		tvStatus{}, "lg", "", false)
+		tvStatus{}, true, "", false)
 	if odd.url != "" || odd.title != "a b.mkv" || odd.position != 12_000_000 || odd.length != 7_000_000 ||
 		odd.track != "/org/beam_tv/cast/0" || !odd.canNext || !odd.canPrev { // (-3+1 < 0 items: next, as Python had it)
 		t.Errorf("odd: %+v", odd)
 	}
-	if v := decide(castState{"state": "preparing"}, tvStatus{}, "lg", "", false); v.title != "Casting" || v.track != "/org/beam_tv/cast/0" {
+	if v := decide(castState{"state": "preparing"}, tvStatus{}, true, "", false); v.title != "Casting" || v.track != "/org/beam_tv/cast/0" {
 		t.Errorf("nothing said: %+v", v)
 	}
 }
@@ -131,7 +130,7 @@ func TestDecide_CastStates(t *testing.T) {
 // does, never below 0.
 func TestDecide_HugeTimes(t *testing.T) {
 	for _, secs := range []float64{9223372036855, 1e13, 1e300} { // (Inf, as NaN, is no number: 0)
-		v := decide(castState{"state": "playing", "duration": secs, "position": secs}, tvStatus{}, "lg", "", false)
+		v := decide(castState{"state": "playing", "duration": secs, "position": secs}, tvStatus{}, true, "", false)
 		if v.length <= 0 || v.position <= 0 || v.position > v.length {
 			t.Errorf("%g s: length %d, position %d", secs, v.length, v.position)
 		}
@@ -139,36 +138,36 @@ func TestDecide_HugeTimes(t *testing.T) {
 }
 
 func TestDecide_TheTV(t *testing.T) {
-	v := decide(nil, tvNetflix, "lg", "Paused", false)
+	v := decide(nil, tvNetflix, true, "Paused", false)
 	want := &view{source: "tv", status: "Paused", title: "Netflix", artist: "Living room", track: "/org/beam_tv/tv",
 		canNext: true, canPrev: true, volume: 0.2, hasVol: true}
 	if !reflect.DeepEqual(v, want) {
 		t.Errorf("got  %+v\nwant %+v", v, want)
 	}
-	if v := decide(nil, tvNetflix, "lg", "Playing", true); v.hasVol { // a speaker: beam vol is the speaker's
+	if v := decide(nil, tvNetflix, true, "Playing", true); v.hasVol { // a speaker: beam vol is the speaker's
 		t.Errorf("a speaker, and volume: %+v", v)
 	}
 	noVolume := tvNetflix
 	noVolume.hasVolume = false
-	if v := decide(nil, noVolume, "lg", "Playing", false); v.hasVol {
+	if v := decide(nil, noVolume, true, "Playing", false); v.hasVol {
 		t.Errorf("no volume said, and volume: %+v", v)
 	}
 	loud := tvNetflix
 	loud.volume, loud.app = 150, ""
-	if v := decide(nil, loud, "samsung", "Playing", false); v.volume != 1 || v.title != "TV" {
+	if v := decide(nil, loud, true, "Playing", false); v.volume != 1 || v.title != "TV" {
 		t.Errorf("%+v", v)
 	}
 }
 
 func TestMetadataFields(t *testing.T) {
-	got := metadataFields(decide(casting("playing"), tvStatus{}, "lg", "", false))
+	got := metadataFields(decide(casting("playing"), tvStatus{}, true, "", false))
 	want := []field{{"mpris:trackid", "o", "/org/beam_tv/cast/0"}, {"xesam:title", "s", "Movie"},
 		{"xesam:artist", "as", []string{"TV"}}, {"mpris:length", "x", int64(5400_000_000)},
 		{"xesam:url", "s", "file:///v/My%20Movie.mkv"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %#v\nwant %#v", got, want)
 	}
-	for _, f := range metadataFields(decide(nil, tvNetflix, "lg", "Playing", false)) {
+	for _, f := range metadataFields(decide(nil, tvNetflix, true, "Playing", false)) {
 		if f.key == "mpris:length" || f.key == "xesam:url" {
 			t.Errorf("the TV's has %s", f.key)
 		}
@@ -431,7 +430,7 @@ func TestClean(t *testing.T) {
 	}
 	// What beam tv status said, as it came, reaches the bus cleaned
 	st := parseTVStatus("tv: Den\xff\x00TV\napp: com.example.b\xe4d\x00\n", 0)
-	v := decide(nil, st, "lg", "Playing", false)
+	v := decide(nil, st, true, "Playing", false)
 	for _, f := range metadataFields(v) {
 		var words []string
 		switch value := f.value.(type) {

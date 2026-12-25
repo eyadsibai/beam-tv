@@ -52,9 +52,6 @@ const (
 // castActive are the caster's states in which it has something to control.
 var castActive = map[string]bool{"preparing": true, "starting": true, "playing": true, "paused": true}
 
-// castOnly are the TV kinds with no remote: only what's cast is shown.
-var castOnly = map[string]bool{"dlna": true, "chromecast": true}
-
 // nonMediaApps are app ids (LG, Android TV) where the media keys mean nothing, or belong to
 // the laptop: the home screen, settings, an HDMI input, the wireless screen (Moonlight).
 var nonMediaApps = map[string]bool{
@@ -188,7 +185,7 @@ type view struct {
 // decide is what the player should be now, from the caster's state and the TV's: nil when
 // it shouldn't be on the bus. assumed is the TV's playback status as the keys sent left it
 // (TVs don't say).
-func decide(cast castState, tv tvStatus, kind, assumed string, speaker bool) *view {
+func decide(cast castState, tv tvStatus, remote bool, assumed string, speaker bool) *view {
 	if cast.active() {
 		state := cast.state()
 		var queue int
@@ -233,7 +230,7 @@ func decide(cast castState, tv tvStatus, kind, assumed string, speaker bool) *vi
 			canPrev:  index > 0 || position > 10,
 		}
 	}
-	if castOnly[kind] || !tv.on || !isMediaApp(tv.app) {
+	if !remote || !tv.on || !isMediaApp(tv.app) {
 		return nil
 	}
 	v := &view{source: "tv", status: assumed, title: or(prettyApp(tv.app), "TV"), artist: or(tv.name, "TV"),

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/doctor"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
@@ -38,11 +39,6 @@ const (
 	appsLimit = 30 * time.Second // for the TV's list of apps
 	timer     = "lgtv-devmode-renew.timer"
 )
-
-// moonlight is Moonlight's id on each kind of TV that the wireless screen works with.
-var moonlight = map[string]string{"lg": "com.limelight.webos", "androidtv": "com.limelight"}
-
-var kinds = map[string]string{"lg": "LG webOS", "androidtv": "Android TV"}
 
 // Setup is what it's told, and what it does things with.
 type Setup struct {
@@ -142,22 +138,23 @@ func (s *Setup) steps(ctx context.Context) error {
 		return nil
 	}
 	name, kind := s.TV.Value("name"), s.TV.Value("kind")
-	if kinds[kind] == "" {
+	about := device.About(kind)
+	if about.Moonlight == "" {
 		s.add(doctor.Fail, "tv", name+" is a "+kind+" TV; the wireless screen needs an LG or Android TV",
 			"rimokon -t <tv> screen setup, for another TV (see: rimokon tvs)")
 		return nil
 	}
-	s.add(doctor.OK, "tv", name+" ("+kinds[kind]+")", "")
+	s.add(doctor.OK, "tv", name+" ("+about.Name+")", "")
 	// After a signal, no more lines: what's asked then fails, and would say what isn't so
-	if kind == "lg" {
+	if about.DevMode {
 		if c := doctor.DevMode(ctx, s.TV, s.DevMode); ctx.Err() == nil {
 			s.check(c)
 		}
 	}
-	if err := s.checkMoonlight(ctx, name, kind); err != nil {
+	if err := s.checkMoonlight(ctx, name, about); err != nil {
 		return err
 	}
-	if kind == "lg" {
+	if about.DevMode {
 		if err := s.checkTimer(ctx, name, s.yes); err != nil {
 			return err
 		}
@@ -189,11 +186,11 @@ func (s *Setup) checkLogin() {
 	}
 }
 
-func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
+func (s *Setup) checkMoonlight(ctx context.Context, name string, about device.Kind) error {
 	const title = "moonlight on the TV"
-	want := moonlight[kind]
+	want := about.Moonlight
 	install := "install it with: " + s.cmd("devmode install moonlight")
-	if kind == "androidtv" {
+	if about.NetworkDebugging {
 		install = "install Moonlight Game Streaming from Google Play on the TV"
 		if !config.FlagOn(s.TV.Value("adb")) {
 			s.add(doctor.Warn, title, "Rimokon can't see the TV's apps without its network debugging",

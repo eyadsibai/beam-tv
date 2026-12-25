@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/doctor"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -134,7 +135,7 @@ func TestMoonlightIsntOnTheTV(t *testing.T) {
 		s.TV = config.NewDict()
 		s.TV.Set("adb", "1")
 		s.Apps = func(context.Context, *config.Dict) ([]string, string, bool) { return []string{"netflix"}, "", true }
-		s.checkMoonlight(context.Background(), "living", kind)
+		s.checkMoonlight(context.Background(), "living", device.About(kind))
 		if said := s.Out.(*bytes.Buffer).String(); !strings.HasPrefix(said, want) || s.fails() != 1 {
 			t.Errorf("%s: %q", kind, said)
 		}

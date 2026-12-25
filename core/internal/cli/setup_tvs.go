@@ -15,13 +15,6 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
-// kindWords say what Beam can do with each kind of TV, in setup's list ("": casting only).
-var kindWords = map[string]string{
-	"lg": "LG webOS: full control", "samsung": "Samsung: full control", "androidtv": "Android/Google TV: full control",
-	"chromecast": "Google Cast: casting, volume",
-	"cec":        "the TV this computer is plugged into: power, input, volume, keys",
-}
-
 // setUpTVs lists the TVs found, asks which to set up, and does: their names, the first of them
 // the current TV now. s are the settings they're known by.
 func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Dict) ([]string, error) {
@@ -61,8 +54,9 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 func (b *beam) showTVs(tvs []discover.Device, as []string) {
 	fmt.Fprintln(b.stdout)
 	for i, d := range tvs {
-		what := cmp.Or(kindWords[d.Kind], "casting only")
-		if device.About(d.Kind).Cast == device.ByCastField && d.Cast != "" {
+		about := device.About(d.Kind)
+		what := cmp.Or(about.SetupWords, "casting only")
+		if about.Cast == device.ByCastField && d.Cast != "" {
 			what += ", Google Cast"
 		}
 		row := fmt.Sprintf("  %d) %s — %s  (%s)", i+1, d.Name, d.IP, what)
@@ -160,17 +154,16 @@ func (b *beam) saveTV(d discover.Device, name string) error {
 
 // oncePaired is what a TV that's set up is asked: whatever ends it here, the TV stays.
 func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) error {
-	switch d.Kind {
-	case "lg", "samsung", "androidtv":
-	default:
+	about := device.About(d.Kind)
+	if !about.Remote || about.NoNetwork {
 		return nil
 	}
-	if d.Kind == "androidtv" {
+	if about.NetworkDebugging {
 		if err := b.offerADB(ctx, d, name); err != nil {
 			return err
 		}
 	}
-	if device.About(d.Kind).Cast == device.ByCastField {
+	if about.Cast == device.ByCastField {
 		b.noteCast(name, d.Cast)
 	}
 	b.answers(ctx, name, io.Discard) // learns its MAC, for turning it on

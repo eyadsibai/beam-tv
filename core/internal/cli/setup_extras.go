@@ -34,10 +34,10 @@ func (b *beam) offerRenewal(ctx context.Context, names []string, accept bool) er
 	_, tvs := config.TVs(settings)
 	for _, name := range names {
 		tv := tvs[name]
-		if tv == nil || tv.Value("kind") != "lg" {
+		if tv == nil || !device.About(tv.Value("kind")).DevMode {
 			continue
 		}
-		st, err := os.Stat(pair.Path("lg", name, "devmode-token"))
+		st, err := os.Stat(pair.Path(tv.Value("kind"), name, "devmode-token"))
 		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
 			continue
 		}

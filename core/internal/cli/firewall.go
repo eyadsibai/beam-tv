@@ -155,7 +155,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 			"can't follow: set DLNA_PORT to a port of its own (8765 by default) first")
 	}
 	host := tv.Value("host")
-	if k := tv.Value("kind"); k == "dlna" || k == "chromecast" {
+	if k := tv.Value("kind"); !device.About(k).Remote {
 		host = cmp.Or(config.OtherAddress(k), host)
 	}
 	if c := b.openTV(name); c != nil {
@@ -209,7 +209,7 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 		}
 		fmt.Fprintf(b.stdout, "done. %s can now reach this machine for casting.\n", ip)
 	}
-	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
+	if device.About(tv.Value("kind")).Moonlight == "" {
 		return 0
 	}
 	return b.screenPorts(ctx, name, ip, string(rules), lets)
@@ -228,7 +228,7 @@ func letIn(tv *config.Dict) string {
 		from = ip.String()
 	}
 	screens := ""
-	if ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir())); used && (tv.Value("kind") == "lg" || tv.Value("kind") == "androidtv") {
+	if ports, used := screen.SunshinePorts(filepath.Dir(config.ConfigDir())); used && device.About(tv.Value("kind")).Moonlight != "" {
 		screens = screen.ListPorts(ports) + " for the wireless screen"
 	}
 	there := "there, let " + from + " reach "

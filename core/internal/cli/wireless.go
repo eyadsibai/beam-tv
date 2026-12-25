@@ -242,7 +242,7 @@ func (b *beam) cantPair(tv *config.Dict) string {
 	if tv == nil {
 		return "no TV set up yet; run: rimokon setup"
 	}
-	if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
+	if kind := tv.Value("kind"); device.About(kind).Moonlight == "" {
 		return tv.Value("name") + " is a " + kind + " TV; the wireless screen needs an LG or Android TV " +
 			"(pick one: rimokon -t <tv> screen pair)"
 	}
@@ -267,7 +267,7 @@ func (b *beam) appIDs(ctx context.Context, tv *config.Dict) (ids []string, said 
 // screenTV is the TV's end of it, nil for a TV Beam can't wake or open Moonlight on. (None
 // set up is an LG TV, as it is for every command.)
 func (b *beam) screenTV(tv *config.Dict) screen.TV {
-	cfg := device.Config{Kind: "lg"}
+	cfg := device.Config{Kind: config.DefaultKind}
 	if tv != nil {
 		cfg = device.Config{Name: tv.Value("name"), Kind: tv.Value("kind"), Host: tv.Value("host"), Fields: map[string]string{}}
 		for _, k := range tv.Keys() {
@@ -296,6 +296,9 @@ type drivenTV struct {
 	b   beam
 	cfg device.Config
 }
+
+// App is Moonlight's ID on the TV.
+func (t drivenTV) App() string { return device.About(t.cfg.Kind).Moonlight }
 
 // asked has the TV do or say something, and stops waiting for it as ctx ends: connecting to
 // an LG TV that doesn't answer takes 14 s whatever ctx says.
@@ -369,8 +372,6 @@ func (t drivenTV) Foreground(ctx context.Context) string {
 // lgScreen is an LG TV, with Moonlight's webOS port.
 type lgScreen struct{ drivenTV }
 
-func (lgScreen) App() string { return "com.limelight.webos" }
-
 func (lgScreen) AtHome(app string) bool { return app == "com.webos.app.home" }
 
 func (t lgScreen) Close(ctx context.Context) error {
@@ -417,8 +418,6 @@ type androidScreen struct {
 	err  io.Writer
 }
 
-func (androidScreen) App() string { return "com.limelight" }
-
 // AtHome goes by the name: each maker may have its own (com.google.android.tvlauncher,
 // com.google.android.apps.tv.launcherx).
 func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "launcher") }
@@ -426,7 +425,7 @@ func (androidScreen) AtHome(app string) bool { return strings.Contains(app, "lau
 // BackgroundCloseTarget identifies the TV whose configured ADB close may need a retry.
 // An explicit host override pointing elsewhere has no claim on this saved TV's notes.
 func (t androidScreen) BackgroundCloseTarget() (string, bool) {
-	if other := config.OtherAddress("androidtv"); t.cfg.Host == "" || other != "" && other != t.cfg.Host {
+	if other := config.OtherAddress(t.cfg.Kind); t.cfg.Host == "" || other != "" && other != t.cfg.Host {
 		return "", false
 	}
 	return t.cfg.Name + "\x00" + t.cfg.Host, config.FlagOn(t.cfg.Field("adb"))
