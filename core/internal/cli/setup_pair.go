@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"time"
 
@@ -68,6 +69,10 @@ func (b *beam) pairNew(ctx context.Context, d discover.Device, name string) erro
 			return b.quit("couldn't check pairing with %s (%s). Is it on? Turn it on, then run rimokon setup again", d.Name, err)
 		}
 	case "androidtv":
+		// The connection saves the fingerprint of the TV that's there now, as pairing does
+		if err := os.Remove(pair.Path("androidtv", name, "fingerprint")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return b.quit("couldn't replace the TV's fingerprint: %s", config.Describe(err))
+		}
 		if !b.paired(ctx, name) {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -96,7 +101,7 @@ func (b *beam) openTV(name string) *command {
 		return nil
 	}
 	_, all := config.TVs(s)
-	cfg := device.Config{Kind: "lg"}
+	cfg := device.Config{Kind: config.DefaultKind}
 	if tv := all[name]; tv != nil {
 		cfg = tvConfig(name, tv)
 	}

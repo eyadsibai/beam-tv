@@ -55,7 +55,7 @@ The first finds your TVs and speakers in a few seconds, and pairs the one you pi
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 
-- **LG or Samsung TV changed address?** Rimokon can find it again by its saved MAC address. If a different device answers and the TV can't be found, check the TV's address and run `rimokon setup`.
+- **TV changed address?** Rimokon can find an LG or Samsung TV again by its saved MAC address, and an Android TV by its certificate's key. If a different device answers and the TV can't be found, check the TV's address and run `rimokon setup`.
 - **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
 - **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
@@ -120,7 +120,7 @@ On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](
 
 The same remote window on both desktops, and one in the terminal (`rimokon remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
-On Android TV you can [hold a remote key](docs/using-beam.md#holding-a-remote-key) from the Mac Remote, a compatible terminal or the command line. Try `rimokon key --hold 1s ENTER` to hold OK.
+On Android TV you can [hold a remote key](docs/using-beam.md#holding-a-remote-key) in the Remote window (Linux and Mac), a compatible terminal or the command line. Try `rimokon key --hold 1s ENTER` to hold OK.
 
 While the desktop remote is connected to an LG TV, its own remote's volume and mute changes appear at once. The Mac menu panel also updates when it shows that TV. Linked speaker controls continue to show the speaker's level.
 
@@ -306,7 +306,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 ## Learn more
 
-- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
+- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: `rimokon agents install` adds the skill for Claude Code, Codex, Gemini CLI and OpenCode, and prints the MCP settings for Claude Desktop, Cursor and VS Code
 - **[The website](https://rimokon.dev/)**: the tour, with a demo
 - **[Installing Rimokon](docs/install.md)**: what it needs, tab completion, and how to update from an older version
 - **[Using Rimokon](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command

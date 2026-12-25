@@ -40,11 +40,31 @@ func (d *Driver) adbPort() (int, error) {
 	return adbDefaultPort, nil
 }
 
-// adbDevice is the TV over adb, connected; what is what needs it, for when it isn't set up.
+// adbDevice is adbHere, also when the TV's address has changed and no session has found that out.
+func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Duration) (*adbTV, error) {
+	t, err := d.adbHere(ctx, what, timeout)
+	d.at.mu.Lock()
+	met := d.at.met
+	d.at.mu.Unlock()
+	if met || !errors.Is(err, device.ErrUnreachable) {
+		return t, err
+	}
+	was, _ := d.now()
+	there, another := d.where(ctx)
+	switch {
+	case another != nil:
+		return nil, another
+	case there == was:
+		return nil, err
+	}
+	return d.adbHere(ctx, what, timeout)
+}
+
+// adbHere is the TV over adb, connected; what is what needs it, for when it isn't set up.
 // Wireless debugging (Android 11+) picks a new port each time it's turned on, so when the
 // saved one doesn't answer, adb's mDNS is asked for the new one, which is then saved.
 // timeout is for each adb call.
-func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Duration) (*adbTV, error) {
+func (d *Driver) adbHere(ctx context.Context, what string, timeout time.Duration) (*adbTV, error) {
 	if !d.adb() {
 		return nil, d.needsAdb(what)
 	}
@@ -62,9 +82,9 @@ func (d *Driver) adbDevice(ctx context.Context, what string, timeout time.Durati
 	err = t.connect(ctx)
 	// gone, or a stale connection adb still lists
 	if d.fields["adbport"] != "" && (errors.Is(err, device.ErrUnreachable) || errors.Is(err, device.ErrRefused)) {
-		if found := adbMDNSPort(ctx, d.host, min(mdnsWait, timeout)); found != 0 && found != port {
+		if found := adbMDNSPort(ctx, t.host, min(mdnsWait, timeout)); found != 0 && found != port {
 			t.disconnect(ctx) // adb's list shouldn't keep the old one
-			t = &adbTV{d.host, found, timeout, d.info.Name}
+			t = &adbTV{t.host, found, timeout, d.info.Name}
 			if err = t.connect(ctx); err == nil {
 				// found again next time; only while it's still set up (beam tv adb off may
 				// have run meanwhile). A read-only config that says another can't be helped
@@ -480,4 +500,4 @@ func (d *Driver) OpenMoonlight(ctx context.Context, host ...string) (into bool, 
 func (d *Driver) UsesADB() bool { return d.adb() }
 
 // Host is the TV's address (device.Locator), as a connection uses it.
-func (d *Driver) Host(context.Context) (string, error) { return d.address() }
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.where(ctx) }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -127,11 +128,15 @@ func TestPairing_TheTVRefusesTheSecret(t *testing.T) {
 }
 
 func TestPairing_NothingThere(t *testing.T) {
+	// On Linux its loopback address refuses. A Mac has only 127.0.0.1, and nothing answers at others.
+	want := errf("can't reach an Android TV at %s (no answer). Is it on?", nowhere)
+	if runtime.GOOS == "linux" {
+		want = errf("can't reach an Android TV at %s (connection refused). Is it on?", nowhere) +
+			"The TV's address answers, but refuses the port to pair at.\nLikely: the TV is in standby or still starting.\n" +
+			"Try: turn it on, wait a minute, and run it again.\n"
+	}
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		// Its loopback address refuses
-		h.Beam(append(args, nowhere)...).Want(1, "", errf("can't reach an Android TV at %s (connection refused). Is it on?", nowhere)+
-			"The TV's address answers, but refuses the port to pair at.\nLikely: the TV is in standby or still starting.\n"+
-			"Try: turn it on, wait a minute, and run it again.\n")
+		h.Beam(append(args, nowhere)...).Want(1, "", want)
 	})
 }
 

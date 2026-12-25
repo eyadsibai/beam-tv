@@ -81,7 +81,12 @@ func (d Dialer) dial(ctx context.Context, network, addr string) (net.Conn, error
 
 // DialTLS connects to addr and does the TLS handshake, as tls.Dialer does.
 func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
-	raw, err := Dialer{}.DialContext(ctx, network, addr)
+	return Dialer{}.DialTLS(ctx, network, addr, cfg)
+}
+
+// DialTLS is DialTLS with d's connection; d.Timeout doesn't count the handshake.
+func (d Dialer) DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+	raw, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}

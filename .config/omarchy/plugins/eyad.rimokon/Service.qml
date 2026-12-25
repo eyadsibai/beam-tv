@@ -410,11 +410,14 @@ Item {
   }
   property string _volumeFor: ""
   property string _volumeSpeakerFor: ""
-  function nudgeVolume(delta) {
+  // going: one of many, from a wheel or a key held down
+  function nudgeVolume(delta, going) {
     if (!canControlAudio) return
-    if (volumeLevel) setVolume(volume + delta)
-    // No level to set (HDMI-CEC): a step for every press, one at a time
-    else if (volumeProcess.running) _steps.push({ up: delta > 0, at: Date.now() })
+    // From a level nobody said, 0 would be the start: a step then
+    if (volumeLevel && (_volume >= 0 || _reportedVolume !== undefined && _reportedVolume !== null)) setVolume(volume + delta)
+    // No level to set (HDMI-CEC): a step for every press, one at a time. A wheel's don't wait for each
+    // other: they'd go on after it stopped
+    else if (volumeProcess.running) { if (!going) _steps.push({ up: delta > 0, at: Date.now() }) }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
   // The next of the steps pressed while one was on its way. A press that has waited over a second is
@@ -478,7 +481,7 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "alert", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "agents", "alert", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",

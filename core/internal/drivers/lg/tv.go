@@ -167,8 +167,11 @@ func (tv *TV) dial(ctx context.Context) error {
 	if err := tv.connectWithin(ctx, 14*time.Second); err != nil {
 		debug(fmt.Sprintf("connect failed after %.2fs: %v", time.Since(t0).Seconds(), err))
 		port, _ := strconv.Atoi(tv.port)
-		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable (%s). Is it on? Try: rimokon on",
-			tv.host, connect.Describe(err, tv.host, port)), err)
+		what := fmt.Sprintf("TV at %s not reachable (%s).", tv.host, connect.Describe(err, tv.host, port))
+		if !tv.forcePair || device.PairCauseOf(err) != device.PairPortShut { // beam pair says what to try then (pairWords)
+			what += " Is it on? Try: rimokon on"
+		}
+		return device.Wrap(device.ErrUnreachable, what, err)
 	}
 	t1 := time.Now()
 	if err := tv.registerWithin(ctx, !pair.MayAsk(ctx)); err != nil {

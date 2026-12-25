@@ -440,7 +440,7 @@ test-screen --panel-care
 tv off --in 1h
   invented:
     exit 1
-    rimokon: a sleep timer needs rimokon itself
+    rimokon: box is set up for casting only, so rimokon can't turn it off
 tv find
   invented:
     exit 2
@@ -521,16 +521,16 @@ with a cast field: somewhere to ask for it
     true
 schedule: on
   invented:
-    on 0 "", its MAC address counts: true
+    unsupported scheduled action; see rimokon help schedule
 schedule: off
   invented:
-    off 0 "", its MAC address counts: true
+    unsupported scheduled action; see rimokon help schedule
 schedule: mute
   invented:
     mute 0 "", its MAC address counts: true
 schedule: play
   invented:
-    play 0 "", its MAC address counts: true
+    unsupported scheduled action; see rimokon help schedule
 schedule: vol 20
   invented:
     vol 20 "", its MAC address counts: true

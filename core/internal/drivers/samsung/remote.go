@@ -3,6 +3,7 @@ package samsung
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -174,8 +175,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	}
 	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
+	saysNothing := false
 	if s.pairInto == "" { // pairing is with whichever TV is there
-		h, err = s.d.whereNow(ctx)
+		h, saysNothing, err = s.d.whereNow(ctx)
 	}
 	if err != nil {
 		return nil, err
@@ -212,7 +214,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		}
 	}
 	rimokonlog.NoteSecret(token)
-	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
+	c, issued, err := s.connectRemote(ctx, h, saysNothing, token, tokenFile)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +222,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		// Some TVs close the socket that raised the prompt as soon as they issue a
 		// token. Start the command on one authenticated connection after pairing.
 		c.close()
-		c, _, err = s.connectRemote(ctx, h, issued, tokenFile)
+		c, _, err = s.connectRemote(ctx, h, saysNothing, issued, tokenFile)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +231,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	return c, nil
 }
 
-func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string) (*channel, string, error) {
+// connectRemote connects to the TV at h, showing it token. saysNothing: what's there doesn't say which TV it
+// is, so the neighbour table is asked once the connection is there, before the request with the token goes.
+func (s *session) connectRemote(ctx context.Context, h string, saysNothing bool, token, tokenFile string) (*channel, string, error) {
 	q := url.Values{"name": {clientName}}
 	if token != "" {
 		q.Set("token", token)
@@ -242,8 +246,12 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	if token == "" {
 		dial, wait = pairDialWait, pairWait
 	}
+	cfg := tlsConfig(h)
+	if saysNothing {
+		cfg.VerifyConnection = func(tls.ConnectionState) error { return s.d.notAStranger(h) }
+	}
 	dctx, cancel := context.WithTimeout(ctx, dial)
-	conn, err := ws.DialURL(dctx, u, tlsConfig(h))
+	conn, err := ws.DialURL(dctx, u, cfg)
 	cancel()
 	if err != nil {
 		return nil, "", dialErr(err)
@@ -274,6 +282,8 @@ func dialErr(err error) error {
 	var he ws.HandshakeError
 	var ue *url.Error
 	switch {
+	case errors.Is(err, errDoesntSay):
+		return errDoesntSay
 	case errors.Is(err, ws.ErrBadURL) || errors.As(err, &ue): // never the URL, which holds the token
 		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Rimokon can connect to"}
 	case errors.As(err, &he):

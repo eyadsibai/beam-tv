@@ -33,14 +33,14 @@ func (d *Driver) inventoryPeek(ctx context.Context) (string, string) {
 		return "", ""
 	}
 	return peekWithRegistration(ctx, tv, wait, true, true, func() error {
-		return tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, "client-key"), key)
+		return tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, clientKey), key)
 	})
 }
 
 // quietly is the TV set up, its own key and how long it may be asked; nil when it can't be asked
 // without a pairing prompt.
 func (d *Driver) quietly(ctx context.Context) (tv *TV, key string, wait time.Duration) {
-	path := pair.Path("lg", d.conf.name, "client-key")
+	path := pair.Path("lg", d.conf.name, clientKey)
 	if ctx.Err() != nil || d.conf.host == "" || strings.ContainsAny(d.conf.host, "/@?#") || !keyRecentlyTaken(path, d.conf.host) {
 		return nil, "", 0
 	}
@@ -67,7 +67,7 @@ func (d *Driver) OnNow(ctx context.Context) bool {
 	}
 	var on atomic.Bool
 	peekWithRegistration(ctx, tv, wait, false, false, func() error {
-		if err := tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, "client-key"), key); err != nil {
+		if err := tv.registerSavedKey(ctx, pair.Path("lg", d.conf.name, clientKey), key); err != nil {
 			return err
 		}
 		p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil)

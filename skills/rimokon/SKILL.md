@@ -13,6 +13,8 @@ On Ubuntu, Debian and Fedora there are `.deb` and `.rpm` packages on the release
 
 Apps that can't load this skill (Claude Desktop, Cursor, VS Code) can use `rimokon mcp`, an MCP server with the same commands as tools: https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md#any-mcp-app-rimokon-mcp. It's for the user to add to their app; don't run it yourself, since it waits on stdin for a client.
 
+When the user asks how to set up another AI assistant, `rimokon agents` shows installed copies. `rimokon agents install` adds or updates this skill and prints MCP settings. Ask before installing or removing anything. Codex, Gemini CLI and OpenCode share a copy, so `rimokon agents remove codex` affects all three.
+
 ## First, look
 
 | Command | What it gives |
@@ -40,7 +42,7 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or under `[environment]` in `~/.config/rimokon/config.toml`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If Rimokon reports that it no longer reads the former config (exit 78), tell the user to run `rimokon settings migrate` or `rimokon settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter will be removed in a later release.
 - If the user wants to control a TV and none is set up, the user has to run `rimokon setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
-- A saved LG or Samsung TV can move to a new address automatically when its MAC matches. If Rimokon says another device answers at the TV's address, ask the user to check the TV's network settings and run `rimokon setup`. Don't bypass a mismatch with an address override.
+- A saved LG or Samsung TV can move to a new address automatically when its MAC matches, and an Android TV when its certificate's key does. If Rimokon says another (on Android TV: a different) device answers at the TV's address, ask the user to check the TV's network settings and run `rimokon setup`. Don't bypass a mismatch with an address override.
 - If a Samsung TV has forgotten this computer, ask the user to turn it on, verify its address and run `rimokon -t NAME pair`. They can accept the new prompt. Use `rimokon setup` if its address changed.
 
 ## Common requests
@@ -102,7 +104,7 @@ If live typing in the Omarchy remote is paused after a disconnect, have the user
 
 If a command fails with "isn't available on ..." or "unknown command", tell the user that their TV can't do it. Don't try another tool.
 
-For a local message picture, use `rimokon message --save picture.png --stdin` and pass the text on stdin. FFmpeg with libass renders the PNG without reading the TV settings or connecting to a device. Choose `--size small|medium|large`, `--font rounded` or a custom font, and contrasting hex colours if requested.
+For a local message picture, use `rimokon message --save picture.png --stdin` and pass the text on stdin. FFmpeg with libass (on a Mac: `brew install ffmpeg-full`) renders the PNG without reading the TV settings or connecting to a device. Choose `--size small|medium|large`, `--font rounded` or a custom font, and contrasting hex colours if requested.
 
 Only show a full-screen message when the user requests it. Send the approved text on stdin to `rimokon -t living message --stdin`, substituting the exact TV name. The TV must already be on and support DLNA or Google Cast. Playback needs libx264. The default is 15 seconds, with `--for` from `5s` to `10m`. Use `rimokon -t living message --clear` to end it early. Ask before interrupting a film with `--over`. It pauses and resumes a single Rimokon film on that TV and refuses a broadcast. Other apps may need Play again. Exit 3 means the TV was off or unreachable before sending. Leave it off. Exit 1 may mean the message appeared, so don't retry automatically. Do not schedule messages.
 

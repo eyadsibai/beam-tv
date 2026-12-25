@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -447,12 +448,11 @@ func TestSameDevice(t *testing.T) {
 		s.Close()
 	}
 	d.fields["mac"] = "02:00:00:00:00:99"
-	s := &session{d: d, r: &remotev2.Remote{}} // no certificate to read a MAC from
-	if err := d.sameDevice(h, s.r); err != nil {
-		t.Errorf("no certificate: %v", err)
+	if err := d.theTV(h, remotev2.Peer{Key: "another"}); err != nil {
+		t.Errorf("no MAC address in the certificate: %v", err)
 	}
-	if err := d.sameDevice("127.0.0.9", s.r); err != nil {
-		t.Errorf("another TV: %v", err)
+	if err := d.theTV("127.0.0.9", remotev2.Peer{MAC: sim.MAC()}); err != nil {
+		t.Errorf("another address: %v", err)
 	}
 	if a, b := config.NormMAC("AA-BB-CC-DD-EE-0f"), config.NormMAC("aa:bb:cc:dd:ee:0F"); a != "aabbccddee0f" || a != b {
 		t.Errorf("%q %q", a, b)
@@ -465,7 +465,7 @@ func TestSameDeviceIsTheTVSetUp(t *testing.T) {
 	s := open(t, &Driver{host: sim.Host(), fields: map[string]string{"api_port": d.fields["api_port"]}})
 	defer s.Close()
 	d.host = "127.0.0.9"
-	if err := d.sameDevice(sim.Host(), s.r); err != nil {
+	if err := d.theTV(sim.Host(), s.r.Peer()); err != nil {
 		t.Error(err)
 	}
 }
@@ -797,8 +797,12 @@ func TestPairingWontReach(t *testing.T) {
 	sim, d := unpaired(t, nil)
 	stepTimeout = 300 * time.Millisecond
 	h := sim.Host()
+	nobody := "connection refused"
+	if runtime.GOOS != "linux" { // a Mac has only 127.0.0.1: nothing answers at the others
+		nobody = "no answer"
+	}
 	_, err := d.PairWithCode(bg, "127.0.0.9", strings.NewReader(""), io.Discard)
-	says(t, err, device.ErrUnreachable, "can't reach an Android TV at 127.0.0.9 (connection refused). Is it on?")
+	says(t, err, device.ErrUnreachable, "can't reach an Android TV at 127.0.0.9 ("+nobody+"). Is it on?")
 	set(t, sim, map[string]any{"silent": []string{"pair"}})
 	_, err = d.PairWithCode(bg, h, strings.NewReader(""), io.Discard)
 	says(t, err, device.ErrUnreachable, "can't reach an Android TV at "+h+" (No response from the Android TV within 0.3 seconds). Is it on?")

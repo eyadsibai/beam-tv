@@ -135,26 +135,27 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 		code, found := 0, false
 		for _, name := range names {
 			tv := tvs[name]
-			if tv.Value("kind") != "lg" {
+			kind := tv.Value("kind")
+			if !device.About(kind).DevMode {
 				continue
 			}
-			if st, err := os.Stat(pair.Path("lg", name, "devmode-token")); err != nil || st.Size() == 0 {
+			if st, err := os.Stat(pair.Path(kind, name, "devmode-token")); err != nil || st.Size() == 0 {
 				continue
 			}
 			found = true
-			cfg := device.Config{Name: name, Kind: "lg", Host: tv.Value("host"), Fields: map[string]string{}}
+			cfg := device.Config{Name: name, Kind: kind, Host: tv.Value("host"), Fields: map[string]string{}}
 			for _, k := range tv.Keys() {
 				cfg.Fields[k] = tv.Value(k)
 			}
-			// Said as this LG TV's (lgtv's words), whatever the current TV is
-			lg := &command{beam: c.beam, tv: name, kind: "lg", spk: c.spk}
+			// Said as this TV's, whatever the current one is
+			its := &command{beam: c.beam, tv: name, kind: kind, spk: c.spk}
 			drv, err := device.Open(cfg)
 			if err != nil {
-				code = max(code, lg.say(err))
+				code = max(code, its.say(err))
 				continue
 			}
-			lg.drv = drv
-			if lg.devmodeOn(ctx, drv, args) != 0 {
+			its.drv = drv
+			if its.devmodeOn(ctx, drv, args) != 0 {
 				code = 1
 			}
 		}
@@ -162,7 +163,7 @@ func (c *command) devmode(ctx context.Context, args []string) int {
 			return code
 		}
 	}
-	if c.kind != "" && c.kind != "lg" {
+	if c.kind != "" && !device.About(c.kind).DevMode {
 		return c.die("devmode is for LG webOS TVs only")
 	}
 	return c.devmodeOn(ctx, c.drv, args)

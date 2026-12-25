@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -37,7 +39,7 @@ func (l line) searchesHere(kind string) bool {
 		return false
 	}
 	options, _ := splitAtDelimiter(l.rest)
-	return !slices.Contains(options, "--on-tv") || kind != "" && kind != "lg"
+	return !slices.Contains(options, "--on-tv") || !device.About(cmp.Or(kind, config.DefaultKind)).YouTubeSearch
 }
 
 func classify(words []string) line {
@@ -162,7 +164,7 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 			r.tv.Value("name"), r.kind, config.OneOf(config.OwnKinds))
 		return nil, 1
 	}
-	if r.notifying && r.kind != "" && r.kind != "lg" {
+	if r.notifying && r.kind != "" && !device.About(r.kind).Messages {
 		fmt.Fprintf(b.stderr, "%s: the %s (%s) can't show a message\n", naming.Command(), r.tv.Value("name"), r.kind)
 		return nil, 2
 	}
