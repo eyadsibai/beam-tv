@@ -97,8 +97,6 @@
   "palette.waiting": "Reading saved settings…",
   "palette.working": "Sending…",
   "remote.app.show": "Open %1 in %2",
-  "remote.app.more": "More",
-  "remote.app.next": "Apps and shows · %1 of %2 · Next page",
   "remote.app.open": "Open %1 on the TV",
   "remote.inputsTip": "Show another of the TV's inputs",
   "remote.inputEmpty": "%1 (nothing connected)",

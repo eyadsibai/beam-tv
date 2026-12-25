@@ -59,6 +59,7 @@ struct AppTests {
         ("the panel for a TV and for a speaker", panel),
         ("the remote window for a speaker", remoteForASpeaker),
         ("the remote window for a TV", remoteForATV),
+        ("saved shows take room from the pad", fullAppRows),
         ("what plays moves no key", whatPlaysMovesNoKey),
     ]
 
@@ -414,6 +415,40 @@ struct AppTests {
         try await until("the pipe to end with the window") { kill(pid, 0) != 0 }
     }
 
+    /// Even at the smallest size the fifth and ninth buttons get their own rows.
+    @MainActor
+    static func fullAppRows() async throws {
+        let menu = try await opened()
+        let store = try await opened(polls: false)
+        let favourites: [[String: Any]] = ["Netflix", "Prime", "Plex", "YouTube"].map {
+            ["id": $0, "label": $0, "available": true]
+        }
+        let names = ["news", "family_night", "series", "sport", "سهرة_العائلة_في_نهاية_الأسبوع_بعد_العشاء"]
+        Fake.buttonList([], apps: favourites)
+        let shown = Shown(RemoteView(menuStore: menu).environmentObject(store).environmentObject(Caster(store: menu)),
+                          size: NSSize(width: 380, height: 640))
+        defer { shown.close() }
+        try await until("four favourites") {
+            store.apps.count == 4 && shown.keys().count == 9 && shown.pad() > 0 && Fake.pipe() != nil
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let keys = shown.keys()
+        guard let volume = shown.all(NSSlider.self).first else { throw failure("no TV volume slider") }
+        let volumeFrame = volume.convert(volume.bounds, to: nil)
+        var pad = shown.pad()
+        for count in [1, 5] {
+            let titles: [[String: Any]] = names.prefix(count).map {
+                ["name": $0, "service": "Netflix", "app_only": false]
+            }
+            Fake.buttonList(titles, apps: favourites)
+            store.refreshApps(force: true)
+            try await until("another row of shows") { store.apps.count == 4 + count && shown.pad() < pad }
+            try check(shown.pad() > 0 && shown.keys() == keys, "with \(count) shows the pad disappeared or keys moved")
+            try check(volume.convert(volume.bounds, to: nil) == volumeFrame, "adding shows moved the volume slider")
+            pad = shown.pad()
+        }
+    }
+
     /// What's on and what's cast come and go in the touchpad's own room.
     @MainActor
     static func whatPlaysMovesNoKey() async throws {
@@ -534,8 +569,8 @@ final class Shown {
     private let window: NSWindow
     private let open = Switch()
 
-    init<Content: View>(_ content: Content) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 720), styleMask: [.titled],
+    init<Content: View>(_ content: Content, size: NSSize = NSSize(width: 400, height: 720)) {
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Frame(open: open, content: AnyView(content)))
@@ -597,8 +632,10 @@ enum Fake {
     }
 
     // The app ID deliberately coincides with a saved button's name.
-    static func buttonList(_ shows: [[String: Any]]) {
-        write("apps.json", ["apps": [["id": "family_night", "available": true, "label": "Netflix"]], "shows": shows])
+    static func buttonList(_ shows: [[String: Any]], apps: [[String: Any]] = [
+        ["id": "family_night", "available": true, "label": "Netflix"]
+    ]) {
+        write("apps.json", ["apps": apps, "shows": shows])
     }
 
     /// The next answer waits, as it is when it's asked for, until letGo.

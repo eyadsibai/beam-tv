@@ -101,8 +101,6 @@
   "palette.waiting": "جارٍ قراءة الإعدادات المحفوظة…",
   "palette.working": "جارٍ الإرسال…",
   "remote.app.show": "فتح %1 في %2",
-  "remote.app.more": "المزيد",
-  "remote.app.next": "التطبيقات والعروض · %1 من %2 · الصفحة التالية",
   "remote.app.open": "فتح %1 على التلفاز",
   "remote.inputsTip": "اعرض مدخلًا آخر من مداخل التلفاز",
   "remote.inputEmpty": "%1 (لا شيء موصول)",

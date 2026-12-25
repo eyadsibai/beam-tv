@@ -511,7 +511,7 @@ On Samsung models that provide an app inventory in Developer Mode, add `sdb = tr
 
 ### A button for a film, a series or a clip
 
-Copy a public **title** link. Run `rimokon shows add family`, then paste the link at the hidden prompt. Use up to 64 lowercase English or Arabic letters, digits and underscores. For example, `rimokon shows add سهرة_العائلة` makes a button labelled “سهرة العائلة”. The phone page and Omarchy bar turn `movie_night` into “movie night”. Each room uses its own TV. On the Linux and Mac remotes, buttons sit beside your favourites. Use **More** when the row fills. Hover to see a long name. A tap tells you if only the app opened.
+Copy a public **title** link. Run `rimokon shows add family`, then paste the link at the hidden prompt. Use up to 64 lowercase English or Arabic letters, digits and underscores. For example, `rimokon shows add سهرة_العائلة` makes a button labelled “سهرة العائلة”. The phone page and Omarchy bar turn `movie_night` into “movie night”. Each room uses its own TV. On the Linux and Mac remotes, buttons sit beside your favourites. Each row holds up to four buttons. Hover to see a long name. A tap tells you if only the app opened.
 
 - `rimokon shows` lists names and services. `rimokon show family` opens the button. Choose a room with `rimokon -t den show family`. A scene can include a line like `show family`.
 - `rimokon shows remove family` removes it. To change a button, remove it and save it again. Saving a name that another button uses is refused. A scene can have the same name, since `rimokon show family` always asks for the saved show.

@@ -25,6 +25,8 @@ type looked struct {
 	Bars            []float64
 	Typing          bool // a box has the keyboard
 	Keys, Groups    []lookedKey
+	Power, Pad      lookedKey
+	Launchers       map[string]lookedKey
 }
 
 // lookedKey is a key or a group of them: what it says of itself, and where it is in the window.
@@ -103,15 +105,24 @@ func (s *smoke) withLook() {
       add(win.contentItem)
       return all
     }
+    function testSmallRemote(): void {
+      let win = remoteLoader.item.contentItem.Window.window
+      win.width = win.minimumWidth
+      win.height = win.minimumHeight
+    }
     function testLook(surface: string): string {
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
       let shape = function(item, round) {
         let at = item.mapToItem(null, 0, 0)
         return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y, tip: item.tip || "" }
       }
-      let found = { texts: [], rights: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [], typing: false }
+      let found = { texts: [], rights: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [], launchers: {}, typing: false }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
+        if (item.primed !== undefined && item.travelled !== undefined) found.pad = shape(item, item)
+        if (item.mainAction === true && item.toggled !== undefined) found.power = shape(item, item)
+        if (item.iconText !== undefined && item.modelData && (item.modelData.available || item.modelData.show))
+          found.launchers[item.text] = shape(item, item)
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
         else if (item.checked !== undefined && item.toggled !== undefined) found.switches++
         else if (item.placeholderText !== undefined) { found.boxes++; if (item.focus) found.typing = true }

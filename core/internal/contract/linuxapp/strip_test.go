@@ -381,24 +381,64 @@ func TestShowButtonsChangeTheSourceAndKeepTheRestOfTheRemoteStill(t *testing.T) 
 	}
 }
 
+// A fifth or ninth button takes a new row from the touchpad. The fourth
+// favourite is still one tap away, even in the smallest remote.
 func TestShowsWhenEveryFavouriteSlotIsFull(t *testing.T) {
-	s := strip(t)
-	const four = `{"checked":true,"apps":[{"id":"netflix","label":"Netflix","available":true},{"id":"amazon","label":"Prime","available":true},{"id":"plex","label":"Plex","available":true},{"id":"youtube","label":"YouTube","available":true}]`
-	s.put("apps.json", four+"}")
-	s.call("testRefreshApps")
-	before := s.remote("all four favourite apps", func(l looked) bool { return slices.Contains(l.Buttons, "YouTube") })
-	s.put("apps.json", four+`,"shows":[{"name":"family_night","service":"Netflix","app_only":false},{"name":"news","service":"Netflix","app_only":true}]}`)
-	s.call("testRefreshApps")
-	after := s.sees("remote", "the full row after adding shows", func(l looked) bool {
-		return slices.Contains(l.Buttons, "family night") || slices.Contains(l.Buttons, "More")
-	})
-	after.stays(t, "shows beside a full row", before)
-	s.one("testPress", "remote", "More")
-	more := s.sees("remote", "the second page", func(l looked) bool {
-		return slices.Contains(l.Buttons, "family night") && slices.Contains(l.Buttons, "news") && slices.Contains(l.Buttons, "YouTube")
-	})
-	more.stays(t, "paging the app row", before)
-	s.one("testPress", "remote", "More")
-	s.remote("back to favourites", func(l looked) bool { return slices.Contains(l.Buttons, "Prime") }).stays(t, "returning to apps", before)
-	s.quit()
+	for _, lang := range []string{"en", "ar"} {
+		t.Run(lang, func(t *testing.T) {
+			s := strip(t, "LANGUAGE="+lang)
+			s.call("testSmallRemote")
+			const four = `{"checked":true,"apps":[
+				{"id":"netflix","label":"Netflix","available":true},
+				{"id":"amazon","label":"Prime","available":true},
+				{"id":"plex","label":"Plex","available":true},
+				{"id":"youtube","label":"YouTube","available":true}]`
+			s.put("apps.json", four+"}")
+			s.call("testRefreshApps")
+			before := s.remote("all four apps at minimum size", func(l looked) bool {
+				return len(l.Launchers) == 4 && l.Launchers["YouTube"].Y > 0 &&
+					l.Power.Width > 0 && l.Pad.Width > 0 && l.Pad.Width < 400
+			})
+			shows := []string{"news", "family night", "series", "sport", "سهرة العائلة في نهاية الأسبوع بعد العشاء"}
+			pad := before.Pad.Height
+			for _, count := range []int{1, 5} {
+				var entries []string
+				for _, name := range shows[:count] {
+					entries = append(entries, `{"name":"`+strings.ReplaceAll(name, " ", "_")+`","service":"Netflix","app_only":false}`)
+				}
+				s.put("apps.json", four+`,"shows":[`+strings.Join(entries, ",")+"]}")
+				s.call("testRefreshApps")
+				after := s.remote("all the app and show buttons", func(l looked) bool {
+					return l.Launchers[shows[count-1]].Y > 0
+				})
+				after.stays(t, "adding show rows", before)
+				if after.Power != before.Power {
+					t.Errorf("power moved from %v to %v", before.Power, after.Power)
+				}
+				if after.Pad.Height < 48 || after.Pad.Height >= pad {
+					t.Errorf("the pad went from %v to %v with %d shows", pad, after.Pad.Height, count)
+				}
+				pad = after.Pad.Height
+				for _, name := range append([]string{"Netflix", "Prime", "Plex", "YouTube"}, shows[:count]...) {
+					b := after.Launchers[name]
+					if b.Width <= 0 || b.Height != before.Launchers["Netflix"].Height ||
+						b.Y < after.Pad.Y+after.Pad.Height || b.X < after.Pad.X || b.X+b.Width > after.Pad.X+after.Pad.Width {
+						t.Errorf("%q not fully visible at minimum size: %+v (pad %+v)", name, b, after.Pad)
+					}
+					for _, key := range after.Keys {
+						if key.Y < b.Y+b.Height {
+							t.Errorf("%q at %+v overlaps the keys: %+v", name, b, key)
+						}
+					}
+					for other, slot := range after.Launchers {
+						if name != other && b.X < slot.X+slot.Width && slot.X < b.X+b.Width &&
+							b.Y < slot.Y+slot.Height && slot.Y < b.Y+b.Height {
+							t.Errorf("%q overlaps %q: %v, %v", name, other, b, slot)
+						}
+					}
+				}
+			}
+			s.quit()
+		})
+	}
 }

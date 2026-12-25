@@ -84,7 +84,7 @@ private struct TVRemoteView: View {
                     }
                     RemotePlays(session: session)
                 }
-                .frame(minHeight: 140)
+                .frame(minHeight: cec ? 140 : 48)
                 if !cec && !store.apps.isEmpty { appsRow }
                 dpad
                 transport
@@ -302,13 +302,8 @@ private struct TVRemoteView: View {
 
     /// Favourites and saved shows for this TV, four per row.
     private var appsRow: some View {
-        // Adding a title must not move the D-pad or the contextual keys.
-        // Use the last slot for a menu only when the original grid fills.
-        let favourites = store.apps.filter { $0.show == nil }.count
-        let capacity = max(1, (favourites + 3) / 4) * 4
-        let overflow = store.apps.count > capacity
-        let shown = overflow ? capacity - 1 : store.apps.count
-        let rows = stride(from: 0, to: shown, by: 4).map { Array(store.apps[$0..<min($0 + 4, shown)]) }
+        let apps = store.apps
+        let rows = stride(from: 0, to: apps.count, by: 4).map { Array(apps[$0..<min($0 + 4, apps.count)]) }
         return VStack(spacing: 6) {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 6) {
@@ -319,19 +314,10 @@ private struct TVRemoteView: View {
                         }
                         .help(app.hint)
                     }
-                    if overflow && row.last == store.apps[shown - 1] {
-                        Menu("More") {
-                            ForEach(store.apps.dropFirst(shown)) { button in
-                                Button { store.openApp(button) } label: {
-                                    Text(verbatim: button.label)
-                                }
-                            }
-                        }
-                        .menuStyle(.borderlessButton)
-                    }
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var dpad: some View {
