@@ -90,10 +90,13 @@ func (c tvConf) keyFileWithMove(move bool) (string, error) {
 				if !move {
 					return own(c.host), nil
 				}
-				if err := config.CopyPrivate(own(c.host), keyfile); err != nil {
+				kept, err := c.keep(keyfile, "", func() error { return config.CopyPrivate(own(c.host), keyfile) })
+				if err != nil {
 					return "", fmt.Errorf("can't move the pairing key: %v", err)
 				}
-				os.Remove(own(c.host))
+				if kept {
+					os.Remove(own(c.host))
+				}
 			}
 		}
 	}
@@ -192,6 +195,23 @@ func (c tvConf) anotherTV(host string) bool {
 	return mac != "" && !discover.SameMAC(mac, c.mac)
 }
 
+// opened is this TV for what's saved of it, which now answers at host.
+func (c tvConf) opened(host string) config.OpenedTV {
+	return config.OpenedTV{Kind: "lg", Name: c.name, Host: c.host, MAC: c.mac, At: host}
+}
+
+// keep writes a key of this TV's to keyfile. One for another TV that LGTV_HOST names has a file of its own.
+func (c tvConf) keep(keyfile, host string, save func() error) (kept bool, err error) {
+	if keyfile != pair.Path("lg", c.name, clientKey) && keyfile != c.devmodeFile() {
+		err = save()
+		return err == nil, err
+	}
+	return config.KeepKey(c.opened(host), save)
+}
+
+// errGone is a pairing whose TV was removed or changed in the settings meanwhile.
+var errGone = device.Errorf(device.ErrCantDo, "the TV was removed or changed in the settings meanwhile, so nothing was saved")
+
 // remember stores the TV's address and MAC after a successful connection, unless
 // LGTV_HOST is in use.
 func (c tvConf) remember(host, mac string) {
@@ -210,7 +230,7 @@ func (c tvConf) remember(host, mac string) {
 		}
 		mac = c.mac
 	}
-	if err := config.SaveTVConf("lg", host, mac); err != nil && !rimokonlog.NotSaved("lg", err) {
+	if err := config.LearnTV(c.opened(host), host, mac); err != nil && !rimokonlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }

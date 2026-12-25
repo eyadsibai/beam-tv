@@ -212,7 +212,7 @@ func (d *Driver) learn(ctx context.Context, h, key string) {
 		if !none() {
 			return
 		}
-		err = pair.Save(fingerprintFile(d.info.Name), key)
+		_, err = config.KeepKey(d.opened(h), func() error { return pair.Save(fingerprintFile(d.info.Name), key) })
 	}
 	if err != nil {
 		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's fingerprint", osText(err))
@@ -220,11 +220,18 @@ func (d *Driver) learn(ctx context.Context, h, key string) {
 }
 
 // replaceFingerprint saves the fingerprint of the TV that was paired as name.
-func replaceFingerprint(ctx context.Context, name, key string) error {
+func replaceFingerprint(ctx context.Context, name, h, key string) error {
 	unlock, err := config.LockState(ctx, identityLock)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return pair.Save(fingerprintFile(name), key)
+	kept, err := config.KeepKey(config.OpenedTV{Kind: "androidtv", Name: name, Host: h}, func() error { return pair.Save(fingerprintFile(name), key) })
+	if err == nil && !kept {
+		return errGone
+	}
+	return err
 }
+
+// errGone is a pairing whose TV was removed or changed in the settings meanwhile.
+var errGone = device.Errorf(device.ErrCantDo, "the TV was removed or changed in the settings meanwhile, so nothing was saved")

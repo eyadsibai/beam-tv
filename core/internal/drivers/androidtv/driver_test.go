@@ -75,6 +75,16 @@ func unpairedWith(t *testing.T, fields map[string]string, options atvremote.Opti
 	return s, New(device.Config{Name: "living", Kind: "androidtv", Host: s.Host(), Fields: f}).(*Driver)
 }
 
+// line sets up the TV unpaired gives, at host, without its MAC address: the settings' text.
+func line(t *testing.T, host string) string {
+	t.Helper()
+	conf := "default = 'living'\n[tv.living]\nkind = 'androidtv'\nhost = '" + host + "'\n"
+	if err := config.WritePrivate(config.ConfigFile(), []byte(conf)); err != nil {
+		t.Fatal(err)
+	}
+	return conf
+}
+
 // aTV is unpaired, then paired.
 func aTV(t *testing.T, fields map[string]string) (*atvremote.Sim, *Driver) {
 	t.Helper()
@@ -228,6 +238,7 @@ func TestAdbIsSetUp(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	sim, d := aTV(t, nil)
+	d.info.Name = "" // none is set up yet: it becomes the first
 	s := open(t, d)
 	st, err := s.Status(bg)
 	want := device.Status{Name: "Sony BRAVIA 4K VH2", Power: "Active", App: "com.google.android.tvlauncher",
@@ -772,6 +783,7 @@ func TestPairWithCode(t *testing.T) {
 			if c.set != nil {
 				set(t, sim, c.set)
 			}
+			was := line(t, sim.Host())
 			in, out := typing(sim, c.answers...)
 			line, err := d.PairWithCode(bg, "", in, out)
 			if out.String() != c.out {
@@ -779,12 +791,12 @@ func TestPairWithCode(t *testing.T) {
 			}
 			conf, _ := os.ReadFile(config.ConfigFile())
 			if c.err != "" {
-				if err == nil || err.Error() != c.err || len(conf) != 0 || line != "" {
+				if err == nil || err.Error() != c.err || string(conf) != was || line != "" {
 					t.Errorf("%q, %v, config %q", line, err, conf)
 				}
 				return
 			}
-			if line != "paired." || err != nil || !strings.Contains(string(conf), "[tv.androidtv]\nkind = 'androidtv'\nhost = '"+sim.Host()+"'\nmac = '"+sim.MAC()+"'") {
+			if line != "paired." || err != nil || !strings.Contains(string(conf), "[tv.living]\nkind = 'androidtv'\nhost = '"+sim.Host()+"'\nmac = '"+sim.MAC()+"'") {
 				t.Errorf("%q, %v, config %q", line, err, conf)
 			}
 			s := open(t, d) // and the TV takes it
@@ -819,6 +831,7 @@ func TestPairingWontReach(t *testing.T) {
 func TestPairingElsewhereIsntSaved(t *testing.T) {
 	sim, d := unpaired(t, nil)
 	t.Setenv("ANDROIDTV_HOST", sim.Host())
+	line(t, sim.Host())
 	in, out := typing(sim, right)
 	if line, err := d.PairWithCode(bg, "", in, out); line != "paired." || err != nil {
 		t.Errorf("the TV set up: %q %v", line, err)
@@ -1526,5 +1539,39 @@ func TestVolumePolicyMuteRefusesAStaleReportWhenLimitsAppear(t *testing.T) {
 	}
 	if !errors.Is(err, device.ErrVolumePolicy) || !sim.State().Muted || len(pressed(sim)) != 0 {
 		t.Errorf("stale policy decision allowed a toggle: %v, muted=%t keys=%v", err, sim.State().Muted, pressed(sim))
+	}
+}
+
+// A TV that's removed, or replaced by another under its name, while this computer pairs with it or uses it
+// gets nothing saved, and the one that has its name now gets none of its keys.
+func TestNothingsSavedForATVThatsGone(t *testing.T) {
+	const den = "[tv.den]\nkind = 'androidtv'\nhost = '127.0.0.9'\n"
+	const another = den + "[tv.living]\nkind = 'androidtv'\nhost = '127.0.0.8'\nadb = true\n"
+	for name, now := range map[string]string{"removed": den, "another has its name": another} {
+		t.Run(name, func(t *testing.T) {
+			sim, d := unpaired(t, nil)
+			line(t, sim.Host())
+			gone := func(code string) string {
+				if err := config.WritePrivate(config.ConfigFile(), []byte(now)); err != nil {
+					t.Error(err)
+				}
+				return right(code)
+			}
+			in, out := typing(sim, gone)
+			_, err := d.PairWithCode(bg, "", in, out)
+			says(t, err, device.ErrCantDo, errGone.Error())
+			s := open(t, d) // the TV has let this computer in, and its key is learned from here on
+			s.Status(bg)
+			s.Close()
+			if set, err := config.SetOpenedTVFields(d.opened(sim.Host()), "adb", config.Field{Key: "adbport", Value: "41111"}); set || err != nil {
+				t.Errorf("its port was saved: %v", err)
+			}
+			if conf, _ := os.ReadFile(config.ConfigFile()); string(conf) != now {
+				t.Errorf("the settings are now\n%s", conf)
+			}
+			if _, err := os.Stat(fingerprintFile("living")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("its fingerprint was kept: %v", err)
+			}
+		})
 	}
 }

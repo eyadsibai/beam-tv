@@ -88,7 +88,7 @@ func (d *Driver) adbHere(ctx context.Context, what string, timeout time.Duration
 			if err = t.connect(ctx); err == nil {
 				// found again next time; only while it's still set up (beam tv adb off may
 				// have run meanwhile). A read-only config that says another can't be helped
-				config.SetTVFields("androidtv", d.info.Name, "adb", config.Field{Key: "adbport", Value: portField(found)})
+				config.SetOpenedTVFields(d.opened(t.host), "adb", config.Field{Key: "adbport", Value: portField(found)})
 			}
 		}
 	}

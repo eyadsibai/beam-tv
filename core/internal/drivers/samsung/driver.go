@@ -104,6 +104,24 @@ func (d *Driver) address() (string, error) {
 // Host is the TV's address (device.Locator).
 func (d *Driver) Host(ctx context.Context) (string, error) { return d.where(ctx) }
 
+// opened is this TV for what's saved of it.
+func (d *Driver) opened() config.OpenedTV {
+	return config.OpenedTV{Kind: "samsung", Name: d.name, Host: d.host, MAC: d.mac, At: d.now()}
+}
+
+// keep writes the TV's token to file, or does save what takes it away: not once the TV is gone from the
+// settings. One for another TV that SAMSUNGTV_HOST names, and a pairing's own, have files of their own.
+func (d *Driver) keep(file string, save func() error) (kept bool, err error) {
+	if file != d.mainToken() || d.elsewhere() {
+		err = save()
+		return err == nil, err
+	}
+	return config.KeepKey(d.opened(), save)
+}
+
+// errGone is a pairing whose TV was removed or changed in the settings meanwhile.
+var errGone = device.Errorf(device.ErrCantDo, "the TV was removed or changed in the settings meanwhile, so nothing was saved")
+
 // remember saves the TV's address and the MAC address its REST info gives, unless
 // SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
 // or add to the one set up.
@@ -112,7 +130,7 @@ func (d *Driver) remember(dev *jsonv.Object) {
 		return
 	}
 	mac, _ := dev.Get("wifiMac").(string)
-	if err := config.SaveTVConf("samsung", d.host, mac); err != nil && !rimokonlog.NotSaved("samsung", err) {
+	if err := config.LearnTV(d.opened(), d.host, mac); err != nil && !rimokonlog.NotSaved("samsung", err) {
 		rimokonlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
 	}
 }

@@ -490,3 +490,32 @@ func TestAGuestStaysWithTheTV(t *testing.T) {
 		g.over("another TV in the settings")
 	})
 }
+
+// What's learned while a guest uses a TV is saved for that TV, not for the default one.
+func TestAGuestsTVKeepsItsOwnAddress(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
+	for kind, start := range map[string]func() (contract.Simulator, error){
+		"lg": func() (contract.Simulator, error) {
+			return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
+		},
+		"samsung": func() (contract.Simulator, error) {
+			return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			w := newRemote(t)
+			sim := contract.NewSim(t, start)
+			const other = "[tv.other]\nkind = '%s'\nhost = '127.0.0.9'\n"
+			w.ConfigTOML(fmt.Sprintf("default = 'other'\n[tv.living]\nkind = '%s'\nhost = '%s'\n"+other, kind, sim.Host(), kind))
+			equals(t, w.Beam("-t", "living", "tv", "pair").Code, 0)
+			w.ConfigTOML(fmt.Sprintf("default = 'other'\n[tv.living]\nkind = '%s'\nhost = '%s'\n"+other, kind, sim.Host(), kind))
+			w.start(startWeb{})
+			g := w.guest("3h", 40)
+			equals(t, g.does("key", object{"key": "up"})["ok"], true)
+			g.does("status", object{})
+			contains(t, read(t, w.Path("config/beam/config.toml")), fmt.Sprintf(other, kind))
+		})
+	}
+}

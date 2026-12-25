@@ -29,7 +29,7 @@ func moved(t *testing.T, was string, answers ...string) (sim *atvremote.Sim, d *
 	t.Helper()
 	sim, d = aTV(t, nil)
 	key := keyOf(t, sim)
-	if err := replaceFingerprint(bg, "living", key); err != nil {
+	if err := pair.Save(fingerprintFile("living"), key); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.WritePrivate(config.ConfigFile(), []byte(savedAt(d, was))); err != nil {
