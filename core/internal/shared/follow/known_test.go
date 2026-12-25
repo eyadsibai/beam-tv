@@ -347,3 +347,26 @@ func TestAnother(t *testing.T) {
 		t.Error("the TV's own words changed")
 	}
 }
+
+// Stopped while the device says who it is: that proves nothing, so the next command asks again.
+func TestKnownStoppedWhileAsking(t *testing.T) {
+	sandbox(t)
+	l := &lan{devices: map[string]at{was: {itsMAC, its}}}
+	l.known(t, "den").Where(context.Background(), true)
+	l.devices = map[string]at{was: {"02:00:00:00:00:99", its + "-another"}}
+	ctx, stop := context.WithCancel(context.Background())
+	k := l.known(t, "den")
+	asks := k.ID
+	k.ID = func(ctx context.Context, host string) (string, bool) {
+		if ctx.Err() == nil {
+			stop()
+			return "", false
+		}
+		return asks(ctx, host)
+	}
+	k.Where(ctx, false)
+	k.ID = asks
+	if _, err := k.Where(context.Background(), false); !errors.Is(err, ErrAnother) {
+		t.Errorf("%v", err)
+	}
+}

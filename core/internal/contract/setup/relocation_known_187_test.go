@@ -275,7 +275,11 @@ func TestRelocation187TheLimitGoesWithADeviceThatIsntPaired(t *testing.T) {
 	eachKnown(t, func(t *testing.T, k knownKind) {
 		for name, readOnly := range map[string]bool{"saved": false, "read-only config": true} {
 			t.Run(name, func(t *testing.T) {
-				h, before := knownHome(t, k, `[volume_limits]
+				player := "" // without it, a HEOS speaker's limit counts for any other too
+				if k.kind == "heos" {
+					player = "pid = '" + k.id + "'\n"
+				}
+				h, before := knownHome(t, k, player+`[volume_limits]
 timezone = "UTC"
 [volume_limits.`+k.table+`.den]
 quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
@@ -382,4 +386,22 @@ func TestRelocation187AnAddressGivenIsUsedAsItIs(t *testing.T) {
 		want(t, run("BEAM_SPEAKER=", "-s", knownOld, "vol", "30"), 0, "", "")
 		want(t, run("BEAM_SPEAKER="+knownOld, "vol", "30"), 0, "", "")
 	})
+}
+
+// An app's startup volume goes to the linked speaker where that is now, before the app opens.
+func TestRelocation187TheStartupVolumeGoesWithTheSpeaker(t *testing.T) {
+	k := knownKinds[1]
+	h, before := knownHome(t, k, `[tv.hall]
+kind = 'lg'
+host = '`+lgIP+`'
+speaker = 'den'
+[volume_limits]
+timezone = "UTC"
+[volume_limits.tv.hall]
+app_startup = {netflix = 20}
+`)
+	r := h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{tv("lg", lgIP), k.device(knownNew, k.id)}, "-t", "hall", "app", "netflix")
+	if r.Code != 0 || h.conf() != strings.Replace(before, knownOld, knownNew, 1) {
+		t.Errorf("exit %d, %q, %q; the config is %q", r.Code, r.Out, r.Err, h.conf())
+	}
 }
