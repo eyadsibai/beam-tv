@@ -631,6 +631,13 @@ func (p *queuePlayer) steer(cmd string, args []any, opts *py.Object) (done bool,
 		return true, g.seek(where)
 	case cmd == "stop":
 		g.stop(g.pace.command)
+		for _, m := range g.members { // a failure has been seen, as the queue's has
+			m.do(func() {
+				if m.state == "error" {
+					m.state, m.message = "stopped", ""
+				}
+			})
+		}
 	case cmd == "restart": // its place is forgotten once it's stopped, which remembers it
 		p.endBroadcast(p.pace.command)
 		p.kept(p.positions.Forget(g.item.Src))

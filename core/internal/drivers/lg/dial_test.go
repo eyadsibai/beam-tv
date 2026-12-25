@@ -373,7 +373,7 @@ func TestYoutubeTVOnWhenDIALDoesntAnswer(t *testing.T) {
 	for _, c := range []struct {
 		power string
 		on    bool
-	}{{"Active", true}, {"Screen Off", true}, {"Active Standby", false}, {"", false}} {
+	}{{"Active", true}, {"Screen Off", true}, {"Screen Saver", true}, {"Active Standby", false}, {"", false}} {
 		power = c.power
 		on, app := driver.youtubeTVOn(t.Context(), host, true)
 		if want := map[bool]string{true: "netflix", false: ""}[c.on]; on != c.on || app != want {
@@ -453,7 +453,7 @@ func TestAwaitOnUsesPowerWhenDIALIsSilent(t *testing.T) {
 		elsewhere bool
 		want      error
 	}{
-		{"Active", false, nil}, {"Screen Off", false, nil}, {"", false, errNoAnswerOff},
+		{"Active", false, nil}, {"Screen Off", false, nil}, {"Screen Saver", false, nil}, {"", false, errNoAnswerOff},
 		{"Active Standby", false, errNoAnswerOff}, {"Suspend", false, errNoAnswerOff},
 		{"Active Standby", true, device.ErrCantDo},
 	} {

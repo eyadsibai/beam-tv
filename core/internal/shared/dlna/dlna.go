@@ -199,6 +199,9 @@ type cutShort struct {
 func (e *cutShort) Error() string { return e.why }
 func (e *cutShort) Unwrap() error { return e.ctx }
 
+// searchWait is how long a search waits for the reply (a var for tests).
+var searchWait = 3 * time.Second
+
 // search asks a TV for its description, and gives its reply. Searches for several TVs run at
 // once, on the one socket (see replies).
 func search(ctx context.Context, host, st string, port int, addrs map[string]bool) ([]byte, error) {
@@ -229,7 +232,7 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	}
 	again, sent := repeats(ctx)
 	defer again.Stop()
-	wait := time.NewTimer(3 * time.Second)
+	wait := time.NewTimer(searchWait)
 	defer wait.Stop()
 	for sent(); ; {
 		select {

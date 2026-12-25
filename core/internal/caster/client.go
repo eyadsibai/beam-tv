@@ -76,12 +76,22 @@ func held(dir string) bool {
 	return errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK)
 }
 
+// noteForeground notes in the lock, which is ours, that a screen check or a message has it and no service is
+// coming. claim clears that, also after one that was killed.
+func noteForeground(dir string) { os.WriteFile(lockIn(dir), []byte("foreground\n"), 0o600) }
+
+func foreground(dir string) bool {
+	info, err := os.Stat(lockIn(dir))
+	return err == nil && info.Size() > 0
+}
+
 // open connects to the service there is. One that's running but not to be reached is waited
-// for: it's starting, or ending, or its socket was cleaned away, and it makes another.
-func (c *client) open() (*net.UnixConn, error) {
+// for: it's starting, or ending, or its socket was cleaned away, and it makes another. A screen check
+// or a message is only waited for by who will start a service after it.
+func (c *client) open(start bool) (*net.UnixConn, error) {
 	for end := time.Now().Add(c.heldWait); ; time.Sleep(50 * time.Millisecond) {
 		conn, err := connect(c.dir, c.helloWait)
-		if conn != nil || err != nil || !held(c.dir) || presenting(c.dir) || time.Now().After(end) {
+		if conn != nil || err != nil || !held(c.dir) || presenting(c.dir) || !start && foreground(c.dir) || time.Now().After(end) {
 			return conn, err
 		}
 	}
@@ -370,7 +380,7 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 		}
 		return conn, nil, nil
 	}
-	if conn, err = c.open(); err != nil {
+	if conn, err = c.open(start); err != nil {
 		return nil, nil, fmt.Errorf("can't reach the background service: %w", err)
 	}
 	if conn != nil && cmd != "quit" { // quit is for whichever there is
@@ -392,7 +402,7 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 			conn, err = c.startService()
 			return conn, o, err
 		}
-		if conn, err = c.open(); err != nil {
+		if conn, err = c.open(start); err != nil {
 			return nil, nil, errNoAnswer
 		}
 	}

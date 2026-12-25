@@ -31,6 +31,7 @@ func reserveMessage(dir string, t MessageTarget, over bool) (*messageSlot, func(
 	slot := &messageSlot{dir: dir, target: t, over: over}
 	unlock, err := (&Service{dir: dir}).claim(0)
 	if err == nil {
+		noteForeground(dir)
 		return slot, unlock, nil
 	}
 	if !errors.Is(err, errAnother) {

@@ -9,7 +9,8 @@ import (
 type insistKey struct{}
 
 // Insist has the searches made with ctx repeat their request each second, within the same time:
-// a player that comes up meanwhile hasn't heard the first. asked counts the requests that went out.
+// a player that comes up meanwhile hasn't heard the first. So with the read of the address a player had
+// last. asked counts the requests that went out, but for that read's first.
 func Insist(ctx context.Context) (_ context.Context, asked *atomic.Int32) {
 	asked = new(atomic.Int32)
 	return context.WithValue(ctx, insistKey{}, asked), asked

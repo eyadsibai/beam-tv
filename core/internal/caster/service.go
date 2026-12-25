@@ -244,6 +244,7 @@ func (s *Service) claim(wait time.Duration) (unlock func(), err error) {
 		if err == nil {
 			_, gone := os.Stat(s.socket())
 			if refused++; gone != nil || refused >= enough {
+				os.Truncate(lockIn(s.dir), 0) // noteForeground's, from one that was killed
 				return unlock, nil
 			}
 			unlock()
