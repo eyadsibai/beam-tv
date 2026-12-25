@@ -114,6 +114,9 @@ func readPlayer(ctx context.Context, host, loc string, addrs map[string]bool) pl
 	return playerResult{ctrl: ctrl, hint: rendererHint{Location: loc, Identity: id}}
 }
 
+// directWait is how long a read of the known address may take (a var for tests).
+var directWait = time.Second
+
 // Keep the usual SSDP budget even when the old HTTP port accepts connections
 // but never replies. The winner cancels the other request. A failed hint
 // never hides the normal search's more useful diagnostic.
@@ -124,14 +127,22 @@ func playerControl(ctx context.Context, host string, port int) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var direct, normal <-chan playerResult
-	if old.Location != "" {
+	read := func() <-chan playerResult {
 		out := make(chan playerResult, 1)
-		direct = out
 		go func() {
-			short, stop := context.WithTimeout(ctx, time.Second)
+			short, stop := context.WithTimeout(ctx, directWait)
 			defer stop()
 			out <- readPlayer(short, host, old.Location, addrs)
 		}()
+		return out
+	}
+	// A search that insists has the address read again too, as often as fits in it: a firewall may drop
+	// every reply.
+	again, sent := repeats(ctx)
+	defer again.Stop()
+	left := 0
+	if old.Location != "" {
+		direct, left = read(), 2
 	}
 	// Also with discovery off: this asks a TV at an address Rimokon was given, and looks for no other.
 	out := make(chan playerResult, 1)
@@ -146,6 +157,10 @@ func playerControl(ctx context.Context, host string, port int) (string, error) {
 	}()
 	why := fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	for direct != nil || normal != nil {
+		var due <-chan time.Time
+		if direct == nil && left > 0 {
+			due = again.C
+		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
@@ -153,7 +168,14 @@ func playerControl(ctx context.Context, host string, port int) (string, error) {
 			if hit.err == nil && hit.hint == old {
 				return hit.ctrl, nil
 			}
+			if hit.err == nil { // something else is there now
+				left = 0
+			}
 			direct = nil
+		case <-due:
+			left--
+			sent()
+			direct = read()
 		case found := <-normal:
 			if found.err != nil {
 				why = found.err
