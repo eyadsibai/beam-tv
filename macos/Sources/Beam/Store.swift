@@ -85,6 +85,13 @@ final class Store: ObservableObject {
     }
     @Published var busy = ""          // what's being done, shown under the TV's name
     @Published var lastError = ""
+    /// What a move to another TV is doing, or for a while how it went. It's too long for the status line.
+    @Published private(set) var moveSaid = ""
+    @Published private(set) var moveFailed = false
+    @Published private(set) var moving = false
+    private var moveClear: Timer?
+    /// The TVs that what's on this one can go on on.
+    var moveTargets: [TVEntry] { speakerMode || tvID.isEmpty ? [] : tvs.filter { $0.id != tvID } }
     /// Why the last action failed, for a while (ActionError); apply() leaves it be
     @Published var actionError = ActionError()
     private var actionErrorClear: Timer?
@@ -650,6 +657,26 @@ final class Store: ObservableObject {
     }
 
     func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…", changesTV: true) }
+
+    /// Go on watching on another TV (rimokon move). This one plays on until the other one does.
+    func moveTo(_ tv: TVEntry) {
+        guard !moving, moveTargets.contains(tv) else { return }
+        moving = true
+        moveFailed = false
+        moveClear?.invalidate()
+        moveSaid = "Moving to \(tv.title)… \(tvTitle) goes on until it plays there."
+        let args = pinned(["move", "=" + tv.id], to: tvID)
+        Task {
+            let r = await Shell.run("beam", args, timeout: 240)
+            moving = false
+            moveFailed = !r.ok
+            moveSaid = r.ok ? r.out.split(separator: "\n").last.map(String.init) ?? "" : r.reason
+            moveClear = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.moveSaid = "" }
+            }
+            refresh()
+        }
+    }
 
     func playSpeaker(_ action: String) {
         guard let args = speakerOutput?.transportArgs(action), speakerMode else { return }

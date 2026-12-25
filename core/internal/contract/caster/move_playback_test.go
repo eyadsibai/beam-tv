@@ -295,7 +295,7 @@ func TestMovePlaybackDoesNotTrustAStaleClock(t *testing.T) {
 func TestMovePlaybackRefusesImplicitNamesAndPower(t *testing.T) {
 	f := newFixture(t)
 	f.play(f.three()...)
-	for _, args := range [][]string{{"move", "=bed"}, {"-t", "living", "move", "=bed"}, {"-t", "=living", "move", "bed"}, {"-t", "=living", "move", "=bed", "--off"}} {
+	for _, args := range [][]string{{"move", "=bed"}, {"-t", "living", "move", "=bed"}, {"-t", "=living", "move", "bed"}, {"-t", "living", "move", "=bed", "--off"}, {"-t", "=living", "move", "=bed", "--on"}} {
 		r := f.Run("rimokon", args...)
 		if r.Code == 0 || !strings.Contains(r.Err, "=FROM") || f.tv.State().State != "PLAYING" {
 			t.Fatalf("unsafe selectors: %v %s", args, r.Err)

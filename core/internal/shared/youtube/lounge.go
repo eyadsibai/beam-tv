@@ -183,10 +183,10 @@ func Send(q urlopen.Form, n, aid int, command string, args urlopen.Form) error {
 }
 
 // Stream reads a link's events (RID=rpc), each to each until it says stop; a read that
-// times out ends it with timedOut.
-func Stream(q urlopen.Form, aid int, timeout time.Duration, each func(Event) bool) (timedOut bool, err error) {
+// times out ends it with timedOut. It ends with ctx.
+func Stream(ctx context.Context, q urlopen.Form, aid int, timeout time.Duration, each func(Event) bool) (timedOut bool, err error) {
 	u := Lounge + "/bc/bind?" + q.With("RID", "rpc", "AID", fmt.Sprint(aid), "CI", "0", "TYPE", "xmlhttp").Encode()
-	resp, err := urlopen.Open(u, nil, nil, timeout)
+	resp, err := urlopen.OpenContext(ctx, u, nil, nil, timeout)
 	if err != nil {
 		if ue, ok := err.(urlopen.URLError); ok && ue.HeaderTimeout { // Python's TimeoutError: listen again
 			return true, nil
@@ -276,7 +276,7 @@ func PlayOn(screen, name, vid string, start int, deadline time.Time, slow func()
 			}
 		}
 		began := time.Now()
-		timedOut, err := Stream(q, aid, 3*time.Second, take)
+		timedOut, err := Stream(context.Background(), q, aid, 3*time.Second, take)
 		if playing() {
 			return true, nil
 		}
@@ -317,14 +317,14 @@ var castTubeBind = urlopen.Form{"device", "REMOTE_CONTROL", "id", "aaaaaaaaaaaaa
 // loungeTimeout is how long each of PlayOnce's requests may take.
 const loungeTimeout = 15 * time.Second
 
-// PlayOnce tells the YouTube app with that lounge screen id to play vid, once, and
+// PlayOnce tells the YouTube app with that lounge screen id to play vid from start (seconds), once, and
 // returns: what pychromecast's YouTube controller (casttube's play_video) did for a Cast
 // device. It binds as casttube does (a new link; the remote called Beam, not "Python"),
 // then sends setPlaylist; it doesn't wait for the app to say it plays. Each request has
 // pychromecast's 15 s timeout (its TimeoutYouTubeSession, given chromecast.py's request
 // timeout), or what's left of ctx's time, and its errors are urllib's words, never the link.
 // Once ctx is done no request is begun (one under way goes on until its time is up).
-func PlayOnce(ctx context.Context, screen, vid string) error {
+func PlayOnce(ctx context.Context, screen, vid string, start int) error {
 	wait := func() time.Duration {
 		if end, ok := ctx.Deadline(); ok {
 			return max(time.Millisecond, min(loungeTimeout, time.Until(end)))
@@ -365,7 +365,7 @@ func PlayOnce(ctx context.Context, screen, vid string) error {
 		return errors.New("'NoneType' object has no attribute 'group'") // casttube's, as it was
 	}
 	q = urlopen.Form{"SID", sid[1], "gsessionid", gs[1], "RID", "1", "VER", "8", "CVER", "1"}
-	form := urlopen.Form{"req0__sc", "setPlaylist", "req0_currentTime", "0", "req0_currentIndex", "-1",
+	form := urlopen.Form{"req0__sc", "setPlaylist", "req0_currentTime", strconv.Itoa(start), "req0_currentIndex", "-1",
 		"req0_audioOnly", "false", "req0_videoId", vid, "count", "1"}
 	if err := ctx.Err(); err != nil {
 		return err

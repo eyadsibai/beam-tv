@@ -212,29 +212,37 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV: it
 
 ### Move playback to another TV
 
-While a file or library video is playing in the living room, turn on the
-bedroom TV and leave its player idle. Use the two exact names from
-`rimokon tvs`, including the equals signs.
+Go on watching in another room. Turn the other TV on first, and leave it
+idle. Use the two exact names from `rimokon tvs`, including the equals signs.
 
 ```sh
 rimokon -t =living move =bedroom
 ```
 
-The first TV keeps playing while the second loads. You may hear both
-briefly. Rimokon checks the video and time on both TVs, tries one seek
-if needed, and reports the difference in seconds. Only after the second TV
-is playing within two seconds and the first has confirmed it stopped do
-playback controls and the rest of the queue move to the bedroom. The
-default TV stays the same.
+The first TV goes on until the second one plays, so you may hear both for a
+moment. If the second one fails, the first is left alone. Your default TV
+stays the same. Add `--off` to turn the first TV off once the second plays:
 
-This works with a single cast from this computer, including music, converted
-files and library videos. A receiver needs to report what it's playing
-and where it is. An app, web link, broadcast or paused cast can't move.
-If another phone changes the video or the destination fails, Rimokon
-cancels the move. If it loses the stop reply, check both TVs. Use
-`rimokon cast stop` to end both casts while the same service is running.
-After an interruption, use the remotes to check playback before resuming.
-Rimokon never turns either TV on or off for a move.
+```sh
+rimokon -t =living move =bedroom --off
+```
+
+The Omarchy bar's panel, the Remote on Linux, the Mac app and the phone page
+have it as **Move to…**, once two TVs are set up. (There the first TV
+stays on.)
+
+What moves depends on what's on the first TV:
+
+- **What Rimokon casts from this computer:** a video or a song, from a file, a library or a web link, with the rest of its queue. Rimokon checks the video and the time on both TVs, tries one seek if needed, and reports the difference in seconds. The first TV has to confirm that it stopped before the queue and the controls move. A broadcast, a presentation, a paused cast, a live stream or this computer's own sound can't move.
+- **A video in the TV's YouTube app:** it opens in the other TV's YouTube app at the same time, and the first one is paused. This works from an LG TV and from a Google Cast device. During an ad, wait until it's over. A Samsung or Roku TV can't say what its YouTube app plays, nor can an Android TV without [network debugging](#android-tv-network-debugging-adb): the video opens there, but the first TV isn't paused, and Rimokon tells you. From an Android or Roku TV only YouTube itself opens on the other one, and you find the video in its history.
+- **Another app, such as Netflix:** Rimokon opens the same app on the other TV and pauses the first one. Only the app knows where you were, so pick the show from its own list of what to continue watching. This works from an LG, Android or Roku TV, if the other TV has the app. A Samsung TV opens the app but can't confirm it, so the first TV isn't paused.
+- **An HDMI input or live TV** can't move: only what's connected to a TV can show there. Rimokon says so and changes nothing.
+
+If another phone changes what's on the first TV meanwhile, Rimokon leaves
+it alone. If a cast's first TV doesn't answer the stop, check both TVs: `rimokon
+cast stop` ends both casts while the same service is running. After an
+interruption, use the remotes to check playback before resuming. Rimokon
+never turns a TV on for a move.
 
 `rimokon cast move 1 3` still changes the order of the queue.
 
@@ -990,7 +998,7 @@ When the TV can play the file as it is, it fetches it from the server itself, so
 
 ### From your phone
 
-`rimokon web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to play (a YouTube video in the TV's YouTube app, any other link cast), what's casting, and the sleep timer, if one runs (with a button to cancel it). It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
+`rimokon web` turns any phone or tablet on your Wi-Fi into a remote, with nothing to install: power, the TV switcher, volume, scenes, the D-pad, play and pause, the app buttons, typing on the TV, YouTube search, links to play (a YouTube video in the TV's YouTube app, any other link cast), what's casting, **Move to…** to [go on watching on another TV](#move-playback-to-another-tv), and the sleep timer, if one runs (with a button to cancel it). It prints a private link (and a QR code, if `qrencode` is installed); open it on the phone and add the page to the home screen. Ctrl+C stops it.
 
 <p align="center">
   <img src="../assets/web-remote.png" width="260" alt="Rimokon's remote on a phone, in pale green: the TV's name and power, what's casting, round arrow keys, the speaker's volume and scenes">

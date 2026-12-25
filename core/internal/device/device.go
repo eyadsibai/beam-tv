@@ -382,6 +382,12 @@ type PreparedAppOpener interface {
 	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
 }
 
+// AppIDOpener is an AppOpener that also opens an app by its ID (Kind.AppID) alone: what another TV said,
+// say. Anything else is refused, and never read as a name or a link. prepare is as OpenAppPrepared's.
+type AppIDOpener interface {
+	OpenAppID(ctx context.Context, id string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
+}
+
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
 type AppLaunchPreparer interface {
 	PrepareAppLaunch(ctx context.Context, say func(string)) error
@@ -482,6 +488,21 @@ type Opener interface {
 // runs to its own deadlines (LG: the DIAL launch and the lounge loop).
 type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
+}
+
+// YouTubeFollower is a Driver of a TV whose YouTube app says which video it plays, and where: rimokon
+// move opens that video on another TV.
+type YouTubeFollower interface {
+	FollowYouTube(ctx context.Context) (YouTubeApp, error)
+}
+
+// YouTubeApp is a link to the YouTube app on a TV's screen.
+type YouTubeApp interface {
+	// Now is the video it's on, by its ID, and where it is by now. Its State is playing, paused,
+	// buffering or ad. Nil for none.
+	Now(ctx context.Context) (*Playing, error)
+	Pause(ctx context.Context) error
+	Close() error
 }
 
 // AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for

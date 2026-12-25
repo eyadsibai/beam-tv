@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -25,11 +26,14 @@ func init() {
 	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true, Activities: true,
 		Ports: []int{3001, 3000}, LatePlayer: true,
 		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
-		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
+		Remote: true, MediaKeys: true, OpensApps: true, AppID: appID, ListsApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
 		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true,
 		Players:  []string{"com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo"},
 		HDMIApps: []string{"com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"}})
 }
+
+// appID is what webOS takes for an app's ID, in the store's and in its own.
+var appID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // Driver is an LG webOS TV, as set up (or, with none set up, the one LGTV_HOST or mDNS
 // finds).

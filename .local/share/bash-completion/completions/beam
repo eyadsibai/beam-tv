@@ -238,6 +238,7 @@ _beam() {
       if ((n == 1)); then _beam_reply "next prev stop status"; _beam_reply_lines "$(_beam_tvs)"
       elif ((n == 2)); then _beam_reply_lines "$(compgen -f -- "$_beam_cur")"; fi ;;
     demo) _beam_reply "--help" ;;
+    move) _beam_reply "--off" ;;
     test-screen) _beam_reply "--panel-care" ;;
     message)
       case ${COMP_WORDS[COMP_CWORD-1]} in

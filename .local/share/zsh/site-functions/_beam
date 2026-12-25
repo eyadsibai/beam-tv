@@ -94,7 +94,7 @@ _beam_commands() { # sets cmds, the caller's, to list $1
       'pipe:a live connection for the bar'
       'message:save a local message picture'
       'cast:play videos on the TV'
-      'move:continue the cast on another TV'
+      'move:go on watching on another TV'
       'seek:jump to a point in what'\''s cast'
       'videos:recent videos, as JSON'
       'gui:open the caster window'
@@ -509,6 +509,7 @@ _beam_main() {
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     present) if (( n == 1 )); then compadd -- next prev stop status ${(f)"$(_beam_tvs)"}; elif (( n == 2 )); then _files; fi ;;
     demo) compadd -- --help ;;
+    move) compadd -- --off ;;
     test-screen) compadd -- --panel-care ;;
     message)
       case $words[CURRENT-1] in

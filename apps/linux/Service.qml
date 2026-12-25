@@ -438,6 +438,25 @@ Item {
   function openApp(id, label) {
     run(["tv", "app", id], strings.t("service.action.openApp").arg(label), "app")
   }
+  // ---- move what's on this TV to another one (beam move); this one goes on until the other plays ----
+  readonly property var moveTargets: canControlTV && !speakerMode && target !== "" && (tvOn || tv.on !== false) ? tvs.filter(function(t) { return t.id !== target }) : []
+  property string moveSaid: ""        // while one runs, and how it went for a while: too long for one line
+  property bool moveFailed: false
+  function moveTo(id) {
+    if (!moveTargets.some(function(t) { return t.id === id })) return
+    if (!run(["move", "=" + id], strings.t("service.action.move").arg(tvLabel(id)), "move")) return
+    moveClear.stop()
+    moveFailed = false
+    moveSaid = strings.t("service.moving").arg(targetLabel)
+  }
+  function moveEnded(code, said) {
+    var lines = String(said || "").trim().split("\n")
+    moveFailed = code !== 0
+    moveSaid = lines[lines.length - 1].replace(/^(?:beam|rimokon): /, "") || (moveFailed ? strings.t("service.failed").arg(runningLabel) : "")
+    moveClear.restart()
+  }
+  Timer { id: moveClear; interval: 20000; onTriggered: root.moveSaid = "" }
+
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   function tvKey(action) { run(["tv", action], action.charAt(0).toUpperCase() + action.slice(1), "key") }
 
@@ -984,14 +1003,15 @@ Item {
     property bool began: false
     onStarted: began = true
     onRunningChanged: if (!running && !began && root.actionAccepted) finish(127, true)
-    stdout: StdioCollector { waitForEnd: true }
+    stdout: StdioCollector { id: actionOut; waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function(code) { finish(code, false) }
     function finish(code, failedStart) {
       if (!root.actionAccepted) return
       let detail = failedStart ? "" : actionErr.text
-      if (code !== 0) {
-        root.logFailure(command, code, detail)
+      if (code !== 0) root.logFailure(command, code, detail)
+      if (root.actionKind === "move") root.moveEnded(code, code === 0 ? actionOut.text : detail)
+      else if (code !== 0) {
         let lines = String(detail || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))
         root._tvPower = -1

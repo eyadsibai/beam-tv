@@ -40,7 +40,7 @@ var actions = map[string]func(*Beam, object) (answer, error){
 	"power":  (*Beam).power, "sleep": (*Beam).sleep, "key": (*Beam).key, "media": (*Beam).media,
 	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
 	"type": (*Beam).typeText, "search": (*Beam).search, "tvsearch": (*Beam).tvSearch,
-	"youtube": (*Beam).youtube, "link": (*Beam).link, "cast": (*Beam).cast,
+	"youtube": (*Beam).youtube, "link": (*Beam).link, "cast": (*Beam).cast, "move": (*Beam).move,
 	"present": (*Beam).present,
 }
 
@@ -78,6 +78,7 @@ const (
 
 	youtubeTimeout = 180 * time.Second // an off TV wakes (60 s), then the app is waited for (90 s)
 	castTimeout    = 60 * time.Second
+	moveTimeout    = 240 * time.Second // YouTube opens there, then it's waited for until it plays
 )
 
 // ran is the answer of a command that has nothing to show when it worked.
@@ -406,6 +407,26 @@ func (b *Beam) cast(body object) (answer, error) {
 	}
 	defer b.beginChange()()
 	return ran(b.run([]string{"cast", cmd}, usual, ""))
+}
+
+// move goes on with what's on one TV on another. The page names both: the current TV may have changed
+// since it was shown.
+func (b *Beam) move(body object) (answer, error) {
+	from, to := word(body, "from"), word(body, "to")
+	switch {
+	case b.TV != "":
+		return answer{}, b.pinned()
+	case !b.isTV(from) || !b.isTV(to):
+		return answer{}, badRequest("unknown TV")
+	case from == to:
+		return answer{}, badRequest("move needs two different TVs")
+	}
+	defer b.beginChange()()
+	ok, msg := b.run([]string{b.Path(), "-t", "=" + from, "move", "=" + to}, moveTimeout, "")
+	if !ok {
+		return answer{msg: msg}, nil
+	}
+	return answer{ok: true, data: object{"said": msg[strings.LastIndexByte(msg, '\n')+1:]}}, nil
 }
 
 // present turns the page of what's presented from this computer, or ends it.

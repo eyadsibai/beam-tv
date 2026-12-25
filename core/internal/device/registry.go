@@ -3,6 +3,7 @@ package device
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"sync"
@@ -124,19 +125,20 @@ type Kind struct {
 	HDMIApps []string
 
 	// What it can do. Its driver, or the session, has the interface named, or doesn't refuse the call.
-	Remote           bool // its keys (Session.Key): it's more than something to cast to
-	MediaKeys        bool // MediaKeys
-	OpensApps        bool // Session.Launch
-	ListsApps        bool // Session.Apps: it's asked which apps it has, not taken to have those Rimokon knows
-	SaysApp          bool // Session.Foreground
-	TypesText        bool // TextTyper or Typer
-	QuickPipe        bool // Piper or PowerPoller: a pipe that stays open, so that keys are quick
-	YouTube          bool // YouTubePlayer
-	YouTubeSearch    bool // YouTubeSearcher
-	Messages         bool // Notifier
-	Alerts           bool // Alerter
-	DevMode          bool // DevModer
-	NetworkDebugging bool // Android's, which its adb field turns on
+	Remote           bool           // its keys (Session.Key): it's more than something to cast to
+	MediaKeys        bool           // MediaKeys
+	OpensApps        bool           // Session.Launch
+	AppID            *regexp.Regexp // what the ID of an app there looks like, for OpensApps: anything else isn't one
+	ListsApps        bool           // Session.Apps: it's asked which apps it has, not taken to have those Rimokon knows
+	SaysApp          bool           // Session.Foreground
+	TypesText        bool           // TextTyper or Typer
+	QuickPipe        bool           // Piper or PowerPoller: a pipe that stays open, so that keys are quick
+	YouTube          bool           // YouTubePlayer
+	YouTubeSearch    bool           // YouTubeSearcher
+	Messages         bool           // Notifier
+	Alerts           bool           // Alerter
+	DevMode          bool           // DevModer
+	NetworkDebugging bool           // Android's, which its adb field turns on
 
 	// NoLevel is a TV that only takes steps, up and down, and says a level only when a soundbar or a
 	// receiver has the sound (HDMI-CEC), or never does (Roku).

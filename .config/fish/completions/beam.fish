@@ -192,7 +192,7 @@ complete -c beam -n __beam_needs_command -a remote -d 'A remote in this terminal
 complete -c beam -n __beam_needs_command -a pipe -d 'A live connection for the bar'
 complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
 complete -c beam -n __beam_needs_command -a cast -d 'Play videos on the TV'
-complete -c beam -n __beam_needs_command -a move -d 'Continue playback on another TV'
+complete -c beam -n __beam_needs_command -a move -d 'Go on watching on another TV'
 complete -c beam -n __beam_needs_command -a seek -d 'Jump to a point in what\'s cast'
 complete -c beam -n __beam_needs_command -a videos -d 'Recent videos, as JSON'
 complete -c beam -n __beam_needs_command -a gui -d 'Open the caster window'
@@ -414,6 +414,7 @@ complete -c beam -n __beam_needs_command -l version -d 'Installed Rimokon versio
 complete -c beam -n '__beam_at logs' -a '-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path'
 complete -c beam -n '__beam_at explain 0' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at speaker 0' -a 'power input mode'
+complete -c beam -n '__beam_at move' -l off -d 'Turn the first TV off then'
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
 complete -c beam -n '__beam_at present 0' -x -a 'next prev stop status (__beam_tvs)'
