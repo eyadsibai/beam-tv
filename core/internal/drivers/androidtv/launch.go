@@ -251,8 +251,12 @@ func (d *Driver) OpenShowPrepared(ctx context.Context, t shows.Title, prepare fu
 	}
 	if d.adb() {
 		tv, err := d.adbDevice(ctx, "opening a show", adbTimeout)
-		if err != nil {
+		if ctx.Err() != nil {
 			return err
+		}
+		// Debugging is often off again after an update or a restart. Nothing was sent then: the remote can
+		if err != nil {
+			return d.openShowLink(ctx, t, link, prepare)
 		}
 		a := device.App{ID: apps.Find(t.Service).AndroidTV, Name: t.Service}
 		return prepare(ctx, nil, a, func(ctx context.Context) error {
@@ -269,7 +273,11 @@ func (d *Driver) OpenShowPrepared(ctx context.Context, t shows.Title, prepare fu
 			return nil
 		})
 	}
-	// Remote v2 has no package field. Send only the canonical link above.
+	return d.openShowLink(ctx, t, link, prepare)
+}
+
+// openShowLink opens a show through the remote. Remote v2 has no package field: link is the canonical one.
+func (d *Driver) openShowLink(ctx context.Context, t shows.Title, link string, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
 	s, err := d.open(ctx)
 	if err != nil {
 		return err
