@@ -101,6 +101,7 @@ func TestPresentCLISeveralTVs(t *testing.T) {
 		t.Errorf("said %q", p.Out())
 	}
 	f.Beam("present", "status", "--json").Want(0, `{"page":2,"pages":2,"tvs":["living"]}`+"\n", "")
+	assertPhotoRefused(t, bedroom.Host(), f.tv.State().URI) // nothing of ours is for that TV any more
 	f.Beam("present", "stop").Want(0, "", "")
 	if r := p.Wait(); r.Code != 0 || r.Err != "" {
 		t.Errorf("exit %d, %q", r.Code, r.Err)
