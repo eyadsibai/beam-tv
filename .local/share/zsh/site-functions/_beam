@@ -170,7 +170,7 @@ _beam_tool() {
     lgtv:gridtype) (( n == 1 )) && compadd -- --replace ;;
     lgtv:devmode) if (( n == 1 )); then compadd renew status fetch set gui install; elif (( n == 2 )) && [[ $words[CURRENT-1] == install ]]; then compadd moonlight; fi ;;
     cast:(play|add))
-      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --from-start --folder --library --stdin --to --all; else _files; fi ;;
+      if [[ $PREFIX == -* ]]; then compadd -- --transcode --no-subs --audio --from-start --folder --library --stdin --to --all; else _files; fi ;;
     cast:status|tv-screen:status) compadd -- --json ;;
     cast:history) compadd -- --clear ;;
     tv-screen:audio) (( n == 1 )) && compadd tv local toggle ;;
@@ -341,7 +341,7 @@ _beam_main() {
       if (( n == 2 )) && [[ $words[i+1] == --window ]]; then
         compadd -- --toggle --check
       elif [[ $PREFIX == -* ]] && (( n == 1 )); then
-        compadd -- --plan --transcode --no-subs --from-start --folder --library --stdin --to --all --window
+        compadd -- --plan --transcode --no-subs --audio --from-start --folder --library --stdin --to --all --window
       elif (( n == 1 )); then
         _describe -t commands 'cast command' queue
         _files
@@ -350,7 +350,7 @@ _beam_main() {
         (( CURRENT -= i - 1 ))
         _beam_tool cast
       elif [[ $PREFIX == -* ]]; then
-        compadd -- --transcode --no-subs --from-start --folder --library --stdin --to --all
+        compadd -- --transcode --no-subs --audio --from-start --folder --library --stdin --to --all
         if [[ $words[i+1] == --plan ]]; then compadd -- --json; fi
       else
         _files

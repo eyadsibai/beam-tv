@@ -12,7 +12,7 @@ func check<T: Equatable>(_ got: T, _ want: T, _ what: String) {
 
 let text = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
 let states = text.split(separator: "\n").map { CastState(line: String($0))! }
-check(states.count, 5, "every line is read")
+check(states.count, 6, "every line is read")
 
 let preparing = states[0]
 check(preparing.line, "Getting ready…", "preparing: what the caster says")
@@ -47,6 +47,11 @@ check(preparing.begins(after: failed.state), true, "a cast begins after one that
 check(preparing.begins(after: preparing.state), false, "it begins once")
 check(refused.begins(after: preparing.state), false, "it has begun when it plays")
 check(refused.begins(after: refused.state), false, "a second later it's the same cast")
+
+let radio = states[5]
+check(radio.live, true, "a radio station: it's live")
+check(radio.line, "Playing · Live", "and says so")
+check(refused.live, false, "a video isn't")
 
 // What the file hasn't
 func read(_ line: String) -> CastState? { CastState(line: line) }

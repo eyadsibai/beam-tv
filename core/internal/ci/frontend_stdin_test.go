@@ -279,7 +279,7 @@ func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
 // (The Linux windows run in the linuxapp contracts.)
 func TestMacAppOffersNoJumpInAQueueThatWaits(t *testing.T) {
 	caster := frontendSource(t, macFrontend, "Caster.swift")
-	sourceHas(t, caster, "var canSeek: Bool { active && !status.waiting }") // CastStateTests reads it from a line
+	sourceHas(t, caster, "var canSeek: Bool { active && !status.waiting && !status.live }") // CastStateTests reads it from a line
 	view := frontendSource(t, macFrontend, "CastView.swift")
 	slider, _, _ := strings.Cut(view, "Slider(value:")
 	if i := strings.LastIndex(slider, "if caster."); i < 0 || !strings.HasPrefix(slider[i:], "if caster.canSeek ") {

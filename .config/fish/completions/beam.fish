@@ -466,6 +466,7 @@ complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets off
 complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args); and not contains -- --window (__beam_args)' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l no-subs -d 'No subtitles'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l audio -d 'Only the sound; desktop is what this computer plays'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l from-start -d 'Whatever place is remembered'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l folder -d 'Then the rest of its folder'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l stdin -d 'Files and links from stdin, one a line'

@@ -66,3 +66,62 @@ func TestCastAliasRefusesPlanFlag(t *testing.T) {
 		})
 	}
 }
+
+// Music, and only the sound of a video, are planned as they'd be cast (#279).
+func TestCastOfflinePlanOfSound(t *testing.T) {
+	f := bareFixture(t)
+	f.configure(tvConfig{"living", "lg", "127.0.0.9"}, tvConfig{"kitchen", "chromecast", "127.0.0.8"})
+	f.realMediaTools("ffmpeg", "ffprobe")
+	dir := t.TempDir()
+	sound := func(name string, args ...string) string {
+		path := filepath.Join(dir, name)
+		out, err := f.mediaCommand("ffmpeg", append(append([]string{"-v", "error", "-f", "lavfi", "-i", "sine=d=1"}, args...), path)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("make %s: %v %s", name, err, out)
+		}
+		return path
+	}
+	covered := sound("covered.mp3", "-f", "lavfi", "-i", "color=c=red:s=64x64:d=0.1", "-map", "0:a", "-map", "1:v",
+		"-c:a", "libmp3lame", "-c:v", "mjpeg", "-frames:v", "1", "-disposition:v", "attached_pic")
+	film := f.makeMedia(dir, "film.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac")
+	silent := f.makeMedia(dir, "silent.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an")
+	renamed := filepath.Join(dir, "renamed.mp3")
+	must(t, os.Rename(f.makeMedia(dir, "renamed.mp4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"), renamed))
+	broken := filepath.Join(dir, "broken.flac")
+	must(t, os.WriteFile(broken, []byte("not music"), 0o600))
+	for _, c := range []struct {
+		name, want string
+		code       int
+		args       []string
+	}{
+		{"an MP3 with a cover", "direct", 0, []string{covered}},
+		{"AAC in M4A", "direct", 0, []string{sound("song.m4a", "-c:a", "aac")}},
+		{"FLAC", "convert", 0, []string{sound("song.flac")}},
+		{"an MP3, converted anyway", "convert", 0, []string{"--transcode", covered}},
+		{"a film's sound", "convert", 0, []string{"--audio", film}},
+		{"a film with none", "", 1, []string{"--audio", silent}},
+		{"a film named as music", "", 1, []string{renamed}},
+		{"not music at all", "unknown", 0, []string{broken}},
+		{"a link's", "unknown", 0, []string{"--audio", "https://radio.example/listen"}},
+	} {
+		r := f.Beam(append([]string{"cast", "--plan", "--json", "--to", "living,kitchen"}, c.args...)...)
+		var p object
+		if r.Code != c.code || json.Unmarshal([]byte(r.Out), &p) != nil {
+			t.Fatalf("%s: exit %d %q %q", c.name, r.Code, r.Out, r.Err)
+		}
+		if c.code != 0 {
+			if text(p["error"]) == "" {
+				t.Errorf("%s: no reason: %v", c.name, p)
+			}
+			continue
+		}
+		for _, tv := range list(p["targets"]) {
+			if obj(tv)["mode"] != c.want || text(obj(tv)["reason"]) == "" {
+				t.Errorf("%s: %v, want %s", c.name, tv, c.want)
+			}
+		}
+	}
+	if len(f.conversions()) != 0 {
+		t.Error("planning converted something")
+	}
+}

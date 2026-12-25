@@ -137,6 +137,9 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               control what's being cast and its queue (all: rimokon cast --help)
   rimokon cast --from-start <file|url>...
                               play it from its start, not from where it was stopped
+  rimokon cast --audio <file|url>...
+                              only the sound: a video link's, a radio station's, a film's
+  rimokon cast --audio desktop  what this computer plays, live and some seconds behind (Linux)
   rimokon cast history [--clear]
                               where each video was stopped, or forget it all
   rimokon move =TO            move a playing video and queue: rimokon -t =FROM move =TO
