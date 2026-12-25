@@ -66,3 +66,17 @@ func TestShowInEverySceneFormIsCheckedFirst(t *testing.T) {
 		t.Errorf("an activity can't check a show: exit %d, %q %q", r.Code, r.Out, r.Err)
 	}
 }
+
+// A scene called show, from before that was a command, is one that rimokon scenes says to rename.
+func TestShowTakesTheNameOfAScene(t *testing.T) {
+	h := newTV(t)
+	h.appendConfig(twoFilms)
+	h.scene("show", "app Netflix\n")
+	if r := h.Beam("scenes"); !strings.Contains(r.Out+r.Err, "command") {
+		t.Errorf("rimokon scenes: %q %q", r.Out, r.Err)
+	}
+	h.scene("evening", "-t =living show first\n")
+	if r := h.Home.Beam("schedule", "add", "daily", "20:00", "evening"); r.Code == 0 || r.Err == "" {
+		t.Errorf("a schedule took a show: exit %d, %q %q", r.Code, r.Out, r.Err)
+	}
+}
