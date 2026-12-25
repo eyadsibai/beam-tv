@@ -40,6 +40,15 @@ options:
   --port PORT  port to listen on (default: BEAM_WEB_PORT, or 8770)
   --new-token  make a new link; phones must open it again
 
+A guest's remote, for one TV and for a time (while rimokon web runs here):
+  --guest --tv NAME --expires TIME --max-vol N
+               make a link that ends after TIME (3h, 90m) and turns the TV up to
+               N at most: arrows, playback and volume, nothing else
+  --guest-list
+               show the links there are, by ID
+  --guest-revoke ID
+               end one now
+
 The Send to TV browser extension and bookmarklet pair with the link this
 prints, and send the page you're on to the TV through it (extension/README.md
 in the repo).
@@ -49,6 +58,7 @@ type webOptions struct {
 	help, newToken bool
 	host           string
 	port           int // 0: the config's
+	guest          guestOptions
 }
 
 func parseWeb(args []string) (o webOptions, err error) {
@@ -61,14 +71,22 @@ func parseWeb(args []string) (o webOptions, err error) {
 			return webOptions{help: true}, nil
 		case name == "--new-token" && !joined:
 			o.newToken = true
-		case name == "--host" || name == "--port":
+		case (name == "--guest" || name == "--guest-list") && !joined:
+			if _, err := o.guest.option(name, ""); err != nil {
+				return o, err
+			}
+		case name == "--host" || name == "--port" || name == "--tv" || name == "--expires" || name == "--max-vol" || name == "--guest-revoke":
 			if !joined {
 				if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 					return o, fmt.Errorf("argument %s: expected one argument", name)
 				}
 				value, args = args[0], args[1:]
 			}
-			if name == "--host" {
+			if known, err := o.guest.option(name, value); known {
+				if err != nil {
+					return o, err
+				}
+			} else if name == "--host" {
 				o.host = value
 			} else if o.port, err = port(value); err != nil {
 				return o, fmt.Errorf("argument --port: %w", err)
@@ -77,7 +95,10 @@ func parseWeb(args []string) (o webOptions, err error) {
 			return o, fmt.Errorf("unrecognized arguments: %s", strings.Join(append([]string{arg}, args...), " "))
 		}
 	}
-	return o, nil
+	if o.guest.do != "" && o.newToken {
+		return o, fmt.Errorf("--new-token ends every guest link; run it by itself")
+	}
+	return o, o.guest.whole()
 }
 
 func port(s string) (int, error) {
@@ -120,6 +141,9 @@ func (b *beam) web(ctx context.Context, tv string, args []string) int {
 	host := o.host
 	if host == "" {
 		host = lanAddress()
+	}
+	if o.guest.do != "" {
+		return b.webGuest(ctx, host, o.port, o.guest)
 	}
 	if b.wantTV == "" {
 		tv = "" // it follows the current one
@@ -195,14 +219,18 @@ func (b *beam) webEnv(tv string) []string {
 // it on stdin: any program on this computer can read a command's line.
 func (b *beam) showLink(ctx context.Context, link, stops string) {
 	fmt.Fprintf(b.stdout, "\nOpen this on your phone (on the same Wi-Fi):\n\n  %s\n\n", link)
+	b.showQR(ctx, link)
+	fmt.Fprint(b.stdout, "Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n"+
+		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n"+
+		"`rimokon web --new-token` signs every phone and browser out."+stops+"\n\n")
+}
+
+func (b *beam) showQR(ctx context.Context, link string) {
 	if qr, err := exec.LookPath("qrencode"); err == nil {
 		c := exec.CommandContext(ctx, qr, "-t", "ANSIUTF8", "-m", "2")
 		c.Stdin, c.Stdout, c.Stderr = strings.NewReader(link), b.stdout, b.stderr
 		c.Run()
 	}
-	fmt.Fprint(b.stdout, "Keep the link to yourself: it's the key to the remote. On the phone, add the page to\n"+
-		"the home screen. To send pages from a browser, paste it into the Send to TV extension.\n"+
-		"`rimokon web --new-token` signs every phone and browser out."+stops+"\n\n")
 }
 
 // lanAddress is the address that other devices on the network reach this computer at.

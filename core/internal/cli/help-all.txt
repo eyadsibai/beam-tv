@@ -157,6 +157,10 @@ HDMI-CEC), speakers and casting.
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
+  rimokon web --guest --tv NAME --expires 3h --max-vol 40
+                              a link for a guest: one TV, until then, no louder than that
+  rimokon web --guest-list | --guest-revoke ID
+                              the guest links there are; end one now
   rimokon agents [status]     list local copies of the Rimokon skill
   rimokon agents install [AGENT...]
                               add or update the skill, or print MCP config

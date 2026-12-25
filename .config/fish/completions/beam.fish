@@ -421,6 +421,12 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at web' -l guest -d "A link for a guest: one TV, for a time"
+complete -c beam -n '__beam_at web' -l tv -x -a '(__beam_tvs)' -d "The guest's TV"
+complete -c beam -n '__beam_at web' -l expires -x -d "When the guest's link ends: 3h, 90m"
+complete -c beam -n '__beam_at web' -l max-vol -x -d "How loud a guest may go, 0 to 100"
+complete -c beam -n '__beam_at web' -l guest-list -d "The guest links there are"
+complete -c beam -n '__beam_at web' -l guest-revoke -x -d "End a guest link, by its ID"
 complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at youtube 0' -a search -d 'Search YouTube (--on-tv: on the TV)'
 complete -c beam -n '__beam_at youtube 0' -l stdin -d 'The link from stdin'

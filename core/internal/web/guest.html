@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#bcdccb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#240a23" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.svg">
+<title>Guest remote</title>
+<style>
+/* The colours, the font and the keys are the full remote's (web.html) */
+@font-face{font-family:Rounded;font-weight:500;font-display:swap;src:url(/fonts/latin-500) format("woff2")}
+@font-face{font-family:Rounded;font-weight:800;font-display:swap;src:url(/fonts/latin-800) format("woff2")}
+:root{
+  --bg:#bcdccb; --ink:#3a1238; --soft:#5a3557; --key:#f3faf5; --pad:#9cc4af;
+  --strong:#3a1238; --on-strong:#f3faf5; --warn:#ff5a36;
+  --font:Rounded,ui-rounded,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#240a23; --ink:#f3faf5; --soft:#cdb9cc; --key:#4a2148; --pad:#3a1238;
+  --strong:#bcdccb; --on-strong:#3a1238; color-scheme:dark;
+}}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 1rem/1.4 var(--font);
+  padding:max(16px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom));
+  -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+main{max-width:430px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+[hidden]{display:none!important}
+svg{width:26px;height:26px;display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;font-weight:800;color:var(--ink);background:var(--key);border:0;border-radius:24px;
+  min-height:56px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:active{background:var(--strong);color:var(--on-strong)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+h1{margin:0;font-weight:800;font-size:1.55rem;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
+header p{margin:0;color:var(--soft)}
+.pad{position:relative;width:min(70vw,260px);justify-self:center;aspect-ratio:1;border-radius:50%;background:var(--pad)}
+.pad button{position:absolute;background:none;min-height:0;padding:0;width:32%;height:32%;border-radius:50%;display:grid;place-items:center}
+.pad svg{width:34px;height:34px}
+.pad button:active{background:var(--key);color:var(--ink)}
+.pad .up{top:0;left:34%}.pad .down{bottom:0;left:34%}.pad .left{left:0;top:34%}.pad .right{right:0;top:34%}
+.pad .ok{top:31%;left:31%;width:38%;height:38%;background:var(--strong);color:var(--on-strong);font-size:1.3rem}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.row button{display:grid;place-items:center;min-width:0;padding:0}
+.rocker{display:flex;align-items:center;justify-content:space-between;min-height:68px;border-radius:34px;background:var(--strong);color:var(--on-strong)}
+.rocker button{width:76px;min-height:68px;padding:0;border-radius:34px;background:none;color:inherit;display:grid;place-items:center;flex:none}
+.rocker button:active{background:var(--key);color:var(--ink)}
+.rocker button:focus-visible{outline-color:var(--on-strong);outline-offset:-5px}
+.rocker div{text-align:center;min-width:0;line-height:1.15}
+.rocker b{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums}
+.rocker span{display:block;font-size:.9rem}
+.group{display:grid;gap:8px}
+#says{margin:0;min-height:2.8em;text-align:center;text-wrap:balance}
+#says.no{color:var(--ink);font-weight:800;position:sticky;bottom:0;background:var(--bg);padding:8px 0} /* in sight on a short phone */
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 6v12M15.5 6v12" stroke-width="4"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" fill="currentColor"/></symbol>
+  <symbol id="i-rew" viewBox="0 0 24 24"><path d="M11 6v12l-8-6zM20 6v12l-8-6z" fill="currentColor"/></symbol>
+  <symbol id="i-ff" viewBox="0 0 24 24"><path d="M13 6v12l8-6zM4 6v12l8-6z" fill="currentColor"/></symbol>
+</svg>
+<main>
+  <header>
+    <h1 id="tv">Guest remote</h1>
+    <p id="until"></p>
+  </header>
+  <div id="controls" class="group" style="gap:18px" hidden>
+    <section id="keys" class="group" aria-label="Remote" hidden>
+      <div class="pad">
+        <button type="button" class="up" data-key="up" aria-label="Up"><svg aria-hidden="true"><use href="#i-up"/></svg></button>
+        <button type="button" class="left" data-key="left" aria-label="Left"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+        <button type="button" class="ok" data-key="ok">OK</button>
+        <button type="button" class="right" data-key="right" aria-label="Right"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+        <button type="button" class="down" data-key="down" aria-label="Down"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+      </div>
+      <button type="button" data-key="back">Back</button>
+    </section>
+    <section id="media" class="row" aria-label="Playback" hidden>
+      <button type="button" data-cmd="rew" aria-label="Rewind"><svg aria-hidden="true"><use href="#i-rew"/></svg></button>
+      <button type="button" data-cmd="play" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button type="button" data-cmd="pause" aria-label="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+      <button type="button" data-cmd="stop" aria-label="Stop"><svg aria-hidden="true"><use href="#i-stop"/></svg></button>
+      <button type="button" data-cmd="ff" aria-label="Fast forward"><svg aria-hidden="true"><use href="#i-ff"/></svg></button>
+    </section>
+    <section class="group" aria-label="Volume">
+      <div class="rocker">
+        <button type="button" data-step="down" aria-label="Volume down"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <div><b id="vol">–</b><span id="most"></span></div>
+        <button type="button" data-step="up" aria-label="Volume up"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="row">
+        <button type="button" data-mute="true">Mute</button>
+        <button type="button" data-mute="false">Unmute</button>
+      </div>
+    </section>
+  </div>
+  <p id="says" role="status">Connecting…</p>
+</main>
+<script>
+"use strict";
+// What a guest may do is checked by Rimokon, not here: this only shows the buttons.
+const $ = id => document.getElementById(id);
+const LATE = 1000, EVERY = 10000; // ms: a press older than this isn't sent; how often the TV is asked
+let over = false, most = 0, last = Promise.resolve();
+
+let away = false; // what the page says is that Rimokon or the TV can't be reached
+
+function say(text, no) {
+  away = false;
+  $("says").textContent = text;
+  $("says").classList.toggle("no", !!no);
+}
+
+function end() {
+  over = true;
+  $("controls").hidden = true;
+  $("until").textContent = "";
+  say("This guest link has ended. Ask for a new one.", true);
+}
+
+// The answer, or null when there's none to show: the pass is over, or Rimokon can't be reached.
+async function ask(action, body) {
+  try {
+    const r = await fetch("/guest/api/" + action, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+    if (r.status === 403) return end(), null;
+    return await r.json();
+  } catch {
+    say("Can't reach Rimokon. Is this phone on the Wi-Fi?", true);
+    away = true;
+    return null;
+  }
+}
+
+function showVolume(d) {
+  $("vol").textContent = d.volume == null ? "–" : d.volume;
+  $("most").textContent = d.muted ? "muted" : "up to " + most;
+}
+
+function show(d) {
+  $("tv").textContent = d.tv.replace(/_/g, " ");
+  const until = new Date(d.expires), today = until.toDateString() === new Date().toDateString();
+  $("until").textContent = "Guest remote, until " + until.toLocaleString([], today ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+  $("keys").hidden = !d.can_keys;
+  $("media").hidden = !d.can_media;
+  most = d.max_volume;
+  $("controls").hidden = false;
+  showVolume(d);
+}
+
+let shown = false; // for the first time
+async function status() {
+  if (over || document.hidden) return;
+  const a = await ask("status", {});
+  if (!a || over) return;
+  if (!a.ok) return say(a.error, true);
+  show(a.data);
+  if (!a.data.answers) {
+    say("The TV doesn't answer. It may be off.", true);
+    away = true;
+  } else if (away || !shown) say("");
+  shown = true;
+}
+
+// Presses go one after another. One that had to wait too long is dropped, as on every remote.
+function press(action, body) {
+  const made = Date.now();
+  last = last.then(async () => {
+    if (over) return;
+    if (Date.now() - made > LATE) return say("Not sent: the TV is taking too long.", true);
+    const a = await ask(action, body);
+    if (!a || over) return;
+    say(a.ok ? "" : a.error, !a.ok);
+    if (a.ok && a.data) showVolume(a.data);
+  });
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const { key, cmd, step, mute } = b.dataset;
+  if (key) press("key", { key });
+  else if (cmd) press("media", { cmd });
+  else if (step) press("volume", { step });
+  else if (mute) press("volume", { mute: mute === "true" });
+});
+document.addEventListener("visibilitychange", status);
+status();
+setInterval(status, EVERY);
+</script>
+</body>
+</html>

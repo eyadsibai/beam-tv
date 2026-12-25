@@ -540,6 +540,25 @@ When you have only a speaker, the phone shows the level and mute controls the sp
 - `rimokon -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
+#### A link for a guest
+
+A guest can have a remote of their own that ends by itself. Leave `rimokon web` running, and in a second terminal on the same computer:
+
+```sh
+rimokon web --guest --tv living --expires 3h --max-vol 40
+```
+
+It prints the guest's link, once. `rimokon web --guest-list` shows the links there are, by ID, and `rimokon web --guest-revoke ID` ends one now.
+
+The guest gets the arrows, OK and Back, play, pause, stop, rewind and fast-forward, and the volume and mute of that one TV, up to the limit you set. Nothing else: no power, other TVs or speakers, apps, inputs, scenes, typing, search, casting or settings.
+
+- **It ends** at its time, when you end it, when `rimokon web` stops or gets a `--new-token`, and when the TV's settings or pairing change. A page that's still open stops working too.
+- **The limit is for the guest's own presses.** A guest can't unmute a TV that's above it either. You can still turn the TV up yourself, and [quiet hours](configuration.md#volume-limits) count as well. A TV that doesn't say how loud it is can't be turned up by a guest. An Android TV stops short of the limit, [as it does in quiet hours](configuration.md#volume-limits): the first press up needs 10 to spare.
+- **It's the TV's own sound**, even when a speaker is linked to the TV.
+- **The TV needs an IP address in its settings,** and its pairing. A Google Cast or DLNA TV needs its MAC address there instead, and an Android TV both. `rimokon setup` saves them. A TV over HDMI-CEC can't have a guest.
+- **With the arrows, a guest can go wherever the TV's own menus lead.** Use the TV's own locks for what they shouldn't open.
+- Anyone who has the link can use it until it ends, and like the rest of `rimokon web` it's plain HTTP, for a network you trust. If you started `rimokon web` with `--host` or `--port`, give these commands the same.
+
 The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://rimokon.dev/remote-study.html?platform=phone) with sample devices. It works without your private link.
 
 ### From the browser
@@ -802,6 +821,10 @@ rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space
 rimokon web [--port N] [--host ADDR] [--new-token]
                                a remote for phones and tablets on your network: prints a
                                private link (and a QR code with qrencode); Ctrl+C stops it
+rimokon web --guest --tv NAME --expires 3h --max-vol 40
+                               a link for a guest: one TV, until then, no louder than that
+rimokon web --guest-list | --guest-revoke ID
+                               the guest links there are; end one now
 rimokon help <command>         details and options for one command
 rimokon help all               every command, including advanced ones
 rimokon help config            the config file
