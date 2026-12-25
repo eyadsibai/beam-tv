@@ -241,6 +241,9 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon activity forget ID  forget this record and leave the devices alone
 = scenes: list scenes
   rimokon scenes              list scenes
+= mqtt: share the TVs with Home Assistant
+  rimokon mqtt [review|install|remove|withdraw]
+                              share selected controls with Home Assistant over MQTT
 = mpris: the TV as a media player for media keys
   rimokon mpris               show TV playback and casting as a media player (MPRIS), so
                               media keys and the desktop's player widget control the TV

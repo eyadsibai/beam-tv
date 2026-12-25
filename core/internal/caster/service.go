@@ -53,10 +53,12 @@ type player interface {
 
 // status is what the service says of the player.
 type status struct {
-	State *py.Object // what clients show, the queue in it, and whether that only waits ("waiting": a jump is refused)
-	Host  string     // the TV's address, "" before there is one
-	TV    string     // its name
-	Via   string     // dlna or chromecast
+	attempt *attempt // local observation only, never encoded
+	handle  string
+	State   *py.Object // what clients show, the queue in it, and whether that only waits ("waiting": a jump is refused)
+	Host    string     // the TV's address, "" before there is one
+	TV      string     // its name
+	Via     string     // dlna or chromecast
 
 	// While it plays, its clock seen running: the video was at at, then, of length (0:
 	// unknown); for a look that takes the TV seconds to answer. Up to upTo later (0: runOn)
@@ -526,6 +528,7 @@ func (s *Service) safely(what string, do func() error) (err error) {
 func (s *Service) publish() {
 	s.checkFilm()
 	st := s.player.Status()
+	s.markPlayback(&st)
 	s.last.Store(&st)
 	line := py.Dumps(st.State, true) + "\n"
 	s.watching.Lock()
@@ -600,6 +603,8 @@ func (s *Service) serve(c net.Conn) {
 	case cmd == "hello": // answered here, so a busy player can't hold it up
 		say(py.NewObject().Set("ok", true).Set("script", s.self.Script).Set("build", s.self.Build).Set("pid", os.Getpid()).Set("instance", s.instance).
 			Set("state", st.doing()).Set("host", orNull(st.Host)).Set("tv", orNull(st.TV)).Set("via", st.Via))
+	case cmd == watchCast:
+		say(playbackSummary(st, py.AsObject(req.Get("opts"))))
 	case cmd == "status":
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "handoff":
@@ -617,6 +622,9 @@ func (s *Service) serve(c net.Conn) {
 			opts = py.NewObject()
 		}
 		do := func() error { return s.do(cmd, args, opts) }
+		if cmd == controlCast {
+			do = func() error { return s.controlObserved(opts) }
+		}
 		if cmd == "quit" {
 			do = func() error { return s.endUnlessOn(number(opts.Get("by"))) }
 		}

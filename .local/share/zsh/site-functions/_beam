@@ -106,6 +106,7 @@ _beam_commands() { # sets cmds, the caller's, to list $1
       'firewall:let the TV reach this machine'
       'activity:start a scene and put settings back later'
       'scenes:list scenes'
+      'mqtt:share the TVs with Home Assistant'
       'mpris:the TV as a media player for media keys'
       'palette:search saved rooms, apps and scenes on Linux'
       'menu:the TV submenu in the Omarchy menu'
@@ -534,6 +535,8 @@ _beam_main() {
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke ;;
+    mqtt)
+      if (( n == 1 )); then compadd review install remove withdraw; fi ;;
     agents)
       if (( n == 1 )); then compadd install status remove
       elif [[ $words[i+1] == install || $words[i+1] == remove ]]; then

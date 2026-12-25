@@ -204,6 +204,7 @@ complete -c beam -n __beam_needs_command -a wait-tv -d 'Wait until the TV answer
 complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this machine'
 complete -c beam -n __beam_needs_command -a activity -d 'Start a scene and put settings back later'
 complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
+complete -c beam -n __beam_needs_command -a mqtt -d 'Share the TVs with Home Assistant'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a palette -d 'Search saved rooms, apps and scenes on Linux'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
@@ -429,6 +430,7 @@ complete -c beam -n '__beam_at message' -l stdin -d 'Read message text from stdi
 complete -c beam -n '__beam_at activity 0' -a 'status stop forget (__beam_scenes)'
 complete -c beam -n '__beam_at activity 1' -l plan -d 'Review without sending'
 complete -c beam -n '__beam_at activity 1' -l keep -d 'Keep the room as it is'
+complete -c beam -n '__beam_at mqtt 0' -a 'review install remove withdraw'
 complete -c beam -n '__beam_at agents 0' -a 'install status remove'
 complete -c beam -n '__beam_at agents; and contains -- (__beam_args)[2] install remove' -a 'claude codex gemini opencode shared claude-desktop cursor vscode'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
