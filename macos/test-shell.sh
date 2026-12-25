@@ -30,3 +30,5 @@ done
 # The native Swift remote receives volume/mute updates from a sealed LG simulator.
 RIMOKON_MAC_SWIFT_VOLUME=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend
 RIMOKON_MAC_SWIFT_HOLD=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacAndroidHoldSimulator$' -v ./internal/contract/androidtv
+# What the app does: its Store, panel and remote window, with a rimokon that writes down its commands.
+RIMOKON_MAC_SWIFT_APP=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacApp$' -v ./internal/contract/frontend
