@@ -383,7 +383,7 @@ func (b *Beam) link(body object) (answer, error) {
 		return ran(b.beam(youtubeTimeout, url, "cast", "--all", "--stdin"))
 	}
 	if video {
-		if kind := b.kindNow(); kind != "dlna" && kind != "cec" {
+		if b.About(b.kindNow()).YouTube {
 			// The whole link, so its start time (t=) comes along
 			defer b.beginChange()()
 			return ran(b.beam(youtubeTimeout, url, "tv", "youtube", "--stdin"))

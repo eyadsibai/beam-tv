@@ -16,7 +16,9 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort}) }
+func init() {
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, Transport: true})
+}
 
 const defaultPort = 1400 // UPnP
 

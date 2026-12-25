@@ -84,7 +84,8 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 // It doesn't pair or wake a TV just to learn what was on it. Reopening it does
 // not promise to resume the exact video inside the app.
 func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
-	if kind := c.drv.Info().Kind; kind != "lg" && kind != "androidtv" {
+	about := device.About(c.drv.Info().Kind)
+	if !about.SaysApp {
 		return caster.ScreenForeground{}
 	}
 	current := func(ctx context.Context) (device.App, error) {
@@ -102,7 +103,7 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 		return caster.ScreenForeground{}
 	}
 	return caster.ScreenForeground{
-		App: app.ID,
+		App: app.ID, Players: about.Players,
 		Current: func(ctx context.Context) (string, error) {
 			a, err := current(ctx)
 			return a.ID, err

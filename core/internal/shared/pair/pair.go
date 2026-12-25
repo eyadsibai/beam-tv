@@ -30,21 +30,3 @@ func Load(path string) (string, bool) {
 
 // Save keeps a key, private to this user.
 func Save(path, key string) error { return config.WritePrivate(path, []byte(key)) }
-
-// Paired says whether the key of tv, a kind TV, is there: its file, which isn't read, so
-// the TV may still refuse it. known is false for a kind that keeps none.
-func Paired(kind, tv string) (is, known bool) {
-	there := func(path string) bool {
-		st, err := os.Stat(path)
-		return err == nil && st.Mode().IsRegular() && st.Size() > 0
-	}
-	switch kind {
-	case "lg":
-		return there(Path("lg", tv, "client-key")), true
-	case "samsung":
-		return there(Path("samsung", tv, "token")), true
-	case "androidtv": // one certificate and key for every Android TV
-		return there(config.SecretFile("androidtv-cert.pem")) && there(config.SecretFile("androidtv-key.pem")), true
-	}
-	return false, false
-}
