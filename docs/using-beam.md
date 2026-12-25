@@ -146,7 +146,7 @@ To apply the new timing now, run `rimokon cast stop` followed by
 `rimokon cast resume`. In the Linux Cast window, press **Stop**, then
 **Play**. Rimokon resumes from the saved position if you have played at
 least 30 seconds and more than a minute remains. Near the beginning or
-end it starts over.
+end it starts over ([the rule](#where-each-video-was-stopped)).
 
 If you prefer to keep watching, the offset takes effect on the next load.
 A seek in a converted stream reloads the captions. A direct seek does not.
@@ -167,7 +167,20 @@ expire on access.
 - `rimokon cast recent disable` stops recording and keeps the list.
   Add `--purge` to erase it too.
 
-These commands leave saved resume positions alone.
+These commands leave saved resume positions alone. Those are in [`rimokon cast history`](#where-each-video-was-stopped), which is always kept and has one line a video: where you stopped it.
+
+### Where each video was stopped
+
+Rimokon remembers where you stopped each video that you cast from this computer, also after it left the queue, and goes on from there the next time. It starts over if you stopped in its first 30 seconds, or in its last 5% (a minute at most), when it counts as watched.
+
+- `rimokon cast --from-start movie.mkv` plays it from the start this once, whatever is remembered, also a place that Jellyfin or Plex keeps or the time in a YouTube link. It works with `cast add`, `--folder` and `--to` too. In the Cast window, choose **Play from start** (`0` on Linux) next to a video that would go on.
+- `rimokon cast history` lists the last 1,000 videos, the latest first: when, how far, and what. Music is in it too, as `played` where a video is `watched`. It shows a file by its name without its folder, and never a link's address.
+- It isn't [`rimokon cast recent`](#subtitle-timing-and-recent-plays), which is off until you turn it on, and lists every play with its time and TV for 30 days.
+- `rimokon cast history --clear` forgets them all. A video that's playing is saved again, so stop it first if the list is to stay empty. Your Jellyfin or Plex server keeps its own places.
+
+If another file has taken a video's path, the new one plays from its start, and `rimokon cast status` says so.
+
+The places are in `$XDG_STATE_HOME/cast/positions.json` (normally `~/.local/state/cast/positions.json`), which only you can read. The file has the full paths and links, since that's how a video is found again. None of it goes in the log or anywhere else.
 
 ### Cast local music
 
@@ -180,7 +193,7 @@ rimokon cast seek 0:30
 rimokon cast next
 ```
 
-Local music has the same queue, controls and resume position as video, also on [several TVs](#one-video-on-several-tvs). A folder gives its video and music files, track 2 before track 10, without hidden files or subfolders. MP3, and AAC in M4A, go to the TV as they are, with the cover that's in them. Raw AAC, FLAC, WAV, Ogg, Opus, AIFF and WMA are converted to stereo MP3 with ffmpeg on the way, and `--transcode` does that to any file.
+Local music has the same queue, controls and [remembered place](#where-each-video-was-stopped) as video, also on [several TVs](#one-video-on-several-tvs). A folder gives its video and music files, track 2 before track 10, without hidden files or subfolders. MP3, and AAC in M4A, go to the TV as they are, with the cover that's in them. Raw AAC, FLAC, WAV, Ogg, Opus, AIFF and WMA are converted to stereo MP3 with ffmpeg on the way, and `--transcode` does that to any file.
 
 The TV is told that it's sound, with the file's name as its title. Whether it shows the title or the cover, and whether it goes on to the next track with its screen off, is up to the TV. Subtitles are for video only.
 

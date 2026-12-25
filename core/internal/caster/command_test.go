@@ -98,9 +98,15 @@ func TestWordsAsThePythonCast(t *testing.T) {
   cast recent disable [--purge]   stop recording and optionally erase the list
   cast recent remove ID           remove one entry
   cast recent clear               erase the list, keeping saved positions
+  cast history                    where each video cast from here was stopped, or that it was
+                                  watched, the last one first. Always kept, one line a video;
+                                  cast recent lists every play and its TV, once it's turned on
+  cast history --clear            forget all of those places
 `+"  cast next |", 1)
 			got = strings.Replace(got, helpNow, helpWas, 1)
 			want = strings.Replace(want, "\n\nFiles the TV plays", "\n\nLocal music (MP3, M4A, AAC, FLAC and other audio files) uses the same queue.\nMP3 and AAC in M4A are sent directly; other audio converts to a stereo MP3 stream.\nFolders include video and music files in natural order; subtitles are for video.\n\nVideo files the TV plays", 1)
+			want = strings.Replace(want, "--no-subs skips subtitles.", "--no-subs skips subtitles;\n--from-start plays each of these from its start this time, whatever place is remembered.", 1)
+			want = strings.Replace(want, "and playing it again continues from there; a YouTube", "and playing it again continues from there, unless it was in its first 30 s or its last 5 %\n(a minute at most), or another file has taken its place; a YouTube", 1)
 			want = strings.Replace(want, "or its line says cast=", "or its TV table has a cast field", 1)
 			want = strings.Replace(want, "cast seek <secs|H:MM:SS|+N|-N>  jump", "cast seek <secs|M:SS|H:MM:SS|+N|-N>\n                                  jump", 1)
 			want = strings.Replace(want, "\n\n  cast play <file|dir|url>...", "\n\n  rimokon cast --plan [--json] <file> [--to A,B | --all]\n                                  preview media playback decisions offline\n\n  cast play <file|dir|url>...", 1)

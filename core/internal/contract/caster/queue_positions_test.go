@@ -195,7 +195,7 @@ func TestPositionsResumeAndRestart(t *testing.T) {
 	if !inRange(p["pos"], 200, 220) {
 		t.Errorf("position %v", p)
 	}
-	if len(p) != 3 || p["t"] == nil {
+	if p["t"] == nil || p["watched"] != false || p["title"] != "a.mp4" || num(p["size"]) == 0 || p["mtime"] == nil {
 		t.Errorf("position fields %v", p)
 	}
 	equal(t, p["dur"], 600)
@@ -224,8 +224,8 @@ func TestPositionsNearStartOrEnd(t *testing.T) {
 		t.Errorf("saved early position %v", p)
 	}
 	equal(t, f.play(film)["resumed_from"], 0)
-	if p := f.stoppedAt(film, "590"); p != nil {
-		t.Errorf("near-end position retained %v", p)
+	if p := f.stoppedAt(film, "590"); p["watched"] != true || num(p["pos"]) != 0 {
+		t.Errorf("not watched near its end: %v", p)
 	}
 	equal(t, f.play(film)["resumed_from"], 0)
 }

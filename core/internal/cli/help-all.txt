@@ -123,6 +123,10 @@ HDMI-CEC), speakers and casting.
                               (--stdin: one a line on stdin, kept out of the process list)
   rimokon cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: rimokon cast --help)
+  rimokon cast --from-start <file|url>...
+                              play it from its start, not from where it was stopped
+  rimokon cast history [--clear]
+                              where each video was stopped, or forget it all
   rimokon cast --library <id>...  play from a Jellyfin or Plex library (ids from rimokon library)
   rimokon cast <file|url> --to A,B | --all
                               one video on several TVs at once, or on every TV, of any make;

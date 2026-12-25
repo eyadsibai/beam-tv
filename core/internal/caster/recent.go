@@ -70,3 +70,8 @@ func (c *command) recentItems(args []string) error {
 		return errors.New("usage: rimokon cast recent [--json | enable | disable [--purge] | remove ID | clear]")
 	}
 }
+
+// displayTitle is what may be shown of a video later: nothing private from its address.
+func displayTitle(it item) string {
+	return recent.DisplayTitle(recent.Source{Kind: it.Kind, Ref: it.Src, Title: it.Title, LibraryServer: it.Server})
+}

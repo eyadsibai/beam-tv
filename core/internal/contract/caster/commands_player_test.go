@@ -265,7 +265,11 @@ func TestPlayerEndStartsNext(t *testing.T) {
 	f.ok("seek", "595")
 	f.tv.Ends(0)
 	f.until(object{"state": "idle", "message": "Finished", "index": 1})
-	equal(t, f.saved("positions.json"), object{})
+	for _, film := range []string{a, b} {
+		if p := obj(f.saved("positions.json")[film]); p["watched"] != true || num(p["pos"]) != 0 {
+			t.Errorf("%s isn't watched: %v", film, p)
+		}
+	}
 }
 
 func TestPlayerEndOfConvertedVideo(t *testing.T) {

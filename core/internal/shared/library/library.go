@@ -26,6 +26,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -304,72 +305,20 @@ func (l Library) Src(id string) string { return SrcPrefix + l.Name + ":" + id }
 
 // ---------- the places cast remembers ----------
 
-func positionsFile() string {
-	return filepath.Join(filepath.Dir(config.StateDir()), "cast", "positions.json")
-}
-
-func positions() *py.Object {
-	data, err := os.ReadFile(positionsFile())
-	if err != nil {
-		return nil
-	}
-	v, _ := py.Load(data)
-	return py.AsObject(v)
-}
-
 // ForgetPositions drops the places remembered for the library's items: its name now means
 // another server, whose ids are other videos.
 func (l Library) ForgetPositions() error {
-	all := positions()
-	if all == nil {
-		return nil
-	}
-	keep := py.NewObject()
-	for _, k := range all.Keys {
-		if !strings.HasPrefix(k, l.Src("")) {
-			keep.Set(k, all.Get(k))
-		}
-	}
-	if len(keep.Keys) == len(all.Keys) {
-		return nil
-	}
-	return config.WritePrivate(positionsFile(), []byte(py.Dumps(keep, true)))
+	return places.Default().Forget(func(src string) bool { return strings.HasPrefix(src, l.Src("")) })
 }
 
-const resumeMin, resumeTail = 30, 60 // go on only past 30 s and more than 60 s before the end
-
-func worthResuming(pos, length float64) bool {
-	return pos >= resumeMin && (length == 0 || pos < length-resumeTail)
-}
-
-// resumeAt is where to go on with a video the server says was stopped at pos.
-func resumeAt(pos, length float64) int {
-	if worthResuming(pos, length) {
-		return int(pos)
+// remembered is where cast would go on with an item, by the place it keeps for it: ok is false when it
+// keeps none, or one of another server's item.
+func (l Library) remembered(all map[string]places.Place, src string) (at int, ok bool) {
+	p, ok := all[src]
+	if !ok || p.Media.Server != "" && !l.SameServer(p.Media.Server) {
+		return 0, false
 	}
-	return 0
-}
-
-// remembered is the place cast remembers for an item, as its file has it; nil for none.
-func remembered(all *py.Object, src string) any {
-	o := py.AsObject(all.Get(src))
-	if o == nil {
-		return nil
-	}
-	n := map[string]py.Number{"pos": "0", "dur": "0"}
-	for k := range n {
-		if o.Has(k) {
-			v, ok := o.Get(k).(py.Number)
-			if !ok {
-				return nil // not one cast wrote
-			}
-			n[k] = v
-		}
-	}
-	if worthResuming(n["pos"].Float(), n["dur"].Float()) {
-		return n["pos"]
-	}
-	return 0
+	return p.ResumeAt(), true
 }
 
 // ---------- setting one up, and forgetting it ----------

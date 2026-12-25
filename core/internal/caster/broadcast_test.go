@@ -1009,7 +1009,7 @@ func TestHowItEndsOnEachTV(t *testing.T) {
 	w.put(func() { w.tvs["c"].say = looked{state: "STOPPED", why: "FINISHED"} })
 	w.states("c finished")
 	w.until("the end", func() bool { return text(w.Status().State.Get("message")) == "Finished" })
-	w.until("its place to go", func() bool { return !w.positions.Has(film) })
+	w.until("it to be watched", func() bool { p, _ := w.positions.store().Get(film); return p.Watched })
 	w.do("stop", nil)
 	for name := range w.tvs {
 		w.told(name)
@@ -1050,8 +1050,8 @@ func TestTheEndOfAConversion(t *testing.T) {
 				t.Error(m)
 			}
 			w.Poll()
-			if kept := w.positions.Has(film); kept != (c.state != "finished") {
-				t.Error("its place is kept:", kept)
+			if p, ok := w.positions.store().Get(film); !ok || p.Watched != (c.state == "finished") {
+				t.Error("its place:", p, ok)
 			}
 		})
 	}
