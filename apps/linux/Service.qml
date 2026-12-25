@@ -741,7 +741,7 @@ Item {
     youtubeProcess.running = true
     return true
   }
-  // The remote's: for a cast on another TV they're for that one, or next, say, would bring it here
+  // The remote's: for a cast on another TV they name that one, not the remote's
   function stopCast() { castCmd(["stop"], castElsewhere) }
   function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))], castElsewhere) }
   function toggleCast() { castCmd(["toggle"], castElsewhere) }

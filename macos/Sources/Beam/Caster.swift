@@ -287,8 +287,7 @@ final class Caster: ObservableObject {
         }
     }
 
-    /// The Remote's buttons for the cast: they go to the TV that has it. Next, say, would otherwise
-    /// bring the film to the current TV.
+    /// The Remote's buttons for the cast: they name the TV that has it, not the Remote's.
     func control(_ args: [String]) {
         if status.tv.isEmpty { command(args) } else { command(pinned(["cast"] + args, to: status.tv), with: "beam") }
     }

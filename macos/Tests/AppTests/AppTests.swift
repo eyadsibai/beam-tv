@@ -312,7 +312,7 @@ struct AppTests {
         try await until("the input") { Fake.actions() == ["-t =living tv input --exact HDMI_1"] && settled(store) }
     }
 
-    /// Its buttons in the remote are for the TV that has it: next would bring the film to this one.
+    /// Its buttons in the remote name the TV that has it.
     @MainActor
     static func castElsewhere() async throws {
         let menu = try await opened()
