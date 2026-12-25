@@ -225,7 +225,11 @@ func (x *Bridge) Serve(ctx context.Context, s Session, interval time.Duration) e
 	c.refreshAll()
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	clock := clocks{start: now()}
 	for {
+		if clock.slept() {
+			return ErrLink
+		}
 		select {
 		case <-s.Lost():
 			return ErrLink
@@ -250,6 +254,11 @@ func (x *Bridge) Serve(ctx context.Context, s Session, interval time.Duration) e
 			case <-s.Lost():
 				return ErrLink
 			default:
+			}
+			// What was sent before the computer slept arrives now, and looks new. The
+			// next session has other command topics.
+			if clock.slept() {
+				return ErrLink
 			}
 			if err := c.receive(m); err != nil && !errors.Is(err, ErrRefused) {
 				return err
