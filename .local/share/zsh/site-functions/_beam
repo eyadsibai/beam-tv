@@ -207,7 +207,9 @@ _beam_main() {
     'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin, Plex or DLNA library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
-    'present:show local photos on one exact TV' 'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
+    'present:show local photos on one exact TV'
+    'demo:try a simulated TV and speaker'
+    'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
@@ -269,6 +271,7 @@ _beam_main() {
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
     present) if (( n == 1 )); then compadd -- ${(f)"$(_beam_tvs)"}; elif (( n == 2 )); then _files -/; fi ;;
+    demo) compadd -- --help ;;
     test-screen) compadd -- --panel-care ;;
     message)
       case $words[CURRENT-1] in

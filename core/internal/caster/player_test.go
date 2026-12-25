@@ -69,6 +69,7 @@ func (s *stage) load(v handed) error {
 }
 func (s *stage) stop()              { s.tell("stop"); s.say = looked{state: "STOPPED", why: "CANCELLED"} }
 func (s *stage) stopOurs()          { s.stop() }
+func (s *stage) others() bool       { return false }
 func (s *stage) pause()             { s.tell("pause"); s.say.state = "PAUSED_PLAYBACK" }
 func (s *stage) play(time.Duration) { s.tell("play") }
 func (s *stage) played() toPlay     { return s.said }

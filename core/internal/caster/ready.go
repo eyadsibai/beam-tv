@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
@@ -80,6 +81,9 @@ type found struct {
 // lookUp finds what's at a link, and whether it can be fetched at all. No TV is needed for that,
 // so none is woken for one that can't be.
 func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
+	if demomode.Active() != nil {
+		return nil, demomode.ErrOutside
+	}
 	page := p.visit(ctx, link)
 	l, err := p.resolve(ctx, link, p.encoders.Get(ctx))
 	if err != nil {
@@ -107,6 +111,9 @@ func forApp(it item, cast bool) bool {
 
 // prepare gets it ready for a TV. link is what lookUp found, for a link that isn't for an app.
 func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, from int, note func(string)) (*prepared, error) {
+	if demo := demomode.Active(); demo != nil && (it.Kind != "file" || !demo.AllowsMediaFile(it.Src)) {
+		return nil, demomode.ErrOutside
+	}
 	resume := from
 	if from < 0 {
 		resume = p.resumeAt(it)
@@ -140,6 +147,9 @@ func (p *preparer) resumeAt(it item) int {
 // prepareFor gets it ready for what plays it, from `resume` seconds in. A library may know where
 // it was stopped when nothing here does, unless the place was asked for.
 func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target Target, resume int, asked bool, note func(string)) (v *prepared, err error) {
+	if demo := demomode.Active(); demo != nil && (it.Kind != "file" || !demo.AllowsMediaFile(it.Src)) {
+		return nil, demomode.ErrOutside
+	}
 	dir, err := os.MkdirTemp(p.runtime, "item")
 	if err != nil {
 		return nil, err
@@ -173,6 +183,10 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 }
 
 func (p *preparer) file(ctx context.Context, it item, target Target, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+	demo := demomode.Active()
+	if demo != nil && !demo.AllowsMediaFile(it.Src) {
+		return nil, demomode.ErrOutside
+	}
 	if st, err := os.Stat(it.Src); err != nil || !st.Mode().IsRegular() {
 		return nil, &Error{"file is gone: " + it.Src, "the file is gone"}
 	}
@@ -181,12 +195,18 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 		return nil, err
 	}
 	v := &prepared{length: info.Duration, resume: resume}
-	if it.Subs {
+	if it.Subs && demo == nil {
 		note("Looking for subtitles…")
 		v.subs = FindSubs(ctx, it.Src, info, dir)
 	}
 	_, ext := py.Splitext(it.Src)
+	if demo != nil {
+		encoder = func() *Encoder { return nil }
+	}
 	r := Prepare(Job{Info: info, Ext: ext, Transcode: it.Transcode}, target, encoder)
+	if demo != nil && r.Convert != nil {
+		return nil, &Error{"the demo plays compatible MP4 clips directly", "demo conversion is disabled"}
+	}
 	v.uhd = r.UHD
 	if v.convert = r.Convert; r.Convert == nil {
 		v.file = it.Src

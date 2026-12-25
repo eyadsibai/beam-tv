@@ -94,6 +94,9 @@ func self(exe string) []string {
 }
 
 func main() {
+	if code, handled := demoEntry(os.Args); handled {
+		os.Exit(code)
+	}
 	naming.Start(toolName(os.Args[0]), os.Args[1:], os.Stderr) // first: it settles the variables
 	if exe, err := os.Executable(); err == nil {
 		if me := self(exe); len(me) > 0 {

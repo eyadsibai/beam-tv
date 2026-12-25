@@ -51,10 +51,12 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
@@ -72,11 +74,26 @@ const (
 // Ports are every port it needs on its address.
 var Ports = []int{wsPort, wssPort, controlPort, dialPort, 1900}
 
+// DemoOptions restricts a simulated TV to an isolated interactive session.
+// AllowMedia must accept only the session's caster endpoint; it is consulted
+// after checking that the URL is an explicit IPv4 loopback HTTP address.
+type DemoOptions struct {
+	AutoPair   bool // a visitor has no physical screen on which to accept a prompt
+	AllowMedia func(*url.URL) bool
+}
+
+// Endpoints names the TCP listeners the TV owns. In demo mode their ports are
+// allocated by the kernel; the ordinary simulator retains its protocol ports.
+type Endpoints struct {
+	SSAP, TLS, DIAL, Control int
+}
+
 // Options: who the simulated TV is. The zero value is a TV on an address of its own.
 type Options struct {
-	Host    string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
-	Join    string // the interface address to hear SSDP's multicast on ("": unicast only)
-	MAC     string // the one Wake-on-LAN wakes
+	Demo    *DemoOptions // private dynamic listeners, no discovery or test HTTP routes
+	Host    string       // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
+	Join    string       // the interface address to hear SSDP's multicast on ("": unicast only)
+	MAC     string       // the one Wake-on-LAN wakes
 	Name    string
 	Model   string
 	Pairing string // what the person at the TV does with the prompt: "accept" (default), "deny", "timeout" (nothing)
@@ -334,15 +351,17 @@ type DLNAState struct {
 
 // Sim is a running simulated TV.
 type Sim struct {
-	opts    Options
-	pointer string        // the pointer input socket's path
-	tv      simkit.Server // 3000, 3001 and 36866: what goes when the TV is off
-	control simkit.Server // 1817, which stays
-	ssdp    *simkit.SSDP
-	wol     *simkit.WakeOnLAN
-	player  *simkit.Player
-	done    chan struct{}
-	close   sync.Once
+	demoBytes atomic.Int64 // bytes actually read from the private caster
+	opts      Options
+	endpoints Endpoints
+	pointer   string        // the pointer input socket's path
+	tv        simkit.Server // 3000, 3001 and 36866: what goes when the TV is off
+	control   simkit.Server // 1817, which stays
+	ssdp      *simkit.SSDP
+	wol       *simkit.WakeOnLAN
+	player    *simkit.Player
+	done      chan struct{}
+	close     sync.Once
 
 	mu           sync.Mutex
 	st           State
@@ -402,6 +421,22 @@ type subscription struct {
 
 // Start starts the TV; it's listening once Start returns.
 func Start(opts Options) (*Sim, error) {
+	if opts.Demo != nil {
+		if opts.Join != "" || opts.WOL {
+			return nil, errors.New("a demo TV cannot listen for discovery or Wake-on-LAN")
+		}
+		if opts.DLNA && opts.Demo.AllowMedia == nil {
+			return nil, errors.New("a demo renderer needs a media policy")
+		}
+		if opts.Host == "" {
+			opts.Host = "127.0.0.1"
+		}
+		if err := simkit.CheckDemoHost(opts.Host); err != nil {
+			return nil, err
+		}
+		demo := *opts.Demo
+		opts.Demo = &demo
+	}
 	for _, d := range []struct {
 		field *string
 		value string
@@ -446,6 +481,9 @@ func newSim(opts Options) *Sim {
 		more: settings{errors: py.NewObject(), screen: solidJPEG(24, 32, 48), name: opts.Name, model: opts.Model},
 		st: State{Power: active, Volume: 12, App: liveTV, Pairing: opts.Pairing, MAC: opts.MAC, Inputs: map[string]Input{},
 			SoundOutput: "tv_speaker", DIAL: DIALState{Reattach: true, Screens: true, Standby: true}}}
+	if opts.Demo == nil {
+		s.endpoints = Endpoints{SSAP: wsPort, TLS: wssPort, DIAL: dialPort, Control: controlPort}
+	}
 	s.player.Get = s.fetchVideo
 	for _, in := range inputs {
 		s.st.Inputs[in.id] = in.Input
@@ -464,11 +502,13 @@ func (s *Sim) listen() error {
 		s.player.Close()
 		return err
 	}
-	control, err := simkit.Listen(opts.Host, controlPort)
+	control, err := simkit.Listen(opts.Host, s.endpoints.Control)
 	if err != nil {
 		return failed(err)
 	}
-	if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
+	if opts.Demo != nil {
+		s.endpoints.Control = control.Addr().(*net.TCPAddr).Port
+	} else if s.ssdp, err = simkit.ListenSSDP(opts.Host, opts.Join); err != nil {
 		control.Close()
 		return failed(err)
 	}
@@ -481,19 +521,29 @@ func (s *Sim) listen() error {
 	}
 	if err != nil {
 		control.Close()
-		s.ssdp.Close()
+		if s.ssdp != nil {
+			s.ssdp.Close()
+		}
 		s.tv.Close()
 		return failed(err)
 	}
-	s.control.Serve(control, nil, append(simkit.Routes{
+	routes := simkit.Routes{
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
 		{Methods: "GET", Path: "/dmr.xml", Handle: s.dmr},
 		{Methods: "POST", Path: "/dmr/control/{service}", Handle: s.dmrControl},
-		{Methods: "POST", Path: "/_sim/devmode-ssh", Handle: s.devmodeSSH},
-		{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
-		{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)},
-	}, simkit.ControlRoutes(s.stateJSON, s.set)...))
-	base := fmt.Sprintf("http://%s:%d", opts.Host, controlPort)
+	}
+	if opts.Demo == nil {
+		routes = append(routes,
+			simkit.Route{Methods: "POST", Path: "/_sim/devmode-ssh", Handle: s.devmodeSSH},
+			simkit.Route{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
+			simkit.Route{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)})
+		routes = append(routes, simkit.ControlRoutes(s.stateJSON, s.set)...)
+	}
+	s.control.Serve(control, nil, routes)
+	if s.ssdp == nil {
+		return nil
+	}
+	base := fmt.Sprintf("http://%s:%d", opts.Host, s.endpoints.Control)
 	answers := []simkit.SSDPAnswer{{ST: secondScreen, Location: base + "/description.xml", USN: s.udn("lg-")}}
 	if opts.DLNA {
 		for _, st := range []string{simkit.AVTransport, simkit.RenderingControl} {
@@ -519,7 +569,7 @@ func (s *Sim) serve() error {
 		return err
 	}
 	var ls []net.Listener
-	ports := []int{dialPort, wsPort, wssPort}
+	ports := []int{s.endpoints.DIAL, s.endpoints.SSAP, s.endpoints.TLS}
 	if s.opts.RemoteShut {
 		ports = ports[:1]
 	}
@@ -532,6 +582,11 @@ func (s *Sim) serve() error {
 			return err
 		}
 		ls = append(ls, s.opts.Gate.Listener(l))
+	}
+	if s.opts.Demo != nil && len(ls) == 3 && s.endpoints.SSAP == 0 {
+		s.endpoints.SSAP = ls[1].Addr().(*net.TCPAddr).Port
+		s.endpoints.TLS = ls[2].Addr().(*net.TCPAddr).Port
+		s.endpoints.DIAL = ls[0].Addr().(*net.TCPAddr).Port
 	}
 	s.turnedOn, s.goOff = context.WithCancel(context.Background())
 	ssap := simkit.Routes{
@@ -554,8 +609,11 @@ func (s *Sim) serve() error {
 // Host is the address it serves on.
 func (s *Sim) Host() string { return s.opts.Host }
 
-// ControlPort is the port of /_sim/state and /_sim/set.
-func (s *Sim) ControlPort() int { return controlPort }
+// Endpoints reports the TCP listener ports owned by this TV.
+func (s *Sim) Endpoints() Endpoints { return s.endpoints }
+
+// ControlPort is the port of the device descriptions and (outside a demo) test endpoints.
+func (s *Sim) ControlPort() int { return s.endpoints.Control }
 
 // ClosePointerSockets closes only the button/pointer sockets, leaving SSAP and its
 // subscriptions active. It returns the number of connections asked to close.
@@ -582,7 +640,9 @@ func (s *Sim) Close() error {
 		s.mu.Unlock()
 		s.control.Close()
 		s.tv.Close()
-		s.ssdp.Close()
+		if s.ssdp != nil {
+			s.ssdp.Close()
+		}
 		s.player.Close()
 		if s.wol != nil {
 			s.wol.Close()
@@ -653,6 +713,9 @@ func (s *Sim) Played() int {
 	defer s.mu.Unlock()
 	return s.player.State().Position
 }
+
+// DemoBytes is the number of media bytes actually read in the demo.
+func (s *Sim) DemoBytes() int64 { return s.demoBytes.Load() }
 
 // LastUnansweredRequest is the URI of the last deliberately unanswered SSAP request
 // since clearing the simulator's observations. It's for in-process test synchronization.
@@ -1070,12 +1133,16 @@ func (s *Sim) turnOff() {
 	// What a real TV's power subscribers hear on the way down
 	s.tell(powerState, "state", active, "processing", "Request Power Off")
 	s.tell(powerState, "state", activeStandby)
-	if s.st.QuickStart {
+	if s.opts.Demo != nil || s.st.QuickStart {
+		// A demo never gives up its authenticated session endpoints on a
+		// simulated power transition.
 		s.standby()
 		return
 	}
 	s.st.Power = off
-	s.ssdp.Enable(false)
+	if s.ssdp != nil {
+		s.ssdp.Enable(false)
+	}
 	for ws := range s.sockets {
 		ws.Close()
 		delete(s.sockets, ws)
@@ -1123,7 +1190,9 @@ func (s *Sim) wake() {
 	s.st.Power = active
 	s.dlnaReadyAt = time.Now().Add(s.opts.DLNAWakeDelay)
 	s.audioReadyAt = time.Now().Add(s.opts.AudioWakeDelay)
-	s.ssdp.Enable(true)
+	if s.ssdp != nil {
+		s.ssdp.Enable(true)
+	}
 }
 
 // rendererReady is checked with s.mu held; SSAP may already answer during the delay.

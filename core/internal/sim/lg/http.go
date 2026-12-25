@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -81,7 +83,7 @@ func (s *Sim) dialLaunch(w http.ResponseWriter) {
 		dial.Screen = randomHex(13)
 	}
 	dial.Started = true
-	w.Header().Set("Location", fmt.Sprintf("http://%s:%d/apps/YouTube/run", s.opts.Host, dialPort))
+	w.Header().Set("Location", fmt.Sprintf("http://%s:%d/apps/YouTube/run", s.opts.Host, s.endpoints.DIAL))
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -440,22 +442,50 @@ func (s *Sim) fetchVideo(ctx context.Context, link string) int {
 	if err != nil {
 		return 0
 	}
+	if s.opts.Demo != nil && !s.demoMediaAllowed(req.URL) {
+		return 0
+	}
 	if !s.opts.DLNAStreamReads {
 		req.Header.Set("Range", "bytes=0-65535")
 	}
 	// No proxy, whatever the environment says: a TV has none
 	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: netdial.Dialer{}.DialContext}}
+	if s.opts.Demo != nil {
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 	resp, err := c.Do(req)
 	if err != nil {
 		return 0
 	}
 	defer resp.Body.Close()
+	var count int64
 	if s.opts.DLNAStreamReads {
-		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		count, err = io.Copy(io.Discard, resp.Body)
+		if err != nil {
 			return 0
 		}
-	} else if _, err := io.CopyN(io.Discard, resp.Body, 65536); err != nil && err != io.EOF {
-		return 0
+	} else {
+		count, err = io.CopyN(io.Discard, resp.Body, 65536)
+		if err != nil && err != io.EOF {
+			return 0
+		}
+	}
+	if s.opts.Demo != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		s.demoBytes.Add(count)
 	}
 	return resp.StatusCode
+}
+
+// demoMediaAllowed rejects every address except explicit numeric loopback HTTP
+// endpoints accepted by the owning demo. Never resolve a name for this policy.
+func (s *Sim) demoMediaAllowed(u *url.URL) bool {
+	if u == nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	port, portErr := strconv.Atoi(u.Port())
+	if err != nil || !ip.Is4() || !ip.IsLoopback() || portErr != nil || port < 1 || port > 65535 || u.Host != net.JoinHostPort(ip.String(), strconv.Itoa(port)) {
+		return false
+	}
+	return s.opts.Demo != nil && s.opts.Demo.AllowMedia != nil && s.opts.Demo.AllowMedia(u)
 }

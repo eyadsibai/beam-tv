@@ -240,6 +240,12 @@ func (s *Sim) register(ws *simkit.WS, id any, payload *py.Object, isObject bool)
 		s.mu.Unlock()
 		return false, false
 	}
+	// Pairing is automatic for an isolated demo. Telling the visitor to
+	// accept a prompt would send them looking for a physical screen.
+	if s.opts.Demo != nil && s.opts.Demo.AutoPair && !s.keys[key] {
+		key = randomHex(16)
+		s.keys[key] = true
+	}
 	if s.keys[key] && !py.Truthy(payload.Get("forcePairing")) {
 		s.mu.Unlock()
 		ws.SendJSON(simkit.Dict("type", "registered", "id", id, "payload", simkit.Dict("client-key", key)))
@@ -546,6 +552,9 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 		s.st.Keys = append(s.st.Keys, "ENTER")
 		return ok()
 	case "ssap://com.webos.service.networkinput/getPointerInputSocket":
+		if s.opts.Demo != nil {
+			return ok("socketPath", fmt.Sprintf("wss://%s:%d%s", s.opts.Host, s.endpoints.TLS, s.pointer))
+		}
 		return ok("socketPath", "ws"+strings.TrimPrefix(s.url(s.pointer), "http"))
 	}
 	if strings.HasPrefix(uri, "ssap://media.controls/") {
@@ -557,7 +566,7 @@ func (s *Sim) request(ws *simkit.WS, id any, uri string, p *py.Object, isObject 
 
 // url is a path on port 3000.
 func (s *Sim) url(path string) string {
-	return fmt.Sprintf("http://%s:%d%s", s.opts.Host, wsPort, path)
+	return fmt.Sprintf("http://%s:%d%s", s.opts.Host, s.endpoints.SSAP, path)
 }
 
 func (s *Sim) has(id string) bool {

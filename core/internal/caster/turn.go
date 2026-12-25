@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -19,6 +21,8 @@ type turns struct {
 }
 
 type turn struct {
+	gave given // what it was handed, for the screens that stop only that
+
 	loading chan struct{} // held while a video is handed over
 
 	mu     sync.Mutex // held while a stop is sent, so that the next video comes after it
@@ -39,6 +43,9 @@ func (t *turns) screen(host string, s screen) screen {
 	in := &inTurn{screen: s, turn: t.at(host), wait: cmp.Or(t.wait, loadWait)}
 	if d, ok := s.(*dlnaScreen); ok {
 		d.unlessOver = in.unlessOver
+	}
+	if k, ok := s.(interface{ knows(*given) }); ok {
+		k.knows(&in.turn.gave)
 	}
 	return in
 }
@@ -126,8 +133,8 @@ func (s *inTurn) untaken(mine int) {
 	case s.turn.on == s: // its own is still on
 		s.screen.stopOurs()
 		s.turn.on = nil
-	case s.turn.owed: // the older one is: another screen's, so this one can't say which that is
-		s.screen.stop()
+	case s.turn.owed: // the older one is, another screen's: ours all the same
+		s.screen.stopOurs()
 		s.turn.on = nil
 	}
 	s.turn.owed = false
@@ -186,3 +193,54 @@ func (s *inTurn) heldBack() {
 // endWait is how long the TVs of a broadcast may take to stop when the service is ending: what
 // replaces it waits 5 s.
 const endWait = 3 * time.Second
+
+// given is what a TV was handed last, by any screen of it: if one of these is on it, that's ours.
+type given struct {
+	mu sync.Mutex
+	of []gave
+}
+
+// gave is a video's address, and the part of it that only this service has: "" for one elsewhere, and
+// for a YouTube video, whose address is its id.
+type gave struct{ url, token string }
+
+// givenKept is how many are remembered: a TV has the last, or one of the few before it, when it didn't
+// take that.
+const givenKept = 16
+
+func (g *given) add(url, token string) {
+	if g == nil { // (a screen by itself, in the tests)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.of = append(g.of, gave{url, token}); len(g.of) > givenKept {
+		g.of = g.of[1:]
+	}
+}
+
+// urls are their addresses, the newest last.
+func (g *given) urls() []any {
+	urls := []any{}
+	if g != nil {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, v := range g.of {
+			urls = append(urls, v.url)
+		}
+	}
+	return urls
+}
+
+// ours is whether uri, as a TV names what's on it, is one of them for certain. A TV may give an address
+// back in another form (escaped, say): the token tells all the same.
+func (g *given) ours(uri string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return uri != "" && slices.ContainsFunc(g.of, func(v gave) bool {
+		return uri == v.url || v.token != "" && strings.Contains(uri, v.token)
+	})
+}

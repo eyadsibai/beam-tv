@@ -106,6 +106,10 @@ var errNotJSON = errors.New("send a JSON object")
 // ServeHTTP is the speaker's UPnP, and the endpoints for tests, as the Python one's
 // http.server answered them.
 func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.demo && r.URL.Path == "/MediaRenderer/AVTransport/Event" {
+		reply(w, 404, "", soap)
+		return
+	}
 	if r.URL.Path == "/MediaRenderer/AVTransport/Event" && s.trackEvent(w, r) {
 		return
 	}
@@ -117,6 +121,10 @@ func (s *Sim) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := simkit.Latin1(r.RequestURI)
 	if strings.HasPrefix(path, "//") {
 		path = "/" + strings.TrimLeft(path, "/")
+	}
+	if s.demo && strings.HasPrefix(path, "/_sim/") {
+		reply(w, 404, "", soap)
+		return
 	}
 	if r.Method == "GET" {
 		s.get(w, path)

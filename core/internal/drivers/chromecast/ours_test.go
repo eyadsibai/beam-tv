@@ -133,3 +133,45 @@ func TestStopOursIsSentInTime(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// others is asked before a load nobody asked for (#823): whether what's on is known to be another sender's.
+func TestOthers(t *testing.T) {
+	const file, id = `"http://h/ours"`, `"dQw4w9WgXcQ"`
+	launch := func(app string) func(h *helper, d *casttest.Device) {
+		return func(h *helper, d *casttest.Device) {
+			d.Launch(app)
+			d.SayStatus()
+			h.until(`"app_id": "` + app + `"`)
+		}
+	}
+	for name, c := range map[string]struct {
+		load, given string
+		then        func(h *helper, d *casttest.Device)
+		want        bool
+	}{
+		"ours":             {load: loadOurs, given: file},
+		"theirs":           {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { shows(d, "http://h/theirs") }, want: true},
+		"nothing any more": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { set(d, func() { d.Session, d.State = 0, "" }) }},
+		"the idle screen":  {load: loadOurs, given: file, then: launch(castv2.Backdrop)},
+		"another app":      {load: loadOurs, given: file, then: launch(castv2.YouTubeApp), want: true},
+		"no answer, theirs as last said": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) {
+			shows(d, "http://h/theirs")
+			h.until(`"content": "http://h/theirs"`)
+			set(d, func() { d.NoLook = true })
+		}, want: true},
+		"no answer, ours": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { set(d, func() { d.NoLook = true }) }},
+		// YouTube's app goes on to another video by itself
+		"YouTube after ours there": {load: askYT, given: file + ", " + id, then: func(h *helper, d *casttest.Device) { shows(d, "someoneElse") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, _ := fakeDevice(t)
+			fakeLounge(t, false)
+			h := start(t, d).ready()
+			h.ask(c.load)
+			if c.then != nil {
+				c.then(h, d)
+			}
+			h.says(`{"id": 9, "cmd": "others", "given": [`+c.given+`]}`, fmt.Sprintf(`{"id": 9, "ok": true, "others": %v}`, c.want))
+		})
+	}
+}

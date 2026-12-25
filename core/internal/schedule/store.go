@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/message"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -82,7 +83,14 @@ func (p Plan) valid() bool {
 			a.Target.MACRevision != "" && !revisionPattern.MatchString(a.Target.MACRevision) {
 			return false
 		}
+		if a.Text != "" && a.Command != "message" {
+			return false
+		}
 		switch a.Command {
+		case "message":
+			if a.Target.Type != "tv" || a.Level != 0 || a.App != "" || message.Check(message.Options{Text: a.Text}) != nil {
+				return false
+			}
 		case "on", "off", "mute", "unmute", "play", "pause", "stop":
 			if a.Level != 0 || a.App != "" {
 				return false
@@ -176,7 +184,7 @@ func (r Record) valid() bool {
 		}
 	}
 	switch r.LastResult {
-	case "", "claimed", "succeeded", "failed", sleepCleanupResult, "needs review", "missed", "unavailable":
+	case "", "claimed", "succeeded", "failed", sleepCleanupResult, "needs review", "missed", "unavailable", tvOffResult:
 		return true
 	default:
 		return false
@@ -413,6 +421,8 @@ func (s Store) runDue(ctx context.Context, now func() time.Time, run func(contex
 			result = "needs review"
 		} else if errors.Is(err, ErrSleepCleanup) {
 			result = sleepCleanupResult
+		} else if errors.Is(err, ErrTVOff) {
+			result = tvOffResult
 		} else if errors.Is(err, ErrUnavailable) {
 			result = "unavailable"
 		} else if err != nil {

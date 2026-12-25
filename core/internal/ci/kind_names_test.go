@@ -40,9 +40,6 @@ var kindNames = []struct {
 		"caster/takeover.go Service.do: dlna chromecast chromecast",
 		"caster/tv.go tv.cast: chromecast",
 	}},
-	{"a YouTube link cast to several TVs opens in the app of these only (#861)", []string{
-		"caster/member.go member.begin: lg samsung",
-	}},
 	{"the kinds' and speakers' words in rimokon tv, vol and mute: this is their table", []string{
 		"cli/voice.go voices: roku lg samsung chromecast chromecast dlna dlna cec androidtv androidtv",
 		"cli/speaker.go speakerVoices: sonos sonos heos musiccast",
@@ -66,9 +63,6 @@ var kindNames = []struct {
 	{"another TV at the same address: these kinds' drivers go by the MAC address saved, so setup asks and saves the new one", []string{
 		"cli/setup_names.go toldApart: lg samsung",
 	}},
-	{"the kinds whose other address a firewall rule goes by (#855)", []string{
-		"cli/firewall.go letIn: lg dlna chromecast",
-	}},
 	{"MENU opens the settings with panel care on an LG", []string{
 		"cli/test_screen.go command.testScreen: lg",
 	}},
@@ -85,8 +79,12 @@ var kindNames = []struct {
 		"cli/parse.go parse: sonos",
 		"cli/soco.go beam.soco: sonos sonos",
 		"web/actions.go Beam.media: sonos",
+		"demo/commands.go authorize: sonos",
 		"shared/rimokonlog/rimokonlog.go commands: sonos",
 		"shared/rimokonlog/rimokonlog.go Name: sonos",
+	}},
+	{"the demo profile names its two fixed simulators, as a saved configuration would", []string{
+		"demo/profile.go profile.writeSettings: lg sonos",
 	}},
 	{"the name of a command that's gone", []string{
 		"doctor/units.go removedTools: androidtv",

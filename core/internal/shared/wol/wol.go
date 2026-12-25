@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
@@ -82,6 +83,9 @@ var openSocket = func() (packetWriter, error) {
 // BEAM_NO_DISCOVERY set, only to those on loopback (discover.Allowed), and ErrSuppressed
 // when that leaves none.
 func Send(mac, host string) error {
+	if demomode.Active() != nil {
+		return demomode.ErrOutside
+	}
 	packet, err := Packet(mac)
 	if err != nil {
 		return err

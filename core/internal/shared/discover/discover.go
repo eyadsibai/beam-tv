@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -45,6 +46,9 @@ func output(timeout time.Duration, name string, args ...string) (string, bool) {
 // a test sets BEAM_NO_DISCOVERY=0 itself (unset or empty keep it on), so no go test can
 // reach the network by mistake.
 func Off() bool {
+	if demomode.Active() != nil {
+		return true
+	}
 	v := os.Getenv("BEAM_NO_DISCOVERY")
 	if testing.Testing() {
 		return v != "0"
@@ -55,6 +59,9 @@ func Off() bool {
 // Allowed says whether a packet may go to addr: always, unless Off, and then only to a
 // loopback address, which never leaves this machine.
 func Allowed(addr string) bool {
+	if demomode.Active() != nil {
+		return false
+	}
 	if !Off() {
 		return true
 	}
@@ -108,12 +115,18 @@ var (
 // Linux reads the cache directly, with ip and arp as a fallback. On macOS and
 // BSD, arp may drop leading zeros. "" if unknown.
 func MAC(host string) string {
+	if demomode.Active() != nil {
+		return ""
+	}
 	return neighbour(host, time.Time{})
 }
 
 // MACWithin limits the combined time spent on external neighbour tools.
 // Only inspect the cached entry for this already connected peer.
 func MACWithin(host string, budget time.Duration) string {
+	if demomode.Active() != nil {
+		return ""
+	}
 	return neighbour(host, time.Now().Add(budget))
 }
 

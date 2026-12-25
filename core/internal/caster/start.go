@@ -258,6 +258,11 @@ func (p *queuePlayer) send(a *attempt) {
 
 // begin hands the TV the video, and waits for it to start.
 func (p *queuePlayer) begin() {
+	if p.attempt.unasked && p.tv.screen.others() {
+		p.takeBack()
+		p.set("stopped", "Something else was started on the TV")
+		return
+	}
 	if p.load() {
 		p.set("starting", "Starting on the TV…")
 		p.heard.starts(p.now().Add(startWait))
@@ -327,6 +332,9 @@ func (p *queuePlayer) load() bool {
 	a, c := p.attempt, p.current()
 	v := a.video
 	h := handed{title: c.Title, app: v.app}
+	if a.sent != nil && v.remote == "" {
+		h.token = a.sent.token
+	}
 	switch {
 	case v.app != "":
 	case v.remote != "":
@@ -357,7 +365,8 @@ func (p *queuePlayer) load() bool {
 		again := *c
 		again.noApp = true
 		p.getReady("Streaming the link instead…", again, int(p.pos.at))
-	case p.tv.cast() && p.inHD():
+		p.attempt.unasked = a.unasked
+	case p.tv.cast() && p.inHD(false):
 	case p.tv.cast():
 		p.fail(errors.New("The Cast device refused the video: " + err.Error()))
 	case late && p.loadAgain(err):
@@ -368,8 +377,9 @@ func (p *queuePlayer) load() bool {
 }
 
 // inHD is for a video that went to a Cast device as it is, above 1080p, and didn't play: it's
-// converted to 1080p, now and from now on. False when that isn't why.
-func (p *queuePlayer) inHD() bool {
+// converted to 1080p, now and from now on. False when that isn't why. taken: the device took it, so what
+// it was asked to replace is gone, and what's on it by the time this is ready came since.
+func (p *queuePlayer) inHD(taken bool) bool {
 	a, c, at := p.attempt, p.current(), int(p.pos.at)
 	if c.hd || !a.video.uhd {
 		return false
@@ -378,5 +388,6 @@ func (p *queuePlayer) inHD() bool {
 	c.hd = true
 	p.letGo()
 	p.getReady("Converting it to 1080p for this Cast device…", *c, at)
+	p.attempt.unasked = taken || a.unasked
 	return true
 }

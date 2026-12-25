@@ -51,7 +51,7 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 	flags.BoolVar(&stdin, "stdin", false, "")
 	flags.BoolVar(&clear, "clear", false, "")
 	flags.BoolVar(&over, "over", false, "")
-	flags.DurationVar(&duration, "for", 15*time.Second, "")
+	flags.DurationVar(&duration, "for", messageLasts, "")
 	bad := func() int {
 		fmt.Fprintln(b.stderr, naming.Command()+": invalid message options; see "+naming.Command()+" message --help")
 		return 2
@@ -126,47 +126,70 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 			return b.failed(err)
 		}
 		c := &command{beam: b, drv: drv, tv: name, kind: r.kind}
-		castHost := os.Getenv(config.CastAddressVariable)
-		host := castHost
-		remember := c.rememberScreen
-		if host != "" {
-			remember = func(context.Context) caster.ScreenForeground { return caster.ScreenForeground{} }
-		} else {
-			host = r.tv.Value("host")
-			if locator, ok := drv.(device.Locator); ok {
-				host, err = locator.Host(ctx)
-				if err != nil {
-					return c.notShown("message", err)
-				}
-			}
+		to, err := c.messageTo(ctx, conf, screenUsesCast(r.kind, r.tv))
+		if err != nil {
+			return c.notShown("message", err)
 		}
-		if host == "" {
+		if to.Host == "" {
 			return b.die("no TV address; run: rimokon setup")
 		}
-		if host != conf.Host && (castHost != "" || config.OtherAddress(r.kind) != "") {
-			conf.Name = ""
-		}
-		target := caster.MessageTarget{Name: name, Host: host, Cast: screenUsesCast(r.kind, r.tv), LG: device.About(r.kind).LatePlayer, Remember: remember}
-		err = caster.ShowMessage(ctx, target, over, duration, b.stdout, func(ctx context.Context, dir string) (string, error) {
-			if err := c.checkMessage(ctx, conf, host); err != nil {
-				return "", err
-			}
-			file, err := message.Movie(ctx, dir, opts)
-			if err != nil {
-				return "", err
-			}
-			// Someone may have turned the TV off while FFmpeg was busy.
-			return file, c.checkMessage(ctx, conf, host)
-		})
-		if errors.Is(err, caster.ErrMessageUnreachable) {
-			err = device.MessageUnreachable(drv, conf.Name, err)
-		}
+		err = c.sendMessage(ctx, to, over, duration, opts)
 		var failure *device.Error
 		if errors.As(err, &failure) {
 			return c.notShown("message", err)
 		}
 		return b.messageError(ctx, err)
 	})
+}
+
+// messageLasts is how long a message is shown unless --for says.
+const messageLasts = 15 * time.Second
+
+// messageTarget is where a message goes. conf is the TV for its driver, with no name when an address given
+// may be another's.
+type messageTarget struct {
+	caster.MessageTarget
+	conf device.Config
+}
+
+func (c *command) messageTo(ctx context.Context, conf device.Config, overCast bool) (messageTarget, error) {
+	to := messageTarget{caster.MessageTarget{Name: conf.Name, Host: os.Getenv(config.CastAddressVariable), Cast: overCast,
+		LG: device.About(c.kind).LatePlayer, Remember: c.rememberScreen}, conf}
+	given := to.Host != ""
+	if given {
+		to.Remember = func(context.Context) caster.ScreenForeground { return caster.ScreenForeground{} }
+	} else {
+		to.Host = conf.Host
+		if locator, ok := c.drv.(device.Locator); ok {
+			host, err := locator.Host(ctx)
+			if err != nil {
+				return to, err
+			}
+			to.Host = host
+		}
+	}
+	if to.Host != conf.Host && (given || config.OtherAddress(c.kind) != "") {
+		to.conf.Name = ""
+	}
+	return to, nil
+}
+
+func (c *command) sendMessage(ctx context.Context, to messageTarget, over bool, lasts time.Duration, opts message.Options) error {
+	err := caster.ShowMessage(ctx, to.MessageTarget, over, lasts, c.stdout, func(ctx context.Context, dir string) (string, error) {
+		if err := c.checkMessage(ctx, to.conf, to.Host); err != nil {
+			return "", err
+		}
+		file, err := message.Movie(ctx, dir, opts)
+		if err != nil {
+			return "", err
+		}
+		// Someone may have turned the TV off while FFmpeg was busy.
+		return file, c.checkMessage(ctx, to.conf, to.Host)
+	})
+	if errors.Is(err, caster.ErrMessageUnreachable) {
+		err = device.MessageUnreachable(c.drv, to.conf.Name, err)
+	}
+	return err
 }
 
 func (c *command) checkMessage(ctx context.Context, conf device.Config, host string) error {
