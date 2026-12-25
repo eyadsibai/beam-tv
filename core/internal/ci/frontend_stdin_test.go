@@ -267,16 +267,19 @@ func TestMacAppKeepsPastedValuesOffArgv(t *testing.T) {
 	// A single pasted path must not become several targets.
 	body := sourceSection(t, caster, "func cast(_ args", "func play(")
 	sourceOrder(t, body, `$0 == "\n" || $0 == "\r"`, "command(")
-	empty := sourceSection(t, frontendSource(t, macFrontend, "CastView.swift"), "if caster.title.isEmpty {", "} else {")
-	sourceHas(t, empty, "Text(caster.error)")
+	// Why one was refused shows with a video there and without: after both
+	playing := sourceSection(t, frontendSource(t, macFrontend, "CastView.swift"), "private var nowPlaying: some View", "if !caster.group.isEmpty {")
+	sourceOrder(t, playing, "if caster.title.isEmpty {", "} else {")
+	sourceOrder(t, playing, "\n            } else {", "\n            }\n")
+	sourceOrder(t, playing, "\n            }\n", "\n            if !caster.error.isEmpty {")
+	sourceOrder(t, playing, "\n            if !caster.error.isEmpty {", "Text(caster.error)")
 }
 
 // The Mac's cast window offers no jump in a queue that only waits, paused: the caster refuses one (#819).
 // (The Linux windows run in the linuxapp contracts.)
 func TestMacAppOffersNoJumpInAQueueThatWaits(t *testing.T) {
 	caster := frontendSource(t, macFrontend, "Caster.swift")
-	sourceHas(t, caster, "var canSeek: Bool { active && !waiting }")
-	sourceHas(t, sourceSection(t, caster, "private func take(", "\n    }"), `waiting = s.bool("waiting")`)
+	sourceHas(t, caster, "var canSeek: Bool { active && !status.waiting }") // CastStateTests reads it from a line
 	view := frontendSource(t, macFrontend, "CastView.swift")
 	slider, _, _ := strings.Cut(view, "Slider(value:")
 	if i := strings.LastIndex(slider, "if caster."); i < 0 || !strings.HasPrefix(slider[i:], "if caster.canSeek ") {

@@ -172,6 +172,7 @@ func TestCIPlanClassification(t *testing.T) {
 	// The release workflow, and the CI one that copies its arm64 run, get that run.
 	t.Run("release_paths", func(t *testing.T) {
 		pr(t, ciPlanRelease, "M\t.github/workflows/release.yml")
+		pr(t, ciPlanRelease, "M\t.github/release-files.sh")
 		pr(t, ciPlanRelease, "M\tREADME.md", "M\t.github/workflows/release.yml", "M\tcore/internal/cli/cli.go")
 		pr(t, ciPlanEverything, "M\t.github/workflows/ci.yml")
 		for _, change := range []string{"M\t.github/linux-check.sh", "M\t.github/workflows/aur.yml", "M\tdocs/release.yml"} {

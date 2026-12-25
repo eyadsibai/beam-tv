@@ -355,6 +355,8 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and speaker'
+complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
 complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'

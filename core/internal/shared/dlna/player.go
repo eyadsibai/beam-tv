@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
 )
@@ -17,6 +18,13 @@ type Player struct{ ctrl string }
 
 // FindPlayer asks the TV at host for its player; the answer comes back to UDP port.
 func FindPlayer(ctx context.Context, host string, port int) (*Player, error) {
+	if demomode.Active() != nil {
+		ctrl, err := findService(ctx, host, AVT, port)
+		if err != nil {
+			return nil, err
+		}
+		return &Player{ctrl}, nil
+	}
 	ctrl, err := playerControl(ctx, host, port)
 	if err != nil {
 		return nil, err
@@ -107,6 +115,13 @@ var findTime = 10 * time.Second
 
 // Facing is the address this computer reaches host from. Nothing is sent.
 func Facing(ctx context.Context, host string) (string, error) {
+	if demo := demomode.Active(); demo != nil {
+		loop := demo.Endpoints().LGControl.Addr().String()
+		if host != loop {
+			return "", demomode.ErrOutside
+		}
+		return loop, nil
+	}
 	c, err := netdial.Dialer{Timeout: findTime}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
 	if err != nil {
 		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))

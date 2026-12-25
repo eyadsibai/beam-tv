@@ -14,7 +14,14 @@
     "muted": false,
     "sleep_at": null,
     "sleep_in": null,
-    "playing": null
+    "playing": null,
+    "kind_name": "LG webOS",
+    "can_cast": true,
+    "can_keys": true,
+    "can_type": true,
+    "can_youtube": true,
+    "can_youtube_search": true,
+    "can_level": true
   },
   "speaker": {
     "id": "",
@@ -34,6 +41,7 @@
     {
       "id": "living",
       "kind": "lg",
+      "can_cast": true,
       "host": "HOST",
       "speaker": "",
       "sonos": "",

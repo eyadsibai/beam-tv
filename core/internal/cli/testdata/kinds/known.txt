@@ -1,33 +1,33 @@
 explain status
-  lg samsung chromecast dlna cec:
-    exit 0, status status, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, status status
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, status status, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, status status
     the selected TV has an unknown kind
 explain status --json
-  lg samsung chromecast dlna cec:
-    exit 0, status status, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, status status
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, status status, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, status status
     the selected TV has an unknown kind
 explain on
-  lg samsung chromecast cec:
-    exit 0, on on, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, on on
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
+    exit 0, on on, complete
+    tv, box, <kind>, default, configured, supported
   dlna:
     exit 1, on on
     tv, box, <kind>, default, configured, unsupported
@@ -36,61 +36,61 @@ explain on
     exit 1, on on
     the selected TV has an unknown kind
 explain off
-  lg samsung cec:
-    exit 0, off off, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, off off
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, off off
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, off off, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, off off
     the selected TV has an unknown kind
 explain vol
-  lg samsung chromecast dlna cec:
-    exit 0, vol vol, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, vol vol
     the selected TV has an unknown kind
 explain vol 20
-  lg samsung chromecast dlna cec:
-    exit 0, vol vol, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, vol vol
     the selected TV has an unknown kind
 explain mute
-  lg samsung chromecast dlna cec:
-    exit 0, mute mute, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, mute mute
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, mute mute, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, mute mute
     the selected TV has an unknown kind
 explain unmute
-  lg samsung chromecast dlna cec:
-    exit 0, unmute unmute, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, unmute unmute
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, unmute unmute, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, unmute unmute
     the selected TV has an unknown kind
@@ -99,14 +99,19 @@ explain apps
     exit 0, apps apps
     this command depends on local settings or runtime state
 explain apps --all
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, apps apps
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 2, apps apps
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, apps apps
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, apps apps
     the selected TV has an unknown kind
@@ -115,6 +120,7 @@ explain app netflix
     exit 0, app app
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, app app
     tv, box, <kind>, default, configured, unsupported
@@ -131,6 +137,7 @@ explain close netflix
     exit 0, close close
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, close close
     tv, box, <kind>, default, configured, unsupported
@@ -143,26 +150,36 @@ explain close netflix
     exit 1, close close
     the selected TV has an unknown kind
 explain input 1
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, input input
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, input input
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, input input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, input input
     the selected TV has an unknown kind
 explain key UP
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, key key
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, key key
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, key key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, key key
     the selected TV has an unknown kind
@@ -171,6 +188,7 @@ explain notify hello
     exit 0, notify notify
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   androidtv chromecast dlna cec:
     exit 2, notify notify
     tv, box, <kind>, default, configured, unsupported
@@ -183,6 +201,7 @@ explain alert hello
     exit 0, alert alert
     tv, box, <kind>, default, configured, supported
     pairing and screen state must be checked when the alert is sent
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   samsung androidtv chromecast dlna cec:
     exit 2, alert alert
     tv, box, <kind>, default, configured, unsupported
@@ -195,6 +214,7 @@ explain open https://example.invalid/
     exit 0, open open
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, open open
     tv, box, <kind>, default, configured, unsupported
@@ -211,6 +231,7 @@ explain type hello
     exit 0, type type
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, type type
     tv, box, <kind>, default, configured, unsupported
@@ -227,6 +248,7 @@ explain gridtype hello
     exit 0, gridtype gridtype
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   androidtv cec:
     exit 2, gridtype gridtype
     tv, box, <kind>, default, configured, unsupported
@@ -243,6 +265,7 @@ explain shot
     exit 0, shot shot
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, shot shot
     tv, box, <kind>, default, configured, unsupported
@@ -259,6 +282,7 @@ explain peek
     exit 0, peek peek
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, peek peek
     tv, box, <kind>, default, configured, unsupported
@@ -271,7 +295,12 @@ explain peek
     exit 1, peek peek
     the selected TV has an unknown kind
 explain play
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, play play
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, play play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -283,7 +312,12 @@ explain play
     exit 1, play play
     the selected TV has an unknown kind
 explain pause
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, pause pause
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, pause pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -295,7 +329,12 @@ explain pause
     exit 1, pause pause
     the selected TV has an unknown kind
 explain stop
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, stop stop
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, stop stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -307,26 +346,36 @@ explain stop
     exit 1, stop stop
     the selected TV has an unknown kind
 explain ff
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, ff ff
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, ff ff
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, ff ff
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, ff ff
     the selected TV has an unknown kind
 explain rew
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, rew rew
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, rew rew
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, rew rew
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, rew rew
     the selected TV has an unknown kind
@@ -354,26 +403,36 @@ explain pair
     exit 1, pair pair
     the selected TV has an unknown kind
 explain pipe
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, pipe pipe
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, pipe pipe
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, pipe pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, pipe pipe
     the selected TV has an unknown kind
 explain remote
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, remote remote
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, remote remote
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, remote remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, remote remote
     the selected TV has an unknown kind
@@ -437,7 +496,12 @@ explain test-screen
     exit 1, test-screen test-screen
     the selected TV has an unknown kind
 explain youtube https://youtu.be/abcdefghijk
-  lg samsung androidtv chromecast:
+  lg samsung androidtv:
+    exit 0, youtube youtube
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast:
     exit 0, youtube youtube
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -464,6 +528,7 @@ explain youtube search --on-tv cats
     exit 0, youtube youtube
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   samsung androidtv chromecast dlna cec:
     exit 0, youtube youtube
     search depends on the local search provider
@@ -522,24 +587,24 @@ explain tv host
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv status
-  lg samsung chromecast dlna cec:
-    exit 0, tv status, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, tv status
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, tv status, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv on
-  lg samsung chromecast cec:
-    exit 0, tv on, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, tv on
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
+    exit 0, tv on, complete
+    tv, box, <kind>, default, configured, supported
   dlna:
     exit 1, tv on
     tv, box, <kind>, default, configured, unsupported
@@ -548,39 +613,39 @@ explain tv on
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv off
-  lg samsung cec:
-    exit 0, tv off, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, tv off
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv off
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv off, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv vol 20
-  lg samsung chromecast dlna cec:
-    exit 0, tv vol, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, tv vol
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, tv vol, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv mute
-  lg samsung chromecast dlna cec:
-    exit 0, tv mute, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, tv mute
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, tv mute, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -589,6 +654,7 @@ explain tv apps
     exit 0, tv apps
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv apps
     tv, box, <kind>, default, configured, unsupported
@@ -605,6 +671,7 @@ explain tv app netflix
     exit 0, tv app
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv app
     tv, box, <kind>, default, configured, unsupported
@@ -625,6 +692,7 @@ explain tv launch netflix
     exit 0, tv launch
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   cec:
     exit 2, tv launch
     tv, box, <kind>, default, configured, unsupported
@@ -637,6 +705,7 @@ explain tv foreground
     exit 0, tv foreground
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   samsung chromecast dlna cec:
     exit 1, tv foreground
     tv, box, <kind>, default, configured, unsupported
@@ -649,6 +718,7 @@ explain tv close netflix
     exit 0, tv close
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv close
     tv, box, <kind>, default, configured, unsupported
@@ -661,38 +731,53 @@ explain tv close netflix
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv input 1
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, tv input
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv input
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv input
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv hdmi 1
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, tv hdmi
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv hdmi
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv hdmi
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv key UP
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, tv key
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv key
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv key
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -701,6 +786,7 @@ explain tv notify hello
     exit 0, tv notify
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   androidtv chromecast dlna cec:
     exit 2, tv notify
     tv, box, <kind>, default, configured, unsupported
@@ -713,6 +799,7 @@ explain tv open https://example.invalid/
     exit 0, tv open
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv open
     tv, box, <kind>, default, configured, unsupported
@@ -729,6 +816,7 @@ explain tv type hello
     exit 0, tv type
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv type
     tv, box, <kind>, default, configured, unsupported
@@ -745,6 +833,7 @@ explain tv gridtype hello
     exit 0, tv gridtype
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   androidtv cec:
     exit 2, tv gridtype
     tv, box, <kind>, default, configured, unsupported
@@ -761,6 +850,7 @@ explain tv shot
     exit 0, tv shot
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv shot
     tv, box, <kind>, default, configured, unsupported
@@ -777,6 +867,7 @@ explain tv peek
     exit 0, tv peek
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv peek
     tv, box, <kind>, default, configured, unsupported
@@ -797,11 +888,17 @@ explain tv playing
     exit 0, tv playing
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv play
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, tv play
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, tv play
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -813,7 +910,12 @@ explain tv play
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv pause
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, tv pause
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, tv pause
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -825,7 +927,12 @@ explain tv pause
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv stop
-  lg samsung androidtv chromecast cec:
+  lg samsung androidtv:
+    exit 0, tv stop
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast cec:
     exit 0, tv stop
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -841,7 +948,12 @@ explain tv next
     exit 1, tv next
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  androidtv cec:
+  androidtv:
+    exit 0, tv next
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  cec:
     exit 0, tv next
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -853,7 +965,12 @@ explain tv prev
     exit 1, tv prev
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
-  androidtv cec:
+  androidtv:
+    exit 0, tv prev
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  cec:
     exit 0, tv prev
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -869,6 +986,7 @@ explain tv seek 10
     exit 0, tv seek
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -889,26 +1007,36 @@ explain tv pair
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv pipe
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, tv pipe
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv pipe
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv pipe
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv remote
-  lg samsung androidtv cec:
+  lg samsung androidtv:
     exit 0, tv remote
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   chromecast dlna:
     exit 1, tv remote
     tv, box, <kind>, default, configured, unsupported
     the selected TV kind does not support this command
+  cec:
+    exit 0, tv remote
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -924,6 +1052,7 @@ explain tv screen off
     exit 0, tv screen
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   androidtv cec:
     exit 2, tv screen
     tv, box, <kind>, default, configured, unsupported
@@ -944,6 +1073,7 @@ explain tv adb status
     exit 0, tv adb
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
@@ -956,11 +1086,17 @@ explain tv moonlight
     exit 0, tv moonlight
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   unknown:
     exit 1, tv tv
     the selected TV has an unknown kind
 explain tv youtube https://youtu.be/abcdefghijk
-  lg samsung androidtv chromecast:
+  lg samsung androidtv:
+    exit 0, tv youtube
+    tv, box, <kind>, default, configured, unknown
+    command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast:
     exit 0, tv youtube
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
@@ -980,6 +1116,7 @@ explain tv ytsearch cats
     exit 0, tv ytsearch
     tv, box, <kind>, default, configured, unknown
     command capability depends on the selected TV and its runtime state
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
   samsung chromecast dlna:
     exit 1, tv ytsearch
     tv, box, <kind>, default, configured, unsupported
@@ -1169,14 +1306,14 @@ setup, about pairing, key: saved
   dlna unknown:
     Den can be cast to (rimokon cast <file|url>) but not controlled
 with no address: explain vol 20
-  lg samsung chromecast dlna cec:
+  lg samsung androidtv:
     exit 0, vol vol
     tv, box, <kind>, default, unconfigured, supported
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
     the TV address has to be found at execution
-  androidtv:
+  chromecast dlna cec:
     exit 0, vol vol
     tv, box, <kind>, default, unconfigured, supported
-    the Android TV remote needs pairing
     the TV address has to be found at execution
   unknown:
     exit 1, vol vol
@@ -1218,13 +1355,13 @@ with no address: somewhere to ask for it
   samsung androidtv chromecast dlna:
     false
 with a cast field: explain vol 20
-  lg samsung chromecast dlna cec:
-    exit 0, vol vol, complete
-    tv, box, <kind>, default, configured, supported
-  androidtv:
+  lg samsung androidtv:
     exit 0, vol vol
     tv, box, <kind>, default, configured, supported
-    the Android TV remote needs pairing
+    no pairing key for box is saved on this computer; if it isn't paired yet, run: rimokon -t box pair
+  chromecast dlna cec:
+    exit 0, vol vol, complete
+    tv, box, <kind>, default, configured, supported
   unknown:
     exit 1, vol vol
     the selected TV has an unknown kind

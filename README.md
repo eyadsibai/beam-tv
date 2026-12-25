@@ -39,6 +39,8 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 
 Did you have Beam? Rimokon is the same program with a new name. [How to update](docs/install.md#coming-from-beam).
 
+**Try it without a TV.** Run [`rimokon demo`](docs/using-beam.md#try-it-without-a-tv) for a simulated TV, a speaker and a browser remote. It stays on this computer and leaves your settings alone.
+
 ## First run
 
 First [install Rimokon](#install). On a Mac that's `brew install eyadsibai/tap/rimokon`, on Arch `yay -S rimokon-bin`, and with Nix `nix profile install github:eyadsibai/rimokon`.

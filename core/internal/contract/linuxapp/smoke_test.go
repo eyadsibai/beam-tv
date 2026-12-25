@@ -37,7 +37,7 @@ sp=
 if [ "$1" = -s ]; then sp=${2#=}; shift 2; fi
 if [ -n "$BEAM_SPEAKER" ]; then printf '%s\n' "$BEAM_SPEAKER $*" >> "$HOME/told-speaker"; fi
 case "$*" in
-  "status --json")
+  "status --json"|"status --json --remote-controls")
     if [ -e "$HOME/refuse-status" ]; then echo "fixture status refused" >&2; exit 1; fi
     if [ -e "$HOME/hold-status-$tv" ]; then
       rm -f "$HOME/hold-status-$tv"; : > "$HOME/status-started-$tv"
@@ -53,6 +53,10 @@ case "$*" in
     if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi
     while IFS= read -r line; do printf 'pipe< %s\n' "$line" >> "$HOME/calls.log"; printf '%s\n' "$line" >> "$HOME/keys-$tv"; done ;;
   "library list --json") echo '[]' ;;
+  "tv input --json")
+    while [ -e "$HOME/hold-inputs" ]; do sleep 0.05; done
+    if [ -e "$HOME/refuse-inputs" ]; then echo "beam: the TV is busy" >&2; exit 1; fi
+    echo '[{"id":"HDMI_1","label":"Game Console","connected":true},{"id":"HDMI_2","label":"PC","connected":false}]' ;;
   "tv off"|"mute"|"unmute"|"vol 34"|"vol 35")
     if [ -e "$HOME/hold-actions" ]; then
       : > "$HOME/action-started"
@@ -350,7 +354,7 @@ func TestSmokeRemoteThenCaster(t *testing.T) {
 	if !slices.Equal(state.Windows, []string{"remote"}) || !slices.Equal(state.Titles, []string{"Rimokon remote"}) || state.TV != "living_room" || state.RightToLeft {
 		t.Fatalf("remote state %#v", state)
 	}
-	requireCalls(t, s, "beam -t =living_room status --json", "beam -t =living_room tv pipe", "cast watch", "beam -t =living_room apps --json")
+	requireCalls(t, s, "beam -t =living_room status --json --remote-controls", "beam -t =living_room tv pipe", "cast watch", "beam -t =living_room apps --json")
 	s.call("open", "cast")
 	state = s.waitFor("caster", func(state appState) bool { return slices.Equal(state.Windows, []string{"remote", "cast"}) })
 	if !slices.Equal(state.Titles, []string{"Rimokon remote", "Rimokon Cast"}) {
@@ -771,7 +775,7 @@ func TestTwoOpensStartOne(t *testing.T) {
 	if !slices.Equal(parsed.Windows, []string{"remote", "cast"}) {
 		t.Errorf("both windows did not open: %s", state)
 	}
-	requireCalls(t, s, "beam status --json", "cast watch")
+	requireCalls(t, s, "beam status --json --remote-controls", "cast watch")
 }
 
 // Process launch itself can fail without emitting onExited. A failed accepted action must

@@ -2,6 +2,8 @@
 
 The quick way is in the [README](../README.md#install). This page has the details: what Rimokon needs, tab completion, and [moving from Beam](#coming-from-beam).
 
+After installing, try [`rimokon demo`](using-beam.md#try-it-without-a-tv) before setup. It starts a simulated TV and speaker on your computer. The bundled clip plays offline with no extra tools. The optional tools below are for your own devices and media.
+
 ## What you need
 
 Only the bar widget needs Omarchy. Pick the parts that match your setup:
@@ -68,6 +70,31 @@ brew install bash ffmpeg go
 ```
 
 On a Mac, allow incoming connections for `rimokon` when macOS asks so the TV can fetch the file.
+
+## Verify a download
+
+Starting with **v0.14.0**, you can check which GitHub workflow produced a download before installing it. Each binary, package and Mac ZIP has a GitHub attestation. The checksum file has its own attestation too. For earlier releases, use the checksums published with that release.
+
+Download the file and `SHA256SUMS` from the same [release](https://github.com/eyadsibai/rimokon/releases). In that folder, use a recent, signed-in GitHub CLI (`gh`). Set `tag` to the exact release and `file` to the original filename. For example, on Ubuntu or Debian:
+
+```sh
+tag=v0.14.0
+file=rimokon-linux-amd64.deb
+repo=eyadsibai/rimokon
+verify() {
+  gh attestation verify "$1" --repo "$repo" \
+    --cert-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
+    --cert-oidc-issuer https://token.actions.githubusercontent.com \
+    --source-ref "refs/tags/$tag" --predicate-type https://slsa.dev/provenance/v1 \
+    --deny-self-hosted-runners
+}
+verify SHA256SUMS && verify "$file" &&
+  entry=$(awk -v file="$file" '$2 == file {print; n++} END {if (n != 1) exit 1}' SHA256SUMS) &&
+  if command -v shasum >/dev/null; then printf '%s\n' "$entry" | shasum -a 256 -c -
+  else printf '%s\n' "$entry" | sha256sum -c -; fi
+```
+
+Install only if both attestations verify and the last line says `OK`. If you have the full commit SHA from an independent trusted source, add `--source-digest "$sha" --signer-digest "$sha"` to the `gh` command with `sha` set to that commit.
 
 ## Ubuntu, Debian, Fedora
 

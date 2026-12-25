@@ -531,7 +531,7 @@ var commands = map[string]bool{"-h": true, "--help": true, "help": true, "versio
 	"web": true, "doctor": true, "agents": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
 	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "alert": true, "open": true,
 	"type": true, "gridtype": true, "shot": true, "peek": true, "play": true, "pause": true, "stop": true, "ff": true,
-	"rew": true, "pair": true, "test-screen": true, "message": true}
+	"rew": true, "pair": true, "test-screen": true, "demo": true, "message": true}
 
 // The words after a command that its line names: the bash beam's log_name lists
 var castSubs = map[string]bool{"play": true, "add": true, "pause": true, "resume": true, "toggle": true, "seek": true, "next": true, "prev": true, "jump": true, "restart": true, "remove": true, "move": true, "clear": true, "stop": true, "status": true, "quit": true, "resync": true, "watch": true, "--stdin": true, "--library": true, "--all": true}

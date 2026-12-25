@@ -242,11 +242,21 @@ func given(req *jsonv.Object) (contents []string) {
 	return contents
 }
 
+// othersWait is how long others waits to hear which app is on.
+const othersWait = 2 * time.Second
+
 // others is whether what's on the device is known to be another sender's: another app, or a video in the
 // media player that isn't one of these. YouTube's app goes on to another video by itself, so there, after
 // one of ours, it isn't known.
+//
+// It asks which app is on: one that has only just been opened may not have been told of.
 func others(ctx context.Context, c *castv2.Conn, ours []string) bool {
-	st := c.Receiver()
+	ask, enough := context.WithTimeout(ctx, othersWait)
+	defer enough()
+	st, err := c.GetStatus(ask)
+	if err != nil {
+		st = c.Receiver() // as the device last said
+	}
 	switch {
 	case st.TransportID == "" || st.AppID == castv2.Backdrop:
 		return false

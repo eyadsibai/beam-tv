@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // door is one listener, shared by those that need its address.
@@ -103,6 +104,12 @@ func (e *CannotListen) Unwrap() error { return e.Err }
 // one address and not all of them. The returned base is what the TV's links start with. done
 // lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	if demo := demomode.Active(); demo != nil {
+		host := demo.Endpoints().LGControl.Addr().String()
+		if facing != host || len(tv) != 1 || tv[0] != host {
+			return "", nil, demomode.ErrOutside
+		}
+	}
 	base, done, err = s.letTV(facing, tv)
 	return base, done, withHolder(err)
 }
@@ -152,6 +159,10 @@ func (s *Server) letTV(facing string, tv []string) (base string, done func(), er
 // open listens on an address, or counts one more user of it. The release
 // callback runs under s.mu and returns the last user's door for shutdown.
 func (s *Server) open(address string) (release func() *door, err error) {
+	demo := demomode.Active()
+	if demo != nil && (s.Port != 0 || address != demo.Endpoints().LGControl.Addr().String()) {
+		return nil, demomode.ErrOutside
+	}
 	d := s.doors[address]
 	if d == nil {
 		// This address alone, never every one of them
@@ -165,10 +176,20 @@ func (s *Server) open(address string) (release func() *door, err error) {
 			err = heldOnEveryAddress(address, port)
 		}
 		if err == nil {
-			l, err = net.Listen("tcp", net.JoinHostPort(address, strconv.Itoa(port)))
+			network := "tcp"
+			if demo != nil {
+				network = "tcp4"
+			}
+			l, err = net.Listen(network, net.JoinHostPort(address, strconv.Itoa(port)))
 		}
 		if err != nil {
 			return nil, &CannotListen{Address: address, Port: port, Err: err}
+		}
+		if demo != nil {
+			if err := demo.RegisterMedia(l.(*net.TCPListener)); err != nil {
+				l.Close()
+				return nil, err
+			}
 		}
 		if port == 0 {
 			s.boundPort.Store(int32(l.Addr().(*net.TCPAddr).Port))
@@ -189,6 +210,11 @@ func (s *Server) open(address string) (release func() *door, err error) {
 	return func() *door {
 		if d.users--; d.users == 0 {
 			delete(s.doors, address)
+			if demo != nil {
+				if err := demo.ClearMedia(d.listener.(*net.TCPListener)); err != nil {
+					s.log("WARN", "could not retire the demo media listener")
+				}
+			}
 			// Free the port before another caller can try to open the same address.
 			d.listener.Close()
 			return d

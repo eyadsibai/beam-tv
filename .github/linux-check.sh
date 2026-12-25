@@ -4,7 +4,7 @@ set -euo pipefail
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}
 sha=${1:?commit is required}
 tag=${2:?tag is required}
-required='["plan","checks","go","go-minimum","linux-app","raycast-tests","contract-go (other)","contract-go (caster-1)","contract-go (caster-2)","contract-one-loopback (other)","contract-one-loopback (caster-1)","contract-one-loopback (caster-2)","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
+required='["plan","checks","go (contracts)","go (rest)","go-minimum","linux-app","raycast-tests","contract-go (other)","contract-go (caster)","contract-one-loopback (other)","contract-one-loopback (caster)","e2e","distros (ubuntu:24.04)","distros (debian:stable)","distros (fedora:latest)","nix","test"]'
 
 # A repair runs this checker from the current workflow against an older tag.
 # Only tags containing the extension have a Raycast job. Fail if Git can't
@@ -12,6 +12,13 @@ required='["plan","checks","go","go-minimum","linux-app","raycast-tests","contra
 raycast=$(git ls-tree -d --name-only "$sha" -- raycast)
 if [[ -z $raycast ]]; then
   required=$(jq -c '. - ["raycast-tests"]' <<<"$required")
+fi
+
+# The same for the Go jobs, whose names and shards were others before #742 divided them anew
+workflow=$(git show "$sha:.github/workflows/ci.yml")
+if [[ $workflow != *'shard: ["contracts", "rest"]'* ]]; then
+  required=$(jq -c '. - ["go (contracts)","go (rest)","contract-go (caster)","contract-one-loopback (caster)"] +
+    ["go","contract-go (caster-1)","contract-go (caster-2)","contract-one-loopback (caster-1)","contract-one-loopback (caster-2)"]' <<<"$required")
 fi
 
 # The tag and CI workflows start together, so allow time for the check run to

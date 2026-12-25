@@ -129,3 +129,55 @@ func TestAMessageWithWakeStopped(t *testing.T) {
 		t.Errorf("shown after it was stopped: %q", s)
 	}
 }
+
+// Nor is a TV turned on that has refused the key here, for a message that nobody typed (#884).
+func TestAMessageWithWakeAfterARefusedKey(t *testing.T) {
+	h := newTV(t)
+	h.withMAC()
+	h.sim.Set(to{"forget": true, "pairing": "deny"})
+	h.Beam("tv", "key", "UP")
+	h.sim.Set(to{"power": "off"})
+	for _, cmd := range []string{"notify", "alert"} {
+		h.with(noWOL, "BEAM_NO_PAIRING=1").Beam(cmd, "--wake", "hello").Want(1, "", "beam: The TV isn't paired. On the computer, run: rimokon pair\n")
+	}
+	h.wantNoWake()
+}
+
+// A TV that has forgotten this computer is only known to have once it's on and shown the key. It asks
+// that once, and the next message neither turns it on nor has it ask, whoever sends it (#884): a
+// message doesn't wait for a yes.
+func TestAMessageWithWakeToATVThatForgot(t *testing.T) {
+	for _, cmd := range []string{"notify", "alert"} {
+		t.Run(cmd, func(t *testing.T) {
+			h := newTV(t)
+			h.withMAC()
+			h.sim.Set(to{"forget": true, "pairing": "deny", "power": "off"})
+			before := h.state().Prompts
+			p := h.wakes(cmd, "--wake", "hello")
+			h.sim.Set(to{"power": "on"})
+			p.Wait().Want(1, waking, notifyPair)
+			if n := h.state().Prompts - before; n != 1 {
+				t.Errorf("the first message: the TV asked %d times", n)
+			}
+			h.sim.Set(to{"power": "off"})
+			h.with(noWOL).Beam(cmd, "--wake", "hello").Want(1, "", notifyPair)
+			h.sim.Set(to{"power": "on"})
+			h.Beam(cmd, "--wake", "hello").Want(1, "", notifyPair)
+			h.Beam(cmd, "hello").Want(1, "", notifyPair)
+			if n := h.state().Prompts - before; n != 1 {
+				t.Errorf("after three more: the TV asked %d times", n)
+			}
+			if s := h.shown(); len(s) != 0 {
+				t.Errorf("shown: %q", s)
+			}
+			h.sim.Set(to{"pairing": "accept"})
+			if r := h.Beam("pair"); r.Code != 0 {
+				t.Fatalf("pair: %q", r.Err)
+			}
+			h.Beam(cmd, "--wake", "hello").Want(0, "", "")
+			if s := h.shown(); !slices.Equal(s, []string{"hello"}) {
+				t.Errorf("shown once it's paired: %q", s)
+			}
+		})
+	}
+}

@@ -35,14 +35,8 @@ func (l panelLook) has(words ...string) bool {
 // Omarchy's needs a desktop to be a layer of.
 func usePanel(t *testing.T, statuses map[string]string, presses []string, last string) (looks []panelLook, calls string) {
 	t.Helper()
-	qs, err := exec.LookPath("qs")
-	omarchy := os.Getenv("OMARCHY_PATH")
-	if omarchy == "" {
-		omarchy = "/usr/share/omarchy"
-	}
+	qs, omarchy, entries := omarchyShell(t)
 	ui := filepath.Join(omarchy, "shell", "Ui")
-	entries, uiErr := os.ReadDir(ui)
-	needQML(t, err == nil && uiErr == nil, "needs Quickshell and Omarchy's shell")
 	home := contract.New(t).Dir
 	link := func(from, to string) {
 		t.Helper()
@@ -203,4 +197,18 @@ func TestPanelPicksASpeakerBesideATV(t *testing.T) {
 	}
 	contains(t, calls, "-s =kitchen status --json\n", "-s =kitchen sonos pause\n")
 	excludes(t, calls, "vol ", "mute", " tv ")
+}
+
+// omarchyShell is where Quickshell and Omarchy are, with what's in its shell's Ui folder. Without
+// them the test is skipped, so one that keeps a record asks before its first subtest.
+func omarchyShell(t *testing.T) (qs, omarchy string, ui []os.DirEntry) {
+	t.Helper()
+	qs, err := exec.LookPath("qs")
+	omarchy = os.Getenv("OMARCHY_PATH")
+	if omarchy == "" {
+		omarchy = "/usr/share/omarchy"
+	}
+	ui, uiErr := os.ReadDir(filepath.Join(omarchy, "shell", "Ui"))
+	needQML(t, err == nil && uiErr == nil, "needs Quickshell and Omarchy's shell")
+	return qs, omarchy, ui
 }

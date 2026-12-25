@@ -21,7 +21,7 @@ type looked struct {
 	Texts, Buttons  []string
 	Switches, Boxes int
 	Bars            []float64
-	Keys, Groups    []struct{ Width, Height, Radius float64 }
+	Keys, Groups    []struct{ Width, Height, Radius, X, Y float64 } // where they are, in the window
 }
 
 // controls is the app with both windows open, on a TV and a caster whose words the test gives: what
@@ -34,13 +34,20 @@ type controls struct {
 
 func newControls(t *testing.T, env ...string) *controls {
 	t.Helper()
-	return newControlsWith(t, func(cast string) string { return cast }, env...)
+	return controlsWith(t, fakeStatus, func(cast string) string { return cast }, env...)
 }
 
-// newControlsWith has another caster.
-func newControlsWith(t *testing.T, change func(cast string) string, env ...string) *controls {
+// controlsOn is newControls with another status of the devices.
+func controlsOn(t *testing.T, status string, env ...string) *controls {
+	t.Helper()
+	return controlsWith(t, status, func(cast string) string { return cast }, env...)
+}
+
+// controlsWith is newControls with another status of the devices, and another caster.
+func controlsWith(t *testing.T, status string, change func(cast string) string, env ...string) *controls {
 	t.Helper()
 	s := &controls{newSmoke(t), map[string]int{}}
+	s.write("status.json", status, 0600)
 	s.copyApp()
 	says := func(who string) string {
 		return `n=0; while kill -0 $$ 2>/dev/null; do if [ -e "$HOME/` + who + `-$n" ]; then cat "$HOME/` + who + `-$n"; n=$((n+1)); else sleep 0.05; fi; done`
@@ -90,7 +97,10 @@ func (s *smoke) withLook() {
     function testLook(surface: string): string {
       let name = item => item.text || (item.tooltipText ? "tip: " + item.tooltipText : "") // a button without words goes by its tooltip
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
-      let shape = function(item, round) { return { width: item.width, height: item.height, radius: round.radius } }
+      let shape = function(item, round) {
+        let at = item.mapToItem(null, 0, 0)
+        return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y }
+      }
       let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
@@ -115,6 +125,12 @@ func (s *smoke) withLook() {
       let named = testAll(surface).filter(item => item.iconText !== undefined && name(item) === words)
       named.forEach(item => item.clicked())
       return named.length
+    }
+    function testAsk(): void { media.refresh() }
+    function testFill(surface: string, words: string): int {
+      let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)
+      boxes.forEach(box => box.text = words)
+      return boxes.length
     }
     function testDrag(surface: string, length: real, to: real, how: string): int {
       let bars = testAll(surface).filter(item => item.knobSize !== undefined && item.maximum === length)
@@ -385,7 +401,7 @@ func TestAVideoCanBeStartedOver(t *testing.T) {
 		{2470, []string{resume, word("playFromStart")}, []string{word("play")}, word("playFromStart"), "cast play --from-start --stdin"},
 	} {
 		t.Run(fmt.Sprint(c.position, " ", c.press), func(t *testing.T) {
-			s := newControlsWith(t, func(cast string) string {
+			s := controlsWith(t, fakeStatus, func(cast string) string {
 				const videos = `"size":1048576,"mtime":0}]`
 				if strings.Count(cast, videos) != 1 {
 					t.Fatal("not one list of videos")
