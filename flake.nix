@@ -156,47 +156,14 @@
                 ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''--set-default BEAM_APP_DIR "$out/share/beam-tv/apps/linux"''}
             done
 
-            # Tab completion (bash-completion loads a file per command, so each links to beam's)
-            bashc=$out/share/bash-completion/completions
-            install -Dm644 .local/share/bash-completion/completions/beam $bashc/beam
-            for t in $tools; do [ $t = beam ] || ln -s beam $bashc/$t; done
-            install -Dm644 .local/share/zsh/site-functions/_beam $out/share/zsh/site-functions/_beam
-            ln -s _beam $out/share/zsh/site-functions/_rimokon
-            for t in $tools; do
-              [ "$t" != rimokon ] || continue
-              install -Dm644 .config/fish/completions/$t.fish $out/share/fish/vendor_completions.d/$t.fish
-            done
-
-            ln -s beam.fish $out/share/fish/vendor_completions.d/rimokon.fish
-
-            share=$out/share/beam-tv
-            install -Dm644 -t $share/examples examples/config.toml
-            install -Dm644 -t $share/examples/scenes examples/scenes/*
-            # The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
-            skill=skills/rimokon/SKILL.md
-            [ -f "$skill" ] || skill=skills/beam/SKILL.md
-            install -Dm644 -t $share/skills/beam "$skill"
-            ln -s beam $share/skills/rimokon
-            ln -s beam-tv $out/share/rimokon
-            ln -s beam-tv $out/lib/rimokon
-            install -Dm644 -t $share/doc README.md LICENSE
+            # Tab completion, the examples and the agent skill; on Linux also the Omarchy plugin and
+            # the remote app. beam remote --window runs Quickshell (qs) from the PATH. It's not a
+            # dependency here: Quickshell is a whole Qt desktop toolkit, there already on Omarchy
+            # and other Quickshell desktops.
+            bash packaging/install-shared.sh $out nix${lib.optionalString stdenvNoCC.hostPlatform.isLinux " nix-linux"}
+            install -Dm644 -t $out/share/beam-tv/doc README.md LICENSE
 
             ${lib.optionalString stdenvNoCC.hostPlatform.isLinux ''
-              # The remote app: beam remote --window runs Quickshell
-              # (qs) from the PATH. Not a dependency here: Quickshell is a whole Qt desktop
-              # toolkit, there already on Omarchy and other Quickshell desktops.
-              mkdir -p $share/apps
-              cp -r apps/linux $share/apps/linux
-              ln -sfn ../../../../lib/beam-tv/bin/beam $share/apps/linux/open-window
-              desktop=.local/share/applications/rimokon.desktop
-              if [ -f "$desktop" ]; then
-                install -Dm644 "$desktop" $out/share/applications/rimokon.desktop
-              fi
-              # Omarchy bar plugin: per user, copied in by the user
-              mkdir -p $share/omarchy-plugin
-              plugin=.config/omarchy/plugins/eyad.rimokon
-              [ -d "$plugin" ] || plugin=.config/omarchy/plugins/eyad.beam
-              cp -r "$plugin"/. $share/omarchy-plugin/
               # systemd user units
               install -Dm644 -t $out/share/systemd/user \
                 examples/systemd/lgtv-devmode-renew.{service,timer} examples/systemd/rimokon-mpris.service

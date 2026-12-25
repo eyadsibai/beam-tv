@@ -1,0 +1,46 @@
+# The files and links that more than one kind of package puts in the same place, one a line:
+#
+#   PACKAGES KIND FROM TO
+#
+# PACKAGES are aur, nix (Linux and Mac), nix-linux, and deb-rpm (both).
+# KIND is file, tree (each file of a folder, not its links) or link (FROM is what the link says).
+# FROM is in this checkout, TO under the package's /usr or Nix's $out.
+#
+# install-shared.sh installs these for the AUR and Nix. deb-rpm's are written into
+# linux/nfpm.yaml, with whole paths in the links, by a test:
+#   RIMOKON_GOLDEN=write go -C core test ./internal/ci -run TestSharedFiles
+# What only one package has, or has in a place of its own, is in that package's own file, and
+# Homebrew's formula has all of its files itself.
+# core/internal/ci/shared_files_test.go says what each package must have: change it too.
+
+# Tab completion: bash-completion loads a file per command, so each links to beam's
+aur,nix,deb-rpm        file .local/share/bash-completion/completions/beam share/bash-completion/completions/beam
+aur,nix,deb-rpm        link beam share/bash-completion/completions/rimokon
+aur,nix,deb-rpm        link beam share/bash-completion/completions/cast
+aur,nix,deb-rpm        link beam share/bash-completion/completions/dlna
+aur,nix-linux,deb-rpm  link beam share/bash-completion/completions/tv-screen
+aur,nix,deb-rpm        file .config/fish/completions/beam.fish share/fish/vendor_completions.d/beam.fish
+aur,nix,deb-rpm        file .config/fish/completions/cast.fish share/fish/vendor_completions.d/cast.fish
+aur,nix,deb-rpm        file .config/fish/completions/dlna.fish share/fish/vendor_completions.d/dlna.fish
+aur,nix-linux,deb-rpm  file .config/fish/completions/tv-screen.fish share/fish/vendor_completions.d/tv-screen.fish
+aur,nix,deb-rpm        link beam.fish share/fish/vendor_completions.d/rimokon.fish
+# (Debian has another folder for zsh, so nfpm.yaml has the .deb's and the .rpm's itself)
+aur,nix                file .local/share/zsh/site-functions/_beam share/zsh/site-functions/_beam
+aur,nix                link _beam share/zsh/site-functions/_rimokon
+
+# The remote app (a Quickshell app), with a link for key bindings from before remote --window
+aur,nix-linux,deb-rpm  file .local/share/applications/rimokon.desktop share/applications/rimokon.desktop
+aur,nix-linux          tree apps/linux share/beam-tv/apps/linux
+aur,nix-linux          link ../../../../lib/beam-tv/bin/beam share/beam-tv/apps/linux/open-window
+# Omarchy bar plugin: per user, copied in by the user
+aur,nix-linux          tree .config/omarchy/plugins/eyad.rimokon share/beam-tv/omarchy-plugin
+
+aur,nix                file examples/config.toml share/beam-tv/examples/config.toml
+aur,nix                tree examples/scenes share/beam-tv/examples/scenes
+# The agent skill, for AI agents to drive Beam (copy it into the agent's skills folder)
+aur,nix                file skills/rimokon/SKILL.md share/beam-tv/skills/beam/SKILL.md
+aur,nix                link beam share/beam-tv/skills/rimokon
+
+# The folders keep their old name, and have the new one as a link
+aur,nix                link beam-tv share/rimokon
+aur,nix                link beam-tv lib/rimokon
