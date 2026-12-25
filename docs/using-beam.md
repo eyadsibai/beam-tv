@@ -169,6 +169,21 @@ expire on access.
 
 These commands leave saved resume positions alone.
 
+### Cast local music
+
+```sh
+rimokon cast song.mp3
+rimokon cast ~/Music/album
+rimokon cast --folder ~/Music/album/track2.m4a
+rimokon cast pause
+rimokon cast seek 0:30
+rimokon cast next
+```
+
+Local music has the same queue, controls and resume position as video, also on [several TVs](#one-video-on-several-tvs). A folder gives its video and music files, track 2 before track 10, without hidden files or subfolders. MP3, and AAC in M4A, go to the TV as they are, with the cover that's in them. Raw AAC, FLAC, WAV, Ogg, Opus, AIFF and WMA are converted to stereo MP3 with ffmpeg on the way, and `--transcode` does that to any file.
+
+The TV is told that it's sound, with the file's name as its title. Whether it shows the title or the cover, and whether it goes on to the next track with its screen off, is up to the TV. Subtitles are for video only.
+
 ### One video on several TVs
 
 A broadcast plays one video, a file or a link, on several TVs at once, whatever their make:

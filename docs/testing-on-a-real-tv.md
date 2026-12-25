@@ -125,6 +125,7 @@ With the TV in standby, check that it stays asleep. Restore the initial state.
 | Do | You should see or hear | Put back |
 |---|---|---|
 | `rimokon cast <a video of yours>` | It plays smoothly, the whole picture fits, and the sound matches the lips | `rimokon cast stop`: the app from before comes back |
+| `rimokon cast <an album of MP3, M4A and FLAC files>` | Each track plays as sound only, with its title and cover where the TV shows them. Pause, resume, seek, next and prev work, also on the converted FLAC. Note what the TV refuses, gaps between tracks, and whether an LG with its screen off goes on to the next track | `rimokon cast stop`, and turn the screen back on if needed |
 | `rimokon cast 'https://www.youtube.com/watch?v=LXb3EKWsInQ'` (4K60) | Smooth motion, no stutter, colours as on YouTube; `rimokon cast status` counts up | `rimokon cast stop` |
 | `rimokon vol up`, then `rimokon vol down` | The TV's volume bar, and the sound one step louder, then back | `rimokon vol <what it was>` |
 | `rimokon notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |

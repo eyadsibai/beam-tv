@@ -117,6 +117,7 @@ HDMI-CEC), speakers and casting.
   rimokon message --clear     end this TV's message early
   rimokon message --save <png>  save a local full-screen message preview (FFmpeg with libass)
   rimokon cast <file|dir|url>...  play videos on the TV, with subtitles, in a queue that resumes
+                              local music files and album folders use the same queue
   rimokon cast --plan [--json] <file> [--to A,B | --all]
                               preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)

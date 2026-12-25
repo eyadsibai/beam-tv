@@ -161,6 +161,9 @@ func (v *Sent) FilePath() string {
 }
 
 func (v *Sent) StreamPath(at, n int) string {
+	if v.Convert.Music {
+		return fmt.Sprintf("/stream/%s/audio.mp3?t=%d&n=%d", v.token, at, n)
+	}
 	ext := "mkv"
 	if v.Convert.MP4 {
 		ext = "mp4"
@@ -179,9 +182,10 @@ func (v *Sent) SubsPath(ext string, at float64) string {
 }
 
 var mediaMIME = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
-	".webm": "video/webm", ".ts": "video/mp2t", ".avi": "video/x-msvideo"}
+	".webm": "video/webm", ".ts": "video/mp2t", ".avi": "video/x-msvideo",
+	".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
 
-// MIME is a video file's type, by its name.
+// MIME is a media file's type, by its name.
 func MIME(path string) string {
 	_, ext := py.Splitext(path)
 	if m := mediaMIME[py.Lower(ext)]; m != "" {

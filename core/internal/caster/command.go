@@ -402,14 +402,14 @@ func (c *command) expand(targets []string, piped int, folder, library bool) (src
 		st, err := os.Stat(p)
 		switch {
 		case err == nil && st.IsDir():
-			found := FolderVideos(p)
+			found := FolderMedia(p)
 			if len(found) == 0 {
-				return nil, 0, nil, fmt.Errorf("no videos in %s", what)
+				return nil, 0, nil, fmt.Errorf("no videos or music in %s", what)
 			}
 			srcs = append(srcs, found...)
 		case err == nil && st.Mode().IsRegular():
 			if folder {
-				found := FolderVideos(filepath.Dir(p))
+				found := FolderMedia(filepath.Dir(p))
 				if at := slices.Index(found, p); at >= 0 {
 					start = len(srcs) + at
 					srcs = append(srcs, found...)
