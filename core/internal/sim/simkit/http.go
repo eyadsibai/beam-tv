@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
@@ -163,10 +164,18 @@ type Server struct {
 	closeWait time.Duration // 0: the constant's
 }
 
-// Listen takes a TCP port for Serve.
+// Listen takes a TCP port for Serve. One that was just closed may still be held for a moment, by a
+// program that another test is starting, so it waits a little for a port that's taken.
 func Listen(host string, port int) (net.Listener, error) {
-	return net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
+	for end := time.Now().Add(listenWait); ; time.Sleep(5 * time.Millisecond) {
+		l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
+		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(end) {
+			return l, err
+		}
+	}
 }
+
+const listenWait = 300 * time.Millisecond
 
 // Serve serves routes on l, over TLS when cert isn't nil.
 func (s *Server) Serve(l net.Listener, cert *tls.Certificate, routes Routes) {

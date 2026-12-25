@@ -292,6 +292,13 @@ type statusJSON struct {
 		SleepAt    *int   `json:"sleep_at"`
 		SleepIn    *int   `json:"sleep_in"`
 		Playing    *int   `json:"playing"`
+		KindName   string `json:"kind_name"`
+		CanCast    bool   `json:"can_cast"`
+		CanKeys    bool   `json:"can_keys"`
+		CanType    bool   `json:"can_type"`
+		CanYouTube bool   `json:"can_youtube"`
+		CanSearch  bool   `json:"can_youtube_search"`
+		CanLevel   bool   `json:"can_level"`
 	} `json:"tv"`
 	Speaker speakerJSON     `json:"speaker"`
 	Screen  json.RawMessage `json:"screen"`
@@ -301,6 +308,7 @@ type statusJSON struct {
 	TVs []struct {
 		ID      string `json:"id"`
 		Kind    string `json:"kind"`
+		CanCast bool   `json:"can_cast"`
 		Host    string `json:"host"`
 		Speaker string `json:"speaker"`
 		Sonos   string `json:"sonos"`
@@ -328,11 +336,13 @@ func (h *home) status(s speakerJSON) *statusJSON {
 	tv := &j.TV
 	tv.ID, tv.Backend, tv.Reachable, tv.Power, tv.App = "living", "lg", true, "Active", liveTV
 	tv.AppName, tv.AppBuiltin, tv.On, tv.Volume = "Live TV", "liveTv", true, 12
+	tv.KindName, tv.CanCast, tv.CanKeys, tv.CanType, tv.CanYouTube, tv.CanSearch, tv.CanLevel = "LG webOS", true, true, true, true, true, true
 	j.Speaker, j.Sonos, j.Setup.Configured, j.Scenes = s, s, true, []string{}
 	j.Screen = contract.InactiveScreenJSON()
 	j.TVs = append(j.TVs, struct {
 		ID      string `json:"id"`
 		Kind    string `json:"kind"`
+		CanCast bool   `json:"can_cast"`
 		Host    string `json:"host"`
 		Speaker string `json:"speaker"`
 		Sonos   string `json:"sonos"`
@@ -340,7 +350,7 @@ func (h *home) status(s speakerJSON) *statusJSON {
 		Default bool   `json:"default"`
 		SleepAt *int   `json:"sleep_at"`
 		SleepIn *int   `json:"sleep_in"`
-	}{ID: "living", Kind: "lg", Host: h.tvHost, Speaker: h.link, Sonos: h.link, Current: true, Default: true})
+	}{ID: "living", Kind: "lg", CanCast: true, Host: h.tvHost, Speaker: h.link, Sonos: h.link, Current: true, Default: true})
 	for _, k := range [][2]string{{"arc", "sonos"}, {"den", "heos"}, {"study", "musiccast"}, {"upstairs", "musiccast"}} {
 		j.Speakers = append(j.Speakers, speakerEntry{ID: k[0], Kind: k[1], Host: loopback, Current: k[0] == s.ID})
 	}

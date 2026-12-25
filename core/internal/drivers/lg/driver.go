@@ -25,7 +25,7 @@ func init() {
 	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true,
 		Ports: []int{3001, 3000}, LatePlayer: true,
 		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
-		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
+		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
 		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true,
 		Players:  []string{"com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo"},
 		HDMIApps: []string{"com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"}})
@@ -90,16 +90,16 @@ const screenLit = "the screen was off: turned it on"
 // lightScreen turns on the screen of a TV that answers in Screen Off: false when it
 // doesn't answer at once (2 s to connect, 6 s in all, or ctx's end), isn't paired, or
 // isn't in Screen Off. Like peekForeground, it doesn't connect without a key the TV took
-// in the last week (keyFresh). A saved key the TV has forgotten since makes it show its
-// pairing prompt, as any command would; register(true) hangs up at the TV's first word
-// rather than wait for it (SSAP can't check a key otherwise).
+// in the last week, or with one it has refused (keyRecentlyTaken). A saved key the TV has
+// forgotten since makes it show its pairing prompt that once; register(true) hangs up at the
+// TV's first word rather than wait for it (SSAP can't check a key otherwise).
 func (d *Driver) lightScreen(ctx context.Context) bool {
 	if d.conf.host == "" {
 		return false
 	}
 	if keyfile, err := d.conf.keyFile(); err != nil {
 		return false
-	} else if st, err := os.Stat(keyfile); err != nil || time.Since(st.ModTime()) >= keyFresh {
+	} else if !keyRecentlyTaken(keyfile, d.conf.host) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
@@ -122,7 +122,7 @@ func (d *Driver) lightScreen(ctx context.Context) bool {
 		open = true
 		mu.Unlock()
 		defer tv.close()
-		if err := tv.register(true); err != nil {
+		if err := tv.register(context.WithoutCancel(ctx), true); err != nil {
 			done <- false
 			return
 		}

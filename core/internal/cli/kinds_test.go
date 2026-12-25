@@ -357,14 +357,14 @@ func TestWhatThePlayerAndThePageHearOfEachKind(t *testing.T) {
 		remote, asked bool
 		page          web.Kind
 	}{
-		{"lg", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
-		{"samsung", true, true, web.Kind{Apps: true, YouTube: true}},
-		{"androidtv", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
-		{"chromecast", false, false, web.Kind{YouTube: true}},
-		{"dlna", false, false, web.Kind{}},
+		{"lg", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}},
+		{"samsung", true, true, web.Kind{Apps: true, YouTube: true, Cast: true}},
+		{"androidtv", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}},
+		{"chromecast", false, false, web.Kind{YouTube: true, Cast: true}},
+		{"dlna", false, false, web.Kind{Cast: true}},
 		{"cec", true, false, web.Kind{Pipe: true}},
-		{"", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}}, // an LG, when nothing says it
-		{"toaster", false, false, web.Kind{}},                             // a kind that nobody knows
+		{"", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}}, // an LG, when nothing says it
+		{"toaster", false, false, web.Kind{Cast: true}},                               // a kind that nobody knows
 	} {
 		config := ""
 		if c.kind != "" {

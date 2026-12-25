@@ -46,6 +46,7 @@ final class Store: ObservableObject {
     @Published var tvID = ""
     @Published var tvKind = ""
     @Published var reachable = false
+    @Published var notPaired = false  // the TV answers, but doesn't take keys from this Mac
     @Published var tvOn = false
     @Published var power = ""
     @Published var screenOff = false  // an LG TV in Screen Off: on, the panel dark (the switch turns it off)
@@ -143,6 +144,7 @@ final class Store: ObservableObject {
         if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
         if !loaded { return "Looking for the TV…" }
+        if notPaired { return "Not paired: run rimokon pair" }
         if !reachable { return "Can't reach the TV" }
         if !tvOn { return "Off" }
         if screenOff { return "On · screen off" }
@@ -276,6 +278,7 @@ final class Store: ObservableObject {
         tvEndpoint = tv.str("endpoint")
         wakeTarget = tv.str("wake_target")
         reachable = tv.bool("reachable")
+        notPaired = tv["paired"] as? Bool == false
         power = tv.str("power")
         screenOff = tv.bool("screen_off")
         // sleep_at is the deadline itself; sleep_in was sampled before the TV answered

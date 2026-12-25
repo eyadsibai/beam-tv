@@ -170,21 +170,21 @@ func TestScriptsSeeNoChange(t *testing.T) {
 }
 
 // lostOf is what a script that reads JSON would miss: fields that went or have another value. A new
-// field is no change to it. ok is false when they aren't both JSON.
+// field is no change to it. ok is false when they aren't both JSON, or differ around it: other
+// commands on the line may say something before and after.
 func lostOf(was, now string) (lost []string, ok bool) {
 	split := func(text string) (v any, rest string, ok bool) {
 		head, out, _ := strings.Cut(text, "\nstdout: ")
 		out, err, _ := strings.Cut(out, "\nstderr: ")
-		return v, head + err, json.Unmarshal([]byte(out), &v) == nil
+		from, to := strings.IndexAny(out, "[{"), strings.LastIndexAny(out, "]}")
+		if from < 0 || to < from {
+			return nil, "", false
+		}
+		ok = json.Unmarshal([]byte(out[from:to+1]), &v) == nil
+		return v, strings.Join([]string{head, out[:from], out[to+1:], err}, "\x00"), ok
 	}
-	parse := func(text string) (v any) {
-		_, out, _ := strings.Cut(text, "\nstdout: ")
-		out, _, _ = strings.Cut(out, "\nstderr: ")
-		json.Unmarshal([]byte(out), &v)
-		return v
-	}
-	_, restA, okA := split(was)
-	_, restB, okB := split(now)
+	a, restA, okA := split(was)
+	b, restB, okB := split(now)
 	if !okA || !okB || restA != restB {
 		return nil, false
 	}
@@ -219,7 +219,7 @@ func lostOf(was, now string) (lost []string, ok bool) {
 			}
 		}
 	}
-	walk("", parse(was), parse(now))
+	walk("", a, b)
 	return lost, true
 }
 
@@ -253,9 +253,16 @@ func TestLostOf(t *testing.T) {
 		{`{"screen": []}`, `{"screen": null}`, 1},
 		{`{"screen": {"on": true}}`, `{"screen": {"on": false}}`, 1},
 		{`{"screen": {"on": true}}`, `{"screen": {}}`, 1},
+		{"off\n{\"on\": true}\non", "off\n{\"on\": true, \"new\": 1}\non", 0}, // of three commands
+		{"off\n{\"on\": true}\non", "off\n{\"new\": 1}\non", 1},
 	} {
 		if lost, ok := lostOf(said(c.was), said(c.now)); !ok || len(lost) != c.lost {
 			t.Errorf("%s, now %s: lost %q, %t", c.was, c.now, lost, ok)
+		}
+	}
+	for _, now := range []string{`{"on": true}`, "of\n{\"on\": true}\non", "off\n{\"on\": true}\nno", "off\non"} {
+		if _, ok := lostOf(said("off\n{\"on\": true}\non"), said(now)); ok {
+			t.Errorf("%q: taken for the same around the JSON", now)
 		}
 	}
 }

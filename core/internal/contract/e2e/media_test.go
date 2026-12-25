@@ -179,7 +179,7 @@ func TestWebTVsNeedsTheToken(t *testing.T) {
 	status, body := webRequest(t, port, "GET", "/tvs", token, nil)
 	want(t, status, 200)
 	want(t, body.(map[string]any)["data"].(map[string]any)["tvs"], []any{
-		map[string]any{"name": tvName, "kind": "lg", "current": true},
+		map[string]any{"name": tvName, "kind": "lg", "current": true, "can_cast": true},
 	})
 	// Even on a wrong token, use a loopback URL: no test asks Beam to
 	// access an external address if the token guard breaks.

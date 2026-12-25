@@ -106,23 +106,26 @@ func (d *Driver) notifyAt(ctx context.Context, host string, direct bool, savedKe
 
 var errMessageNotPaired = device.Errorf(device.ErrNotPaired, "not paired with the TV; pair it first with rimokon pair")
 
-// messageKey is the key to register with at host: "" when there's none to be had.
-func messageKey(host string, savedKeyFile func() (string, error)) (string, error) {
+// messageKey is the key to register with at host, and its file: "" when there's none to be had.
+// One the TV has refused is as good as none, whoever sends the message: it doesn't wait for a yes.
+func messageKey(host string, savedKeyFile func() (string, error)) (keyfile, key string, err error) {
 	if strings.ContainsAny(host, "/@?#") {
-		return "", device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
+		return "", "", device.Errorf(device.ErrCantDo, "the TV's configured host isn't an address; no notification sent")
 	}
-	keyfile, err := savedKeyFile()
-	if err != nil {
-		return "", errMessageNotPaired
+	if keyfile, err = savedKeyFile(); err != nil {
+		return "", "", errMessageNotPaired
 	}
-	key, _ := pair.Load(keyfile)
-	return key, nil
+	key, _ = pair.Load(keyfile)
+	if key != "" && pair.NotPaired(keyfile, key, host) {
+		return "", "", errMessageNotPaired
+	}
+	return keyfile, key, nil
 }
 
 // messageAt calls use on a connection made with the saved key, with the TV's name and its power
 // state ("" when it doesn't say).
 func (d *Driver) messageAt(ctx context.Context, host string, direct bool, savedKeyFile func() (string, error), needsKey bool, use func(tv *TV, name, power string) error) error {
-	key, err := messageKey(host, savedKeyFile)
+	keyfile, key, err := messageKey(host, savedKeyFile)
 	if err != nil {
 		return err
 	}
@@ -160,7 +163,7 @@ func (d *Driver) messageAt(ctx context.Context, host string, direct bool, savedK
 	}
 
 	pairCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	err = tv.registerSavedKey(pairCtx, key)
+	err = tv.registerSavedKey(pairCtx, keyfile, key)
 	cancel()
 	if err != nil {
 		// Never wait for a second registration reply or save a replacement
@@ -220,7 +223,7 @@ func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(strin
 		keyFile := func() (string, error) { return d.conf.keyFileWithMove(!direct) }
 		err = d.atMessageHost(wait, direct, func(host string) error {
 			power = "off"
-			if key, err := messageKey(host, keyFile); err != nil {
+			if _, key, err := messageKey(host, keyFile); err != nil {
 				return err
 			} else if key == "" {
 				return errMessageNotPaired
@@ -307,9 +310,12 @@ func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(strin
 // registerSavedKey gives webOS only the saved key. The first response
 // must acknowledge exactly that key. A read or notification is never permission to pair, to
 // accept a replacement key, or to rewrite the pairing file.
-func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
+func (tv *TV) registerSavedKey(ctx context.Context, keyfile, savedKey string) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !pair.MayAsk(ctx) && pair.NotPaired(keyfile, savedKey, tv.host) {
+		return errNotPaired
 	}
 	stop := context.AfterFunc(ctx, tv.ws.Abort)
 	defer stop()
@@ -337,6 +343,7 @@ func (tv *TV) registerSavedKey(ctx context.Context, savedKey string) error {
 		return errNotPaired
 	case "response":
 		if payloadOf(msg).Get("pairingType") == "PROMPT" {
+			pair.Refused(keyfile, savedKey, tv.host)
 			return errNotPaired
 		}
 		fallthrough

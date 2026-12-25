@@ -246,5 +246,5 @@ func webRunsAt(host string, port int) bool {
 // webKind is what beam web's page needs to know of a kind of TV: an LG when nothing says it.
 func webKind(kind string) web.Kind {
 	about := device.About(cmp.Or(kind, config.DefaultKind))
-	return web.Kind{Pipe: about.QuickPipe, Apps: about.OpensApps, YouTube: about.YouTube}
+	return web.Kind{Pipe: about.QuickPipe, Apps: about.OpensApps, YouTube: about.YouTube, Cast: !about.NoNetwork}
 }

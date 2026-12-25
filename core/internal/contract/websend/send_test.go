@@ -362,7 +362,7 @@ func TestWhatCastSaysWhenItFails(t *testing.T) {
 func TestTheTVsAndThePreflight(t *testing.T) {
 	w := newWeb(t)
 	w.request("GET", "/tvs", extension, w.token, nil).want(t, 200, `{"ok":true,"error":"","data":{
-	    "tvs":[{"name":"living","kind":"lg","current":true},{"name":"bedroom","kind":"androidtv","current":false}],"pinned":""}}`)
+	    "tvs":[{"name":"living","kind":"lg","current":true,"can_cast":true},{"name":"bedroom","kind":"androidtv","current":false,"can_cast":true}],"pinned":""}}`)
 	r := w.request("OPTIONS", "/cast", extension, "", nil)
 	r.want(t, 204, "")
 	for header, want := range map[string]string{"Access-Control-Allow-Origin": extension,

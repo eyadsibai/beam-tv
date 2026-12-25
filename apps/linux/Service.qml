@@ -60,9 +60,17 @@ Item {
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
+  // What the TV can do, as Rimokon says it. An older Rimokon says only the TV's kind: older is what that meant.
+  function tvCan(what, older) { return tv["can_" + what] === undefined ? older : tv["can_" + what] === true }
+  readonly property bool tvCasts: tvCan("cast", tv.backend !== "cec")
+  readonly property bool tvTypes: tvCan("type", tv.backend === "lg" || tv.backend === "androidtv")
+  readonly property bool tvYouTube: tvCan("youtube", tv.backend !== "dlna" && tv.backend !== "cec")
+  readonly property bool tvSearchesYouTube: tvCan("youtube_search", tv.backend === "lg")
+  // Those of the TVs that a video can be sent to
+  readonly property var castableTvs: tvs.filter(function(t) { return t.can_cast === undefined ? t.kind !== "cec" : t.can_cast })
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
   // without one, the volume can only step up and down.
-  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
+  readonly property bool volumeLevel: hasSonos || tvCan("level", tv.backend !== "cec") || (tv.volume !== undefined && tv.volume !== null)
   // The wireless screen streaming counts as something answering (missedPolls)
   readonly property bool screenActive: screen.active === true
   readonly property bool anyReachable: tvReachable || sonosReachable || screenActive
@@ -278,7 +286,7 @@ Item {
     }
     statusProcess.forTarget = target
     statusProcess.forSpeaker = pickedSpeaker
-    statusProcess.command = beam(askedSpeaker().concat(["status", "--json"]))
+    statusProcess.command = beam(askedSpeaker().concat(["status", "--json", "--remote-controls"]))   // an older Rimokon ignores the last
     statusProcess.running = true
   }
   property bool _refreshAgain: false
@@ -311,6 +319,29 @@ Item {
     appsProcess.running = true
   }
 
+  // The TV's inputs, offered while one of them is on it: `status --remote-controls` says when
+  // (contextual), and an older Rimokon never does. The list is asked for by a press, and gone once
+  // the TV or what's on it is another.
+  property var contextual: ({})
+  readonly property bool offersInputs: canControlTV && !speakerMode && target !== "" && contextual.target === target
+    && (contextual.controls || []).some(function(c) { return c.action === "inputs" && c.enabled === true })
+  property var inputs: []
+  onOffersInputsChanged: closeInputs()
+  onTargetChanged: closeInputs()
+  function closeInputs() { inputs = []; inputsProcess.wanted = false }
+  function toggleInputs() {
+    if (inputs.length || inputsProcess.wanted) { closeInputs(); return }
+    if (!offersInputs) return
+    inputsProcess.wanted = true
+    if (inputsProcess.running) return   // the answer to an earlier press, let go since
+    inputsProcess.forTarget = target
+    inputsProcess.command = beam(["tv", "input", "--json"])
+    inputsProcess.running = true
+  }
+  function chooseInput(input) {
+    if (offersInputs && run(["tv", "input", "--exact", input.id], strings.t("service.action.input").arg(input.label || input.id), "app")) closeInputs()
+  }
+
   // Migration requires user action; ordinary status errors retain the polling cadence.
   // Display localized messages without copying private stderr.
   function statusFailure(code) {
@@ -340,6 +371,7 @@ Item {
       return
     }
     tv = parsed.tv || {}
+    contextual = parsed.contextual || {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
     // No TV was named when the app started (none was set up): stay on the first one named
@@ -922,6 +954,25 @@ Item {
         root.apps = Array.isArray(parsed.apps) ? parsed.apps : []
         root._appsChecked = parsed.checked === true
       } catch (e) {}
+    }
+  }
+
+  Process {
+    id: inputsProcess
+    property string forTarget: ""
+    property bool wanted: false   // false once the list is closed: a late answer isn't shown
+    stdout: StdioCollector { id: inputsOut; waitForEnd: true }
+    stderr: StdioCollector { id: inputsErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code !== 0) root.logFailure(command, code, "")
+      if (!wanted) return
+      wanted = false
+      if (forTarget !== root.target) { Qt.callLater(root.toggleInputs); return }   // asked of the TV before
+      let rows = null
+      try { rows = JSON.parse(inputsOut.text) } catch (e) {}
+      root.inputs = code === 0 && Array.isArray(rows) ? rows.filter(function(i) { return i && typeof i.id === "string" && i.id !== "" }) : []
+      if (root.inputs.length === 0)
+        root.holdError(code !== 0 && String(inputsErr.text || "").trim().split("\n").pop() || strings.t("service.noInputs"))
     }
   }
 

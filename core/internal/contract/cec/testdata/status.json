@@ -14,7 +14,14 @@
     "muted": false,
     "sleep_at": null,
     "sleep_in": null,
-    "playing": null
+    "playing": null,
+    "kind_name": "HDMI-CEC",
+    "can_cast": false,
+    "can_keys": true,
+    "can_type": false,
+    "can_youtube": false,
+    "can_youtube_search": false,
+    "can_level": false
   },
   "speaker": {
     "id": "",
@@ -34,6 +41,7 @@
     {
       "id": "desk",
       "kind": "cec",
+      "can_cast": false,
       "host": "auto",
       "speaker": "",
       "sonos": "",

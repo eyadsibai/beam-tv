@@ -28,7 +28,7 @@ func TestTranslation_TheRemoteWakesTheTVOnlyFromTheSwitchOrOnceOnOpening(t *test
 
 func TestTranslation_SearchOnTheTVSendsTheSearchOnStdinForAnLGTVOnly(t *testing.T) {
 	remote := appQML(t, "RemoteWindow")
-	contains(t, remote, `readonly property bool searchesOnTv: svc.tv.backend === "lg"`,
+	contains(t, remote, `readonly property bool searchesOnTv: svc.tvSearchesYouTube`,
 		"readonly property bool canSearchOnTv: searchesOnTv && ", "Qt.ShiftModifier) && win.canSearchOnTv")
 	contains(t, qmlFunction(t, remote, "searchOnTv"), "if (!canSearchOnTv || !svc.canControlTV) return",
 		`restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)`, "leaveTextBox()")
