@@ -17,6 +17,7 @@ import (
 // they did when they went by its brand: testdata/kinds.txt was recorded then. An older Rimokon says
 // only the brand, and gets the same windows. RIMOKON_GOLDEN=write records it again.
 func TestTheWindowsShowWhatEachKindOfTVCanDo(t *testing.T) {
+	needQuickshell(t) // or each kind is skipped, and the record is empty
 	type object = map[string]any
 	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
 	table, older := kindtable.New(kinds...), kindtable.New(kinds...)
