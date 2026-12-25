@@ -275,6 +275,8 @@ func TestBrowse_Positions(t *testing.T) {
 		want       float64
 	}{
 		{object{item: object{"pos": 1234, "dur": 6960}}, 1234}, {object{item: object{"pos": 1234.5, "dur": 0}}, 1234},
+		{object{item: object{"pos": 1234, "dur": 6960, "server": "jf-1"}}, 1234}, {object{item: object{"pos": 1234, "dur": 6960, "server": "another"}}, 600},
+		{object{item: object{"pos": 0, "dur": 6960, "server": "jf-1", "watched": true}}, 0},
 		{object{item: object{"pos": 29, "dur": 6960}}, 0}, {object{item: object{"pos": 6901, "dur": 6960}}, 0},
 		{object{}, 600}, {object{item: 5}, 600}, {object{item: object{"pos": "x"}}, 600}, {[]string{item}, 600},
 	} {
