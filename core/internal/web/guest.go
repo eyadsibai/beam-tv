@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -351,7 +350,7 @@ func (q *request) guest() {
 		q.refuseGuest(why)
 		return
 	}
-	if from := q.Header.Get("Origin"); from != "" && from != "http://"+q.Host {
+	if from := q.Header.Get("Origin"); from != "" && !q.ownPage(from) {
 		q.refuse(403, "only the guest page can send this")
 		return
 	}
@@ -381,26 +380,13 @@ func (q *request) guest() {
 	q.answer(a)
 }
 
-// guestBody is the JSON object in the request, as post reads it.
+// guestBody is the request's body, for a guest or the owner: nothing may be in the address.
 func (q *request) guestBody() (object, []byte, bool) {
-	ctype, _, _ := strings.Cut(q.Header.Get("Content-Type"), ";")
-	if strings.TrimSpace(ctype) != "application/json" || q.URL.RawQuery != "" {
+	if q.URL.RawQuery != "" {
 		q.refuse(415, "send JSON")
 		return nil, nil, false
 	}
-	data, err := io.ReadAll(io.LimitReader(q.Body, maxBody+1))
-	if err != nil {
-		panic(http.ErrAbortHandler)
-	}
-	if len(data) > maxBody {
-		q.refuse(413, "too large")
-		return nil, nil, false
-	}
-	body, ok := parseBody(data)
-	if !ok {
-		q.refuse(400, "bad JSON")
-	}
-	return body, data, ok
+	return q.body()
 }
 
 // ---------- on the TV ----------

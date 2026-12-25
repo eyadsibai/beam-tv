@@ -642,6 +642,64 @@ func (e *emulator) ui() []uiNode {
 	return nil
 }
 
+// openSearchField opens the home screen's search, with its text field in focus.
+func (e *emulator) openSearchField() {
+	e.t.Helper()
+	e.goHome()
+	e.shell("input keyevent KEYCODE_SEARCH")
+	var field uiNode
+	if !waitUntil(10*time.Second, func() bool {
+		for _, n := range e.ui() {
+			if n.Class == "android.widget.EditText" {
+				field = n
+				return true
+			}
+		}
+		return false
+	}) {
+		e.t.Fatal("no text field after SEARCH")
+	}
+	bounds := regexp.MustCompile(`\d+`).FindAllString(field.Bounds, -1)
+	if len(bounds) != 4 {
+		e.t.Fatal("invalid input field bounds")
+	}
+	e.shell(fmt.Sprintf("input tap %d %d", (integer(e.t, bounds[0])+integer(e.t, bounds[2]))/2, (integer(e.t, bounds[1])+integer(e.t, bounds[3]))/2))
+	e.wait("search editor to have focus", 20*time.Second, func() bool {
+		return slices.ContainsFunc(e.ui(), func(n uiNode) bool { return n.Class == "android.widget.EditText" && n.Focused == "true" })
+	})
+}
+
+func (e *emulator) fieldHas(text string) bool {
+	return slices.ContainsFunc(e.ui(), func(n uiNode) bool {
+		return n.Class == "android.widget.EditText" && strings.Contains(n.Text, text)
+	})
+}
+
+// throughADB gives e's commands settings of their own, with network debugging on: the emulator's ADB port is
+// the one after its console's. The checked settings and the kept pairing stay as they are.
+func (e *emulator) throughADB() {
+	e.t.Helper()
+	dir, err := os.MkdirTemp(e.home, "adb-")
+	must(e.t, err)
+	e.t.Cleanup(func() { must(e.t, os.RemoveAll(dir)) })
+	console, err := strconv.Atoi(strings.TrimPrefix(e.identity.serial, "emulator-"))
+	must(e.t, err)
+	from, to := filepath.Join(e.home, "config/beam"), filepath.Join(dir, "beam")
+	must(e.t, os.MkdirAll(filepath.Join(to, "keys"), 0o700))
+	for _, name := range []string{"config.toml", "keys/androidtv-cert.pem", "keys/androidtv-key.pem"} {
+		data, err := os.ReadFile(filepath.Join(from, name))
+		must(e.t, err)
+		if name == "config.toml" { // [tv.emulator] is the last table (validateConfig: the only one)
+			data = append(bytes.TrimRight(data, "\n"), fmt.Sprintf("\nadb = true\nadbport = %d\n", console+1)...)
+		}
+		must(e.t, os.WriteFile(filepath.Join(to, name), data, 0o600))
+	}
+	must(e.t, os.Symlink(e.adb, filepath.Join(dir, "adb")))
+	e.beamEnv = append(slices.Clone(e.beamEnv), "XDG_CONFIG_HOME="+dir, "ADB_SERVER_SOCKET=tcp:127.0.0.1:5037",
+		"PATH="+filepath.Dir(e.beam)+":"+dir)
+	e.t.Cleanup(func() { e.adbRun("disconnect", fmt.Sprintf("127.0.0.1:%d", console+1)) })
+}
+
 type focusIdentity struct{ Resource, Text, Bounds string }
 
 func focusedNode(nodes []uiNode) (focusIdentity, bool) {

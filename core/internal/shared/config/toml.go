@@ -96,7 +96,7 @@ func environmentKey(key string) bool {
 			return false
 		}
 	}
-	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER", "BEAM_STARTED"}, key)
+	return !slices.Contains([]string{"BEAM_BIN", "BEAM_IMPL", "BEAM_CAST_IMPL", "BEAM_CEC_VIVID", "BEAM_NO_CORE", "BEAM_WEB_NO_CORE", "BEAM_SCENES", "BEAM_SCENE_TV", "BEAM_SCENE_WORDS", "BEAM_SLEEP_FIRING", "BEAM_IN_SLEEP_TIMER", "BEAM_STARTED"}, key)
 }
 
 // IsUsersVariable says whether an environment variable is one that people set, not one of a
