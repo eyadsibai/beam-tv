@@ -298,16 +298,18 @@ func TestRendererTimeoutKeepsFirewallAdvice(t *testing.T) {
 	}
 }
 
-func TestRendererDirectReadWithDiscoveryOff(t *testing.T) {
+// With discovery off, Rimokon looks for no TV it wasn't given the address of. One in the settings is still
+// asked for its player, whether or not it has been cast to before: that request goes to its address alone.
+func TestRendererWithDiscoveryOff(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("BEAM_NO_DISCOVERY", "1")
-	// A named host is outside the numeric loopback exception for test
-	// discovery. The simulator itself still listens only on loopback.
+	// A name, as only a numeric loopback address is let through while discovery is off. It leads to this computer.
 	const host = "localhost"
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	if _, err := FindPlayer(ctx, host, 0); !errors.Is(err, ErrDiscoveryTimeout) {
-		t.Fatalf("expected no search without a hint, got %v", err)
+	ctx, asked := Insist(ctx)
+	if _, err := FindPlayer(ctx, host, 0); err == nil || asked.Load() == 0 {
+		t.Fatalf("the TV wasn't asked for its player: %d requests, %v", asked.Load(), err)
 	}
 	const desc = `<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><UDN>uuid:local</UDN><serviceList><service><serviceType>` + AVT + `</serviceType><controlURL>/av</controlURL></service></serviceList></device></root>`
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
