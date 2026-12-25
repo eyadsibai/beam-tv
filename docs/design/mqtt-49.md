@@ -1,8 +1,8 @@
 # Home Assistant through MQTT (#49)
 
-**Proposed, not approved**
+**Approved.** The initial bridge uses Home Assistant MQTT entities, explicit exports, a foreground command and an optional Linux user unit. Broker connections require verified TLS except for explicitly enabled plaintext over loopback. State omits media links and titles. One-shot commands are best effort. The client is Eclipse Paho Go v1.5.1 (EDL-1.0), pinned and vendored. URL casting and wireless screen control stay out of this phase. See [the setup guide](../using-beam.md#home-assistant).
 
-This proposal would let users opt in to sharing Rimokon's configured TVs, speakers, scenes and casting state with Home Assistant. The existing CLI and remotes continue to work independently.
+Users can opt in to sharing Rimokon's configured TVs, speakers, scenes and casting state with Home Assistant. The existing CLI and remotes continue to work independently.
 
 ## What Home Assistant would see
 
@@ -34,7 +34,7 @@ The issue proposes casting a URL through an automation. Keep this separately ena
 
 Use a local MQTT broker and sealed Go contracts with TV/speaker simulators. In a hosted Home Assistant fixture, show native discovery entities, an explicit TV power-on and a named scene reaching exactly the selected simulator. Test linked and speaker-only homes, unknown state, invalid commands and wrong targets, device/scene changes, stale retained messages, restart/reconnect, broker authentication and certificate failure, duplicate delivery, offline command discard, and secret redaction. Measure polling overhead alongside the existing bar/remote cases. Real-device checks belong to the lead's separate acceptance.
 
-## Decisions for the maintainer
+## Original recommendations
 
 1. **Entity shape.** Approve native MQTT devices made of supported entities now? I recommend this and leaving a custom media-player integration for a later decision.
 2. **Export and service.** I recommend explicit per-device/scene export, a dedicated broker ACL and opt-in Linux user service, with verified TLS by default. Approve a local-only plaintext exception?

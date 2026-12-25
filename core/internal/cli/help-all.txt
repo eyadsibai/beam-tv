@@ -170,6 +170,8 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               and for the wireless screen, once it has been used
   rimokon <scene>             run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
   rimokon scenes              list scenes
+  rimokon mqtt [review|install|remove|withdraw]
+                              share selected controls with Home Assistant over MQTT
   rimokon mpris               show TV playback and casting as a media player (MPRIS), so
                               media keys and the desktop's player widget control the TV
   rimokon palette             search rooms, apps and scenes on Linux (Quickshell)

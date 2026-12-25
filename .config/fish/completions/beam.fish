@@ -412,6 +412,8 @@ complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player f
 complete -c beam -n __beam_needs_command -a palette -d 'Search saved rooms, apps and scenes on Linux'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
+complete -c beam -n __beam_needs_command -a mqtt -d 'Share selected controls with Home Assistant'
+complete -c beam -n '__beam_at mqtt 0' -a 'review install remove withdraw'
 complete -c beam -n __beam_needs_command -a agents -d 'Install the Rimokon skill for AI agents'
 complete -c beam -n '__beam_at agents 0' -a 'install status remove'
 complete -c beam -n '__beam_at agents; and contains -- (__beam_args)[2] install remove' -a 'claude codex gemini opencode shared claude-desktop cursor vscode'

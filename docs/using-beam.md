@@ -652,6 +652,86 @@ systemctl --user daemon-reload && systemctl --user enable --now rimokon-mpris.se
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
 
+### Home Assistant
+
+`rimokon mqtt` connects to your broker. It publishes discovery records for
+Home Assistant and observes only the devices you choose. It runs until you
+press Ctrl-C. Other commands work with the bridge stopped.
+
+1. Set up each TV or speaker first. Save it by name with a fixed address and
+   finish pairing. A speaker on its own works too.
+2. In Home Assistant, enable MQTT discovery with the standard `homeassistant`
+   prefix. Use a trusted broker. Give Rimokon its own account. Someone who
+   can publish commands can control the exported devices.
+3. Beside `config.toml`, create `mqtt.json` with mode 600. Replace these
+   examples with your broker login and exact saved names. Keep the login
+   out of command arguments. For just one speaker, keep only its entry.
+
+```json
+{
+  "broker": "mqtts://broker.example:8883",
+  "username": "bridge-user",
+  "password": "replace-in-the-private-file",
+  "export": [
+    {"kind": "tv", "name": "den", "apps": ["Netflix"]},
+    {"kind": "speaker", "name": "bar"},
+    {"kind": "scene", "name": "movie", "tv": "den"}
+  ]
+}
+```
+
+4. Run `rimokon mqtt review`. This checks the names and saves approval
+   locally, without connecting. Check the printed list. Run `rimokon mqtt`
+   and look for the devices under the MQTT integration. To test, change
+   a speaker level and check its observed state. To stop, press Ctrl-C.
+
+Use a broker certificate trusted by the system and valid for the host.
+For a broker on this computer only, `"broker": "mqtt://127.0.0.1:1883"`
+with `"local_plaintext": true` permits a plain connection. Keep the file
+private even on loopback. Rimokon opens no MQTT listener.
+
+**What gets shared.** Discovery includes names and the allowed options.
+Rimokon sends observed state on changes, checking about every 30 seconds
+and after a command. Unanswered readings become unavailable. Depending on
+the driver, controls include power, volume, mute, allowed apps and speaker
+transport. A linked speaker has its own audio controls when you export it.
+A receiver reports its native dB level without a percentage slider.
+Rimokon casts expose playback and timing, with pause, resume and stop tied
+to the observed movie. Titles, file names, links and device addresses stay
+out of the published state.
+
+Apps are an exact list. Omit `apps` for read-only app status. A scene runs
+on the TV you name. Export every TV or speaker its actions use. Review the
+scene file first. Its actions can include power, audio, transport and app
+changes. A scene can stop partway. Commands are single actions, never a
+shell or a way to send a link. Use QoS 0 with retain off and the current
+command topic from discovery. Command topics change after reconnect. A
+lost reply does not mean it is safe to repeat a scene.
+
+**Access.** Grant the bridge write access to its own discovery records
+(`homeassistant/COMPONENT/INSTALLATION_…/config`), availability and state
+under `rimokon/INSTALLATION/`. Give it read access to `homeassistant/status`
+and its own command topics. Give Home Assistant the reverse rights. Find
+the installation ID in the private `mqtt/discovery.json` in Rimokon's
+state directory after review. Limit command writers to the trusted
+controller. A broker forwards a live publication to current subscribers
+even when its sender also requests retention. Never retain a command.
+
+**Change or remove.** Stop the bridge before editing. After an export,
+pairing or scene changes, run `rimokon mqtt review` again and restart.
+The next connection clears obsolete records. To delete everything from
+the broker, stop the bridge and run `rimokon mqtt withdraw` with the old
+broker and credentials before moving to another broker or deleting the
+state folder. It clears only this installation's retained records. If it
+fails, keep the credentials and retry. Stopping alone marks it offline.
+
+**Optional Linux user service.** After review, `rimokon mqtt install` writes
+a unit. To start it on login, run `systemctl --user daemon-reload` and
+`systemctl --user enable --now rimokon-mqtt.service`. To remove it, run
+`systemctl --user disable --now rimokon-mqtt.service`, withdraw if wanted,
+then run `rimokon mqtt remove` and `systemctl --user daemon-reload`. Rimokon
+leaves an edited unit in place.
+
 ### Casting web links
 
 For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. If segments on a different host require the same cookie, playback will still fail. Rimokon keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.

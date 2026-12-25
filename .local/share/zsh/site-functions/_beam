@@ -215,7 +215,7 @@ _beam_main() {
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
     'palette:search saved rooms, apps and scenes on Linux'
-    'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
+    'mqtt:share selected controls with Home Assistant' 'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
     'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
@@ -301,6 +301,8 @@ _beam_main() {
     firewall) (( n == 1 )) && compadd remove ;;
     menu) (( n == 1 )) && compadd install remove ;;
     web) compadd -- --port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke ;;
+    mqtt)
+      if (( n == 1 )); then compadd review install remove withdraw; fi ;;
     agents)
       if (( n == 1 )); then compadd install status remove
       elif [[ $words[i+1] == install || $words[i+1] == remove ]]; then

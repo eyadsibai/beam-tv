@@ -127,18 +127,18 @@ func (r *inventoryRow) askTV(ctx context.Context, d *config.Dict) {
 	}
 }
 
-func (r *inventoryRow) askSpeaker(ctx context.Context, d *config.Dict) {
+func (r *inventoryRow) askSpeaker(ctx context.Context, d *config.Dict) *device.ReceiverStatus {
 	conf, ok := speakerOf(d)
 	if !ok {
-		return
+		return nil
 	}
 	conf, err := follow.Speaker(ctx, conf, false)
 	if err != nil {
-		return // another speaker's answer isn't this one's
+		return nil // another speaker's answer isn't this one's
 	}
 	sp, err := device.OpenSpeaker(conf)
 	if err != nil {
-		return
+		return nil
 	}
 	st, _ := sp.Status(ctx)
 	out := device.Inventory{Reachable: st.Answered.Volume || st.Answered.Mute || st.Answered.Playback}
@@ -152,6 +152,7 @@ func (r *inventoryRow) askSpeaker(ctx context.Context, d *config.Dict) {
 		out.Playback = st.Playback
 	}
 	r.observe(out)
+	return st.Receiver
 }
 
 func statusInventory(ctx context.Context, settings *config.Dict) inventoryResult {
