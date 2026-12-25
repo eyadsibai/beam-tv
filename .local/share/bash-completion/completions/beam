@@ -34,7 +34,7 @@ _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a 
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu web agents mcp youtube test-screen message"
+  videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu web agents mcp youtube test-screen message present"
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
@@ -217,6 +217,9 @@ _beam() {
     explain) ((n == 1)) && _beam_reply "--json" ;;
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
+    present)
+      if ((n == 1)); then _beam_reply "$(_beam_tvs)"
+      elif ((n == 2)); then _beam_reply_lines "$(compgen -d -- "$_beam_cur")"; fi ;;
     test-screen) _beam_reply "--panel-care" ;;
     message)
       case ${COMP_WORDS[COMP_CWORD-1]} in
@@ -278,12 +281,15 @@ _beam() {
       fi ;;
     library)
       if ((n == 1)); then
-        _beam_reply "add list remove search recent"
+        _beam_reply "add list remove search recent browse discover"
       else
         case ${COMP_WORDS[i+1]}:${COMP_WORDS[COMP_CWORD-1]} in
           *:--library|remove:remove) _beam_reply "$(_beam_libraries)" ;;
-          add:add) _beam_reply "jellyfin plex" ;;
-          *:--name|*:--user|*:--limit) ;;
+          add:add) _beam_reply "jellyfin plex dlna" ;;
+          discover:discover) _beam_reply "dlna" ;;
+          discover:dlna) _beam_reply "--json" ;;
+          *:--offset|*:--container|*:--name|*:--user|*:--limit) ;;
+          browse:*) _beam_reply "--library --json --container --offset --limit" ;;
           add:*) if ((n > 3)); then  # --user and --api-key are Jellyfin's
                    if [[ ${COMP_WORDS[i+2]} == jellyfin ]]; then _beam_reply "--name --user --api-key"; else _beam_reply "--name"; fi
                  fi ;;

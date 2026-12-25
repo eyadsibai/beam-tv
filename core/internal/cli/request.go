@@ -116,6 +116,12 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 	}
 	s := snapshot.Values
 	b.settings = s
+	// The presentation owns an exact target and reads the address only from
+	// the saved record. Prefix matching and an environment default must not change it.
+	if len(words) > 0 && words[0] == "present" {
+		b.words = words
+		return nil, b.present(ctx, words[1:], s)
+	}
 	words = b.takeTVsName(words, s)
 	if code, done := b.withoutTV(ctx, words); done {
 		return nil, code

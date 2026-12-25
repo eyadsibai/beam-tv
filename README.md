@@ -32,6 +32,7 @@
 A *rimokon* (リモコン) is what people in Japan call a remote control. This one runs on your computer. It finds the TVs and speakers on your home network and talks to them directly: there's no cloud service in between.
 
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
+- **Local photo presentations** use `rimokon present living_room ~/Photos/album` to show PNG and JPEG pages on one explicitly named TV. Step through the photos from the terminal. See [photo presentations](docs/using-beam.md#present-local-photos).
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
 - **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
@@ -150,6 +151,7 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
+- **A [DLNA media server](docs/using-beam.md#from-a-dlna-media-server)** such as a NAS. Choose a folder in Cast or find a video with `rimokon library search`. Tested with a simulator.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `rimokon cast --transcode movie.mkv` converts it anyway.
 - Use `rimokon seek 0:30` to jump to thirty seconds. After an LG TV wakes, Rimokon allows time for its casting renderer and audio controls to become ready.
 
