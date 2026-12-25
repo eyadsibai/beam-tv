@@ -170,6 +170,9 @@ func (p *queuePlayer) Status() status {
 		Set("position", int(position)).Set("duration", int(p.on.length)).
 		Set("mode", p.on.mode).Set("subtitles", p.on.subs).Set("resumed_from", p.on.resumed).
 		Set("via", p.tv.via).Set("queue", queue)}
+	if p.tv.name != "" && cur.Src != "" { // which TV has it: a remote can be for another
+		st.State.Set("tv", p.tv.name)
+	}
 	if p.attempt != nil && p.attempt.video.live() {
 		st.State.Set("live", true)
 	}

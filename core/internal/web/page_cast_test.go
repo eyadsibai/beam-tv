@@ -42,6 +42,9 @@ show({ state: "stopped", title: "a.mp4", message: "Lost the TV" });
 show({});
 show({ state: "error", title: "<img src=x>", message: "<img src=x onerror=alert(1)>", group: [{ name: "<b>", state: "error", message: "<i>" }] });
 show(radio);
+showCast({ state: "playing", title: "a.mp4", tv: "living_room" }, "bedroom"); out.push(card().state);
+showCast({ state: "error", title: "a.mp4", tv: "living_room" }, "bedroom"); out.push(card().state);
+showCast({ state: "playing", title: "a.mp4", tv: "bedroom" }, "bedroom"); out.push(card().state);
 showCast(failed); writes = 0; $("now-why").textContent; const before = $("now-why");
 const set = Object.getOwnPropertyDescriptor(E.prototype, "textContent").set; let again = 0;
 Object.defineProperty(before, "textContent", { get() { return this.own; }, set(v) { again++; set.call(this, v); } });
@@ -84,6 +87,7 @@ console.log(JSON.stringify(out));
 		 "time": "", "bar": false, "toggle": "Try again", "buttons": "toggle", "tvs": ["<b> error: <i>"]},
 		{"state": "Casting", "title": "Radio", "why": "", "failed": false,
 		 "time": "Live", "bar": false, "toggle": "Pause", "buttons": "prev toggle next stop", "tvs": []},
+		"Casting on living room", "Couldn't play on living room", "Casting",
 		0]`), &want); err != nil {
 		t.Fatal(err)
 	}

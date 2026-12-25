@@ -98,7 +98,7 @@ Preview a saved scene with `rimokon -t =NAME activity SCENE --plan`. Start it wi
 | List recent plays | `rimokon cast recent --json`. Recording is off by default. Enable it only on request with `rimokon cast recent enable`. `rimokon cast recent disable` stops recording. Add `--purge` only when asked to erase the list. |
 | Continue a playing file or library video on a second TV | `rimokon -t =FROM move =TO`. Ask for both exact saved names. The second must be on and idle. A lost stop reply means to check both TVs before retrying. Queue order is `rimokon cast move N M`. |
 | Pause / seek / next in what's cast | `rimokon cast pause`, `rimokon cast resume`, `rimokon seek 1:02:30` or `rimokon seek 0:30`, `rimokon cast seek +30`, `rimokon cast next`. With `"waiting": true` in `rimokon cast status --json` the queue is paused before a video that hasn't started: a jump is refused until `rimokon cast resume` |
-| What's playing | `rimokon status`, and `rimokon cast status --json` for a cast; on an Android TV with network debugging, `rimokon tv playing --json` (title, state, position) |
+| What's playing | `rimokon status`, and `rimokon cast status --json` for a cast (`"tv"` names the TV it's on); on an Android TV with network debugging, `rimokon tv playing --json` (title, state, position) |
 | Jump to 42:00 in what the TV app plays | `rimokon tv seek 42:00` (Android TV with network debugging; best effort, by fast-forward steps: if it says it fell short, tell the user where it got to) |
 | Screenshot of the TV | `rimokon shot FILE.png` (LG, or Android TV with network debugging) |
 | Movie night (a scene) | `rimokon <scene>` (names from `rimokon scenes`; read it first, see below) |

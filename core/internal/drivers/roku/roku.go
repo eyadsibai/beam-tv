@@ -75,6 +75,7 @@ func init() {
 		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
 		YouTube: true, WakeOnLAN: true, ControlOnly: true, NoLevel: true, TypesText: true, ConfirmEndpoint: true,
 		MissingAppList: "the Roku didn't list its installed channels",
+		HDMIApps:       []string{"tvinput.hdmi1", "tvinput.hdmi2", "tvinput.hdmi3", "tvinput.hdmi4"},
 		ScreenLabels:   map[string]string{"home": "Home", "tvinput.dtv": "Live TV", "tvinput.cvbs": "AV"},
 	})
 }
@@ -308,6 +309,17 @@ func (s *session) PowerOn(ctx context.Context) (bool, error) {
 	r, err := s.currentReceiver(ctx)
 	return r.On(), err
 }
+
+// ConnectedEndpoint is the address of the Roku that answered, which can be another than the saved one.
+func (s *session) ConnectedEndpoint() string {
+	reached, _ := s.reached.Load().(string)
+	if reached == "" {
+		return ""
+	}
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(s.base, "http://"))
+	return net.JoinHostPort(reached, port)
+}
+
 func (s *session) PollEvery() time.Duration { return 2 * time.Second }
 
 func (s *session) Power(ctx context.Context, on bool) error {
