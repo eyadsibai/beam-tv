@@ -154,6 +154,7 @@
   "remote.status.setup": "شغّل rimokon setup",
   "remote.status.noTV": "لا يوجد تلفاز. شغّل rimokon setup",
   "remote.status.connecting": "جارٍ الاتصال…",
+  "remote.status.notPaired": "غير مقترن: شغّل rimokon pair",
   "remote.status.off": "التلفاز مطفأ (%1)",
   "remote.status.offUnreachable": "التلفاز مطفأ",
   "remote.status.on": "التلفاز يعمل",

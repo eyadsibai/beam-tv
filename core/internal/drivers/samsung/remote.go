@@ -1,6 +1,7 @@
 package samsung
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
@@ -31,6 +32,7 @@ var clientName = base64.StdEncoding.EncodeToString([]byte("Beam"))
 
 // How long things may take (vars, for the tests).
 var (
+	clock = time.Now
 	// dialWait is how long the connection itself may take.
 	dialWait = 10 * time.Second
 	// Without a token the TV may take longer to decide whether to ask.
@@ -206,9 +208,14 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		}
 	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
-		if token == "" && !pair.MayAsk(ctx) {
-			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+	}
+	if !pair.MayAsk(ctx) {
+		if err := s.d.wouldAsk(ctx, tokenFile, token, h); err != nil {
+			return nil, err
 		}
+	}
+	if pair.IsOverAgain(ctx) && pair.WaitForSilent(tokenFile, token, h, clock()) {
+		return nil, &remoteErr{errNoWord, "it said nothing the last time"}
 	}
 	rimokonlog.NoteSecret(token)
 	c, issued, err := s.connectRemote(ctx, h, saysNothing, token, tokenFile)
@@ -255,7 +262,22 @@ func (s *session) connectRemote(ctx context.Context, h string, saysNothing bool,
 	}
 	c := &channel{conn: conn, link: keypress.NewLink(conn.NetConn()), msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
+	began := time.Now()
 	issued, err := s.handshake(ctx, c, wait, tokenFile)
+	if s.pairInto == "" { // (a pairing does it itself)
+		switch {
+		case saysNo(err):
+			pair.Refused(tokenFile, token, h)
+		case err == nil && cmp.Or(issued, token) != "":
+			pair.Taken(tokenFile)
+		case err == nil:
+			s.d.noteLetIn(ctx, tokenFile, h)
+		case errors.Is(err, device.ErrRefused):
+			pair.Answered(tokenFile)
+		case errors.Is(err, errNoWord) && pair.IsOverAgain(ctx) && time.Since(began) >= connectWait:
+			s.d.noteSilent(ctx, tokenFile, token, h)
+		}
+	}
 	if err != nil {
 		c.conn.Abort()
 		return nil, "", err

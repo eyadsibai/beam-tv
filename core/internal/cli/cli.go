@@ -212,6 +212,7 @@ func isScene(word string) bool {
 // run is one command line, in four steps: which words are the command, an answer that needs no
 // settings, what the settings say it's for, and doing it.
 func (b *beam) run(ctx context.Context, args []string) int {
+	ctx = b.nobodyTyped(ctx, nil) // for what is answered before the settings are read too (alert)
 	words, ok := b.commandLine(args)
 	if !ok {
 		return 2

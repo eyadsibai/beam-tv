@@ -70,6 +70,7 @@ type TV struct {
 	port          string    // the TV's TLS port, 3001 (tests change it)
 	began         time.Time // when it began to connect
 	forcePair     bool
+	shown         string // the saved key it was shown, if any
 	ws            *ws.Conn
 	link          *keypress.Link // what's on its way on ws
 	n             int
@@ -310,7 +311,7 @@ func (tv *TV) registerWithin(ctx context.Context, quiet bool) error {
 		return err
 	}
 	stop := context.AfterFunc(ctx, tv.ws.Abort)
-	err := tv.register(quiet)
+	err := tv.register(ctx, quiet)
 	stop()
 	if stopErr := ctx.Err(); stopErr != nil {
 		return stopErr
@@ -356,14 +357,18 @@ func registrationPayload() map[string]any {
 
 // register pairs, or shows the saved key. Quiet registration stops on the first
 // reply if the saved key is refused, without waiting for a pairing prompt.
-func (tv *TV) register(quiet bool) error {
+func (tv *TV) register(ctx context.Context, quiet bool) error {
 	payload := registrationPayload()
 	keyfile, err := tv.conf.keyFile()
 	if err != nil {
 		return err
 	}
 	if data, err := os.ReadFile(keyfile); err == nil && !tv.forcePair {
-		payload["client-key"] = py.Strip(string(data))
+		tv.shown = py.Strip(string(data))
+		if !pair.MayAsk(ctx) && pair.NotPaired(keyfile, tv.shown, tv.host) {
+			return errNotPaired
+		}
+		payload["client-key"] = tv.shown
 	} else if quiet {
 		return errNotPaired
 	}
@@ -390,9 +395,6 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 			break
 		}
 		if msg == nil {
-			if quiet {
-				return errNotPaired
-			}
 			return device.Wrap(device.ErrUnreachable, "", errLost{tv.readErr})
 		}
 		if msg.Get("type") == "registered" {
@@ -400,23 +402,34 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 			if err := pair.Save(keyfile, key); err != nil {
 				return fmt.Errorf("can't save the pairing key: %v", err)
 			}
+			pair.Taken(keyfile)
 			return nil
 		}
-		if quiet {
+		prompts := py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT"
+		if prompts && tv.shown != "" {
+			pair.Refused(keyfile, tv.shown, tv.host)
+		}
+		if quiet && prompts {
 			return errNotPaired
 		}
 		if msg.Get("type") == "error" {
 			said := py.Str(msg.Get("error"))
+			if quiet && (strings.HasPrefix(said, "401 ") || strings.HasPrefix(said, "403 ")) {
+				return errNotPaired
+			}
 			var why error
 			if strings.HasPrefix(said, "403 ") { // "403 User denied access"
 				why = device.ErrPairDenied
 			}
 			return device.Wrap(device.ErrRefused, "pairing refused: "+said, why)
 		}
-		if py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT" {
+		if prompts {
 			prompted = device.ErrPairPromptTimeout
 			fmt.Fprintln(tv.stderr(), "Accept the pairing prompt on the TV...")
 		}
+	}
+	if quiet { // it never asked: it's slow, or starting
+		return device.Errorf(device.ErrNoAnswer, "the TV doesn't say whether this computer is paired")
 	}
 	return device.Wrap(device.ErrNotPaired, "pairing prompt not accepted on the TV (timed out)", prompted)
 }

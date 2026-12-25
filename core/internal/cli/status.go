@@ -50,7 +50,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			defer wg.Done()
 			var err error
 			tvStatus, err = c.tvStatusResult(ctx, &lines, io.Discard)
-			reachable, notPaired = err == nil, errors.Is(err, device.ErrNotPaired)
+			reachable, notPaired = err == nil, tvStatus.NotPaired || errors.Is(err, device.ErrNotPaired)
 		}()
 		go func() {
 			defer wg.Done()

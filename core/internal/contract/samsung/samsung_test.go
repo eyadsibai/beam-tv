@@ -166,6 +166,9 @@ func (h *home) tokens() map[string]string {
 	must(h.t, err)
 	all := map[string]string{}
 	for _, f := range files {
+		if strings.HasSuffix(f.Name(), ".said") { // what the TV said to a token (pair.Refused), and none
+			continue
+		}
 		all[f.Name()] = h.read("config/beam/keys/" + f.Name())
 	}
 	return all
