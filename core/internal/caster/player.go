@@ -444,10 +444,10 @@ const noJump = " didn't take the jump"
 
 // heldJump begins what status says of a jump that waited until the video plays, or of the place to resume
 // from, when the TV refused it then. It's said until the next command, or the end of the video (#782).
+const heldJump = "The TV" + noJump + " to "
+
 // lostPlace begins what it says, for as long, of a place that a file isn't gone on from.
 const lostPlace = "The file isn't the one that was stopped at "
-
-const heldJump = "The TV" + noJump + " to "
 
 func saysHeldJump(message string) bool {
 	return strings.HasPrefix(message, heldJump) || strings.HasPrefix(message, lostPlace)
