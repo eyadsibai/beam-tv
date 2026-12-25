@@ -95,7 +95,7 @@ fi`)
 		t.Fatal(err)
 	}
 	args := []string{"-parse-as-library", "-o", h.Path("bin", "volume-pipe-test")}
-	for _, file := range []string{"Shell.swift", "Pin.swift", "ActionError.swift", "SpeakerOutput.swift", "ComingUp.swift", "Store.swift", "RemoteSession.swift"} {
+	for _, file := range []string{"Shell.swift", "Child.swift", "LineProcess.swift", "BeamLog.swift", "Pin.swift", "ActionError.swift", "SpeakerOutput.swift", "ComingUp.swift", "Store.swift", "RemoteSession.swift"} {
 		args = append(args, contract.Repo("macos", "Sources", "Beam", file))
 	}
 	args = append(args, contract.Repo("macos", "Tests", "VolumePipeTests", "VolumePipeTests.swift"))

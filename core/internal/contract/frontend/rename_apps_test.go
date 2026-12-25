@@ -60,7 +60,7 @@ func TestRimokonAppIdentityBridge(t *testing.T) {
 }
 
 func TestMacStateBridgeChecksForContent(t *testing.T) {
-	source := read(t, "macos", "Sources", "Beam", "Shell.swift")
+	source := read(t, "macos", "Sources", "Beam", "BeamLog.swift")
 	_, body, ok := strings.Cut(source, "static func stateDirectory(base: String) -> String {")
 	body, _, end := strings.Cut(body, "\n    }")
 	if !ok || !end || !strings.Contains(body, "contentsOfDirectory") || !strings.Contains(body, "!entries.isEmpty") {
