@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
-	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -134,18 +133,17 @@ func playerControl(ctx context.Context, host string, port int) (string, error) {
 			out <- readPlayer(short, host, old.Location, addrs)
 		}()
 	}
-	if discover.Allowed(host) {
-		out := make(chan playerResult, 1)
-		normal = out
-		go func() {
-			loc, err := searchDescription(ctx, host, AVT, port, addrs)
-			if err != nil {
-				out <- playerResult{err: err}
-				return
-			}
-			out <- readPlayer(ctx, host, loc, addrs)
-		}()
-	}
+	// Also with discovery off: this asks a TV at an address Rimokon was given, and looks for no other.
+	out := make(chan playerResult, 1)
+	normal = out
+	go func() {
+		loc, err := searchDescription(ctx, host, AVT, port, addrs)
+		if err != nil {
+			out <- playerResult{err: err}
+			return
+		}
+		out <- readPlayer(ctx, host, loc, addrs)
+	}()
 	why := fmt.Errorf("%s %w", host, ErrDiscoveryTimeout)
 	for direct != nil || normal != nil {
 		select {
