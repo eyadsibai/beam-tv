@@ -4,6 +4,8 @@ package setup
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -305,7 +307,21 @@ quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}
 // at an address when it's told to.
 func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 	eachKnown(t, func(t *testing.T, k knownKind) {
-
+		t.Run("new", func(t *testing.T) { // no command has been sent yet: setup has saved who it is
+			if k.port == 8080 {
+				t.Skip("setup takes a MusicCast's port for 80, which a simulator can't have here")
+			}
+			h := newHome(t)
+			h.macs(knownOld, knownMAC)
+			ended(t, h.setup([]contract.Device{k.device(knownOld, k.id)}, nil))
+			known, _ := filepath.Glob(h.Path("state/*/known/" + k.kind + ".*.json"))
+			if len(known) == 0 {
+				t.Fatalf("it isn't known; the config is %q", h.conf())
+			}
+			if who, _ := os.ReadFile(known[0]); !strings.Contains(string(who), knownMAC) || !strings.Contains(string(who), k.id) {
+				t.Errorf("known as %s", who)
+			}
+		})
 		t.Run("moved", func(t *testing.T) {
 			h, _ := knownHome(t, k, "")
 			h.macs(knownNew, knownOther) // on another network card, say
