@@ -149,11 +149,12 @@ func TestOthers(t *testing.T) {
 		then        func(h *helper, d *casttest.Device)
 		want        bool
 	}{
-		"ours":             {load: loadOurs, given: file},
-		"theirs":           {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { shows(d, "http://h/theirs") }, want: true},
-		"nothing any more": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { set(d, func() { d.Session, d.State = 0, "" }) }},
-		"the idle screen":  {load: loadOurs, given: file, then: launch(castv2.Backdrop)},
-		"another app":      {load: loadOurs, given: file, then: launch(castv2.YouTubeApp), want: true},
+		"ours":                         {load: loadOurs, given: file},
+		"theirs":                       {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { shows(d, "http://h/theirs") }, want: true},
+		"nothing any more":             {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { set(d, func() { d.Session, d.State = 0, "" }) }},
+		"the idle screen":              {load: loadOurs, given: file, then: launch(castv2.Backdrop)},
+		"another app":                  {load: loadOurs, given: file, then: launch(castv2.YouTubeApp), want: true},
+		"another app, not told of yet": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) { d.Launch(castv2.YouTubeApp) }, want: true},
 		"no answer, theirs as last said": {load: loadOurs, given: file, then: func(h *helper, d *casttest.Device) {
 			shows(d, "http://h/theirs")
 			h.until(`"content": "http://h/theirs"`)
