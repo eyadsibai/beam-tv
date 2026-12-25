@@ -59,8 +59,8 @@ func readManifest(path, broker string) (manifest, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return manifest{Installation: strings.ToLower(rand.Text()), Broker: broker}, nil
 	}
-	if err != nil {
-		return manifest{}, err
+	if err != nil { // not mqtt.json, which the same words are about
+		return manifest{}, fmt.Errorf("%s, the record of the last review: %w. If it's damaged, delete it and run rimokon mqtt review", filepath.Base(path), err)
 	}
 	if m.Broker != broker {
 		if len(m.Topics) != 0 {

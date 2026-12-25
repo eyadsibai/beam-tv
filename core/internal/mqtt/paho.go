@@ -122,11 +122,17 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 	s.client = paho.NewClient(opts)
 	token := s.client.Connect()
 	if wait(ctx, token) != nil {
+		answered := false
+		select {
+		case <-token.Done(): // only then may its answer be read
+			answered = true
+		default:
+		}
 		s.Close()
 		if issue, ok := s.dialError.Load().(error); ok {
 			return nil, issue
 		}
-		if reply, ok := token.(*paho.ConnectToken); ok {
+		if reply, ok := token.(*paho.ConnectToken); ok && answered {
 			switch reply.ReturnCode() {
 			case packets.ErrRefusedBadUsernameOrPassword, packets.ErrRefusedNotAuthorised:
 				return nil, errLogin

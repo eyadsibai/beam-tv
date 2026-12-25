@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,59 @@ import (
 
 	"github.com/eclipse/paho.mqtt.golang/packets"
 )
+
+// A connection that waits for an answer ends with its service, and leaves nothing running.
+func TestSilentBrokerLeavesNothingBehind(t *testing.T) {
+	for _, quiet := range []string{"login", "publish", "subscribe"} {
+		t.Run(quiet, func(t *testing.T) {
+			p, gone := hostile(t, func(c net.Conn, pkt packets.ControlPacket) {
+				switch pkt.(type) {
+				case *packets.ConnectPacket:
+					if quiet == "login" {
+						return
+					}
+				case *packets.PublishPacket:
+					if quiet == "publish" {
+						return
+					}
+				case *packets.SubscribePacket:
+					if quiet == "subscribe" {
+						return
+					}
+				}
+				polite(c, pkt)
+			})
+			before := runtime.NumGoroutine()
+			e := Export{Kind: "tv", Name: "den"}
+			p.Export = []Export{e}
+			targets := []Target{{Export: e, Device: &counted{}, Fields: []Field{{Key: "power", Component: "switch", Writable: true}}}}
+			dir := t.TempDir()
+			if err := Run(t.Context(), Paho{}, dir, p, targets, "review", nil); err != nil {
+				t.Fatal(err)
+			}
+			ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+			defer stop()
+			start := time.Now()
+			if err := Run(ctx, Paho{}, dir, p, targets, "serve", nil); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took > 6*time.Second {
+				t.Errorf("took %v to stop", took)
+			}
+			select {
+			case <-gone:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the connection stays open")
+			}
+			for wait := time.Now().Add(10 * time.Second); runtime.NumGoroutine() > before; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(wait) {
+					buf := make([]byte, 1<<16)
+					t.Fatalf("%d goroutines, %d before:\n%s", runtime.NumGoroutine(), before, buf[:runtime.Stack(buf, true)])
+				}
+			}
+		})
+	}
+}
 
 // The broker says that the bridge is gone when a connection ends without a goodbye. So one that
 // didn't confirm "offline" gets no goodbye, or Home Assistant goes on showing the bridge as there.
