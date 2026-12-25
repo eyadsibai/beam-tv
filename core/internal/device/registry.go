@@ -114,6 +114,9 @@ type Kind struct {
 	// either has nothing to pair.
 	Key        string
 	SharedKeys []string
+	// Identity is what pair.Path calls the file that says which TV was paired, for a kind whose key is
+	// the same for each of its TVs.
+	Identity string
 
 	// Moonlight is the ID of its Moonlight app, for a TV that can be the wireless screen: "" for one
 	// that can't.

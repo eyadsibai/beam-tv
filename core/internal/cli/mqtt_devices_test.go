@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -196,6 +197,9 @@ func TestMQTTDeviceThatNeverAnswersIsLeftInTime(t *testing.T) {
 					if err := config.WritePrivate(config.SecretFile(name), data); err != nil {
 						t.Fatal(err)
 					}
+				}
+				if err := config.WritePrivate(pair.Path(c.kind, "den", "fingerprint"), []byte(strings.Repeat("a", 64))); err != nil {
+					t.Fatal(err)
 				}
 			}
 			taken := silent(t, "127.0.0.1", c.ports...)

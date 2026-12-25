@@ -178,7 +178,9 @@ func (d *Driver) otherMAC(p remotev2.Peer) bool {
 
 // ---------- the fingerprint ----------
 
-func fingerprintFile(name string) string { return pair.Path("androidtv", name, "fingerprint") }
+const identityFile = "fingerprint"
+
+func fingerprintFile(name string) string { return pair.Path("androidtv", name, identityFile) }
 
 var fingerprintRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
