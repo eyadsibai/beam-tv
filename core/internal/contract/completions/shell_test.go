@@ -177,6 +177,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam dem", "demo")
 	matches(t, c, "beam demo --h", "--help")
+	matches(t, c, "beam move", "move")
+	matches(t, c, "beam move --o", "--off")
 	matches(t, c, "beam -t office help confi", "config")
 	matches(t, c, "beam help test-sc", "test-screen")
 	matches(t, c, "beam pre", "present")
@@ -271,6 +273,10 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 		{"beam library discover dlna --", "--json"},
 		{"beam library add dlna http://nas/description.xml --", "--name"},
 		{"beam library browse --", "--library --container --json --offset --limit"},
+		{"beam shows ", "add remove"},
+		{"beam shows add family --", "--kind"},
+		{"beam shows add family --kind ", "movie series episode"},
+		{"beam shows remove family --", ""},
 		{"beam library add ", "jellyfin plex dlna"},
 		{"beam library add jellyfin http://jf:8096 --", "--name --user --api-key"},
 		{"beam library add plex http://px:32400 --", "--name"},

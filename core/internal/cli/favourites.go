@@ -84,6 +84,11 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 	}
 	result := apps.Check(favourites, which, listed, checked)
 	if asJSON {
+		// Keep the app rows and ids intact for older remotes. The public
+		// button data needs neither the opaque title ID nor a launch payload.
+		if names := config.ShowNames(b.settings); len(names) > 0 && which != nil {
+			result.Set("shows", showButtons(b.settings, names, which, listed, checked))
+		}
 		fmt.Fprintln(b.stdout, py.Dumps(result, false))
 		return 0
 	}
@@ -119,14 +124,7 @@ func strOf(v any) string {
 // installed is an LG or Samsung TV's list of its apps, and where it came from: "cache" (asked
 // within ten minutes), "tv", "stale" (an older list: the TV didn't say), or "" with no list.
 func (b *beam) installed(ctx context.Context, tv *config.Dict, refresh bool) ([]apps.Listed, string) {
-	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
-	if h := config.OtherAddress(saved.kind); h != "" {
-		saved.host = h // beam tv asks the TV there
-	}
-	if k := device.About(saved.kind); len(k.PortFields) > 0 && len(k.Ports) > 0 {
-		// Different ECP ports on the same host can be different receivers.
-		saved.host = net.JoinHostPort(saved.host, cmp.Or(tv.Value(k.PortFields[0]), strconv.Itoa(k.Ports[0])))
-	}
+	saved := cacheForTV(tv)
 	if !refresh {
 		if list, ok := saved.read(appsCacheFor); ok {
 			return list, "cache"
@@ -179,6 +177,18 @@ func (b *beam) askForApps(ctx context.Context, tv *config.Dict) ([]apps.Listed, 
 // appsCache is where a TV's list of its apps is kept: ~/.local/state/beam/apps/<tv>.json, with
 // the kind and address it was asked at, and when (as tvapps.py kept it, so an update keeps it).
 type appsCache struct{ name, kind, host string }
+
+func cacheForTV(tv *config.Dict) appsCache {
+	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
+	if h := config.OtherAddress(saved.kind); h != "" {
+		saved.host = h // beam tv asks the TV there
+	}
+	if k := device.About(saved.kind); len(k.PortFields) > 0 && len(k.Ports) > 0 {
+		// Different ECP ports on the same host can be different receivers.
+		saved.host = net.JoinHostPort(saved.host, cmp.Or(tv.Value(k.PortFields[0]), strconv.Itoa(k.Ports[0])))
+	}
+	return saved
+}
 
 func (a appsCache) file() string {
 	name := a.name
@@ -239,4 +249,28 @@ func (a appsCache) write(list []apps.Listed) {
 		Set("at", py.Number(py.FloatRepr(float64(time.Now().UnixNano())/1e9))).Set("apps", saved), true)
 	// Caching is best effort; the private writer publishes a complete file atomically.
 	_ = config.WritePrivate(a.file(), []byte(body))
+}
+
+// A saved show can be present even when its service isn't a favourite.
+// Use the same app availability rules, including an unavailable TV list.
+func showButtons(settings *config.Dict, names []string, tv *apps.TV, listed []apps.Listed, checked bool) []any {
+	rows := []any{}
+	for _, name := range names {
+		title, _ := config.Show(settings, name)
+		if a := apps.Find(title.Service); a != nil && len(a.IDs(tv.Kind)) == 0 && !slices.ContainsFunc(listed, func(l apps.Listed) bool { return serviceName(a, l.Name) }) {
+			continue
+		}
+		one := apps.Check([]string{title.Service}, tv, listed, checked)
+		choices, _ := one.Get("apps").([]any)
+		if len(choices) != 1 {
+			continue
+		}
+		app, _ := choices[0].(*py.Object)
+		if app == nil || app.Get("available") != true {
+			continue
+		}
+		notice := whyOnlyApp(title, tv.Kind)
+		rows = append(rows, py.NewObject().Set("name", name).Set("service", title.Service).Set("app_only", notice != ""))
+	}
+	return rows
 }

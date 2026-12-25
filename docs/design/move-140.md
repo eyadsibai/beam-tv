@@ -1,6 +1,6 @@
 # Move playback to another TV (#140)
 
-**Proposed, not approved**
+**Built.** Files and library videos came first, then songs, links, YouTube, other apps, `--off` and **Move to…**. What follows is the plan as it was written; [the guide](../using-beam.md#move-playback-to-another-tv) says what moves today.
 
 The first delivery moves one file that Rimokon is actively casting. The source keeps playing until the chosen destination has confirmed playback of that file. A failed destination start leaves the source playing.
 

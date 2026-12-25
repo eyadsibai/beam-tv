@@ -14,6 +14,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/tvpages"
@@ -53,6 +54,21 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 		}
 		if about.NoNetwork && (about.Searched || len(about.Ports) > 0 || about.Cast != device.ByDLNA || about.LatePlayer) {
 			t.Errorf("%s has no network, and %+v", kind, about)
+		}
+		if (about.AppID != nil) != (about.OpensApps || about.SaysApp) {
+			t.Errorf("%s: AppID %v", kind, about.AppID)
+		}
+		for _, id := range []string{"", "https://example.com", "market:x", "intent:#Intent;end", "a b", "a\n", "a.b\x1b[2J", "../a", "--a", "a.b/.C", "a.b?c=d"} {
+			if about.AppID != nil && about.AppID.MatchString(id) {
+				t.Errorf("%s: %q is an app's ID", kind, id)
+			}
+		}
+		for _, app := range apps.Catalog {
+			for _, id := range app.IDs(kind) {
+				if about.AppID != nil && !about.AppID.MatchString(id) {
+					t.Errorf("%s: %q, %s's ID, isn't an app's", kind, id, app.Label)
+				}
+			}
 		}
 		_, video := drv.(device.YouTubePlayer)
 		_, message := drv.(device.Notifier)

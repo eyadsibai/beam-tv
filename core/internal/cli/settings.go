@@ -26,7 +26,7 @@ import (
 // ownCommands are the commands own does.
 var ownCommands = map[string]bool{"tvs": true, "speakers": true, "use": true, "link": true, "forget": true,
 	"discover": true, "setup": true, "firewall": true, "wait-tv": true, "log": true, "logs": true,
-	"library": true, "web": true,
+	"library": true, "shows": true, "web": true,
 	"doctor": true, "videos": true, "settings": true}
 
 // isOwn says whether the words are one of ownCommands, or set or cancel a sleep timer, or are
@@ -73,6 +73,8 @@ func (b *beam) own(words []string) (code int, done bool) {
 		return b.logs(args), true
 	case "doctor":
 		return b.doctor(context.Background(), args), true
+	case "shows":
+		return b.shows(args), true
 	case "library":
 		return b.library(args), true
 	case "tvs", "speakers", "discover":

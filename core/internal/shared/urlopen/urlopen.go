@@ -219,6 +219,11 @@ func Open(rawURL string, data []byte, headers map[string]string, timeout time.Du
 	return open(context.Background(), rawURL, data, headers, timeout)
 }
 
+// OpenContext is Open until ctx ends, the reply's body too.
+func OpenContext(ctx context.Context, rawURL string, data []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
+	return open(ctx, rawURL, data, headers, timeout)
+}
+
 func open(ctx context.Context, rawURL string, data []byte, headers map[string]string, timeout time.Duration) (*http.Response, error) {
 	method := "GET"
 	var body io.Reader

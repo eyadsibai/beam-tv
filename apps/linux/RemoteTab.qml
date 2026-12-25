@@ -19,7 +19,7 @@ ColumnLayout {
   visible: remote.tab === "remote" && !remote.speakerMode
   Layout.fillWidth: true
   Layout.fillHeight: true
-  spacing: Style.space(10)
+  spacing: remote.remoteGap
 
   TextField {
     id: typeBox
@@ -188,7 +188,8 @@ ColumnLayout {
     id: middle
     Layout.fillWidth: true
     Layout.fillHeight: true
-    Layout.minimumHeight: remote.keysOnly ? cecNote.implicitHeight : Style.space(140)
+    // Extra rows of buttons use the pad's space, even in the smallest window.
+    Layout.minimumHeight: remote.keysOnly ? cecNote.implicitHeight : Style.space(48)
     implicitHeight: remote.keysOnly ? cecNote.implicitHeight : youtube.ytShown ? results.implicitHeight : 0
 
     Item {
@@ -246,6 +247,16 @@ ColumnLayout {
     }
   }
 
+  // Use the favourite row's original height, even for a long name
+  // whose fallback font has taller glyphs. The room for text is horizontal.
+  Button {
+    id: favouriteSize
+    visible: false
+    text: "TV"
+    iconText: "󰻏"
+    fontFamily: remote.fontFamily
+  }
+
   // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
   GridLayout {
     Layout.fillWidth: true
@@ -255,23 +266,27 @@ ColumnLayout {
     rowSpacing: Style.space(4)
     Repeater {
       id: appRepeater
-      model: remote.svc.appButtons
+      model: remote.svc.launchButtons
       Button {
         required property var modelData
         Layout.fillWidth: true
         Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        Layout.minimumHeight: favouriteSize.implicitHeight
+        Layout.maximumHeight: favouriteSize.implicitHeight
         text: modelData.label
-        iconText: modelData.icon || "󰻏"   // a TV with a play button when beam has no icon
-        tooltipText: strings.t("remote.app.open").arg(modelData.label)
+        iconText: modelData.show ? "" : modelData.icon || "󰻏"   // a TV with a play button when beam has no icon
+        tooltipText: modelData.show ? strings.t("remote.app.show").arg(modelData.label).arg(modelData.service)
+          : strings.t("remote.app.open").arg(modelData.label)
         bordered: true
         foreground: remote.foreground
         fontFamily: remote.fontFamily
-        onClicked: remote.svc.openApp(modelData.id, modelData.label)
+        onClicked: modelData.show ? remote.svc.openShow(modelData) : remote.svc.openApp(modelData.id, modelData.label)
       }
     }
   }
 
-  RemoteDpad { remote: tab.remote }
+  RemoteDpad { remote: tab.remote; Layout.maximumHeight: implicitHeight }
 
   RemotePills { remote: tab.remote }
 }

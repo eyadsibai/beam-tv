@@ -36,21 +36,15 @@ func put(path string, m manifest) error {
 	if len(data) > 1<<20 {
 		return errors.New("MQTT discovery inventory is too large")
 	}
-	if err := config.WritePrivate(path, data); err != nil {
+	if err := config.WritePrivateSynced(path, data); err != nil {
 		return err
 	}
-	for _, p := range []string{path, filepath.Dir(path)} {
-		f, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		err = f.Sync()
-		f.Close()
-		if err != nil {
-			return err
-		}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
 	}
-	return nil
+	defer dir.Close()
+	return dir.Sync()
 }
 
 func readManifest(path, broker string) (manifest, error) {

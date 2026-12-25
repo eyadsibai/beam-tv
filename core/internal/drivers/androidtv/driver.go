@@ -40,9 +40,9 @@ import (
 func init() {
 	device.Register("androidtv", device.Kind{New: New, PairWords: pairWords, DirectedWake: true, WakeOnLAN: true,
 		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField,
-		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM},
-		Moonlight: moonlightPkg, Remote: true, MediaKeys: true, OpensApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
-		YouTube: true, NetworkDebugging: true, Players: []string{"com.google.android.apps.mediashell"}})
+		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM}, Identity: identityFile,
+		Moonlight: moonlightPkg, Remote: true, MediaKeys: true, OpensApps: true, AppID: packageRe, SaysApp: true, TypesText: true, QuickPipe: true,
+		YouTube: true, TitleLink: canLinkTitle, NetworkDebugging: true, Players: []string{"com.google.android.apps.mediashell"}})
 }
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.
@@ -310,6 +310,11 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// opened is this TV for what's saved of it, which now answers at h.
+func (d *Driver) opened(h string) config.OpenedTV {
+	return config.OpenedTV{Kind: "androidtv", Name: d.info.Name, Host: d.host, MAC: d.fields["mac"], At: h}
+}
+
 // remember saves the TV's address, as status did, unless ANDROIDTV_HOST is in use: that
 // one command is about another TV, which mustn't replace or add to the one set up. Where the TV was
 // found is saved already (find).
@@ -317,7 +322,7 @@ func (d *Driver) remember(h string) {
 	if override() != "" || d.followed(h) {
 		return
 	}
-	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {
+	if err := config.LearnTV(d.opened(h), h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {
 		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
 	}
 }

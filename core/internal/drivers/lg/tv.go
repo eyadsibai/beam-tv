@@ -403,10 +403,15 @@ func (tv *TV) awaitRegistration(quiet bool, keyfile string, wait time.Duration) 
 		}
 		if msg.Get("type") == "registered" {
 			key, _ := py.AsObject(msg.Get("payload")).Get("client-key").(string)
-			if err := pair.Save(keyfile, key); err != nil {
+			kept, err := tv.conf.keep(keyfile, tv.host, func() error { return pair.Save(keyfile, key) })
+			if err != nil {
 				return fmt.Errorf("can't save the pairing key: %v", err)
 			}
-			pair.Taken(keyfile)
+			if kept {
+				pair.Taken(keyfile)
+			} else if tv.forcePair {
+				return errGone
+			}
 			return nil
 		}
 		prompts := py.AsObject(msg.Get("payload")).Get("pairingType") == "PROMPT"

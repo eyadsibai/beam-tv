@@ -198,8 +198,17 @@ func appParams(args []string) (rest []string, params device.Params, ok bool) {
 
 // app is beam app <name|id> [--params JSON]: open an app (with no name, list them).
 func (c *command) app(ctx context.Context, args []string) int {
+	return c.launchApp(ctx, args, "")
+}
+
+// A saved show gives a single, more specific explanation on an app-only TV.
+func (c *command) launchApp(ctx context.Context, args []string, notice string) int {
 	if o, ok := c.drv.(device.AppOpener); ok {
-		return c.openApp(ctx, o, args)
+		code := c.openApp(ctx, o, args)
+		if code == 0 && notice != "" {
+			fmt.Fprintln(c.stdout, notice)
+		}
+		return code
 	}
 	s, code := c.connect(ctx, c.stderr)
 	if code != 0 {
@@ -224,17 +233,8 @@ func (c *command) app(ctx context.Context, args []string) int {
 		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it
 			return c.usage("no app named; see: " + c.voice().named() + " apps")
 		}
-		if prep, ok := c.drv.(device.AppLaunchPreparer); ok {
-			waking, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-			defer catching.stop()
-			err := prep.PrepareAppLaunch(waking, func(line string) { fmt.Fprintln(c.stdout, line) })
-			catching.last()
-			if waking.Err() != nil {
-				return c.stopped(waking)
-			}
-			if err != nil {
-				return c.gone("app", err)
-			}
+		if code := c.wakeForApp(ctx); code != 0 {
+			return code
 		}
 		var err error
 		if a, err = r.Resolve(ctx, args); err != nil {
@@ -246,12 +246,39 @@ func (c *command) app(ctx context.Context, args []string) int {
 			return code
 		}
 	}
+	return c.startApp(ctx, s, a, params, notice)
+}
+
+// wakeForApp turns on a TV that's off, if its driver does that before an app (Samsung).
+func (c *command) wakeForApp(ctx context.Context) int {
+	prep, ok := c.drv.(device.AppLaunchPreparer)
+	if !ok {
+		return 0
+	}
+	waking, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	err := prep.PrepareAppLaunch(waking, func(line string) { fmt.Fprintln(c.stdout, line) })
+	catching.last()
+	if waking.Err() != nil {
+		return c.stopped(waking)
+	}
+	if err != nil {
+		return c.gone("app", err)
+	}
+	return 0
+}
+
+func (c *command) startApp(ctx context.Context, s device.Session, a device.App, params device.Params, notice string) int {
 	if err := c.appWithStartupVolume(ctx, s, a, func(ctx context.Context) error {
 		return s.Launch(ctx, a, params)
 	}); err != nil {
 		return c.gone("app", err)
 	}
-	fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	if notice != "" {
+		fmt.Fprintln(c.stdout, notice)
+	} else {
+		fmt.Fprintf(c.stdout, "launched %s\n", a.Name)
+	}
 	return 0
 }
 

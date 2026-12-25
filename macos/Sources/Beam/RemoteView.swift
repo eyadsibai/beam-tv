@@ -84,7 +84,7 @@ private struct TVRemoteView: View {
                     }
                     RemotePlays(session: session)
                 }
-                .frame(minHeight: 140)
+                .frame(minHeight: cec ? 140 : 48)
                 if !cec && !store.apps.isEmpty { appsRow }
                 dpad
                 transport
@@ -300,21 +300,24 @@ private struct TVRemoteView: View {
         }
     }
 
-    /// Your favourites (BEAM_APPS) this TV can open, four a row.
+    /// Favourites and saved shows for this TV, four per row.
     private var appsRow: some View {
-        let rows = stride(from: 0, to: store.apps.count, by: 4).map { Array(store.apps[$0..<min($0 + 4, store.apps.count)]) }
+        let apps = store.apps
+        let rows = stride(from: 0, to: apps.count, by: 4).map { Array(apps[$0..<min($0 + 4, apps.count)]) }
         return VStack(spacing: 6) {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 6) {
                     ForEach(row) { app in
                         Button { store.openApp(app) } label: {
-                            Text(app.label).lineLimit(1).frame(maxWidth: .infinity)
+                            Text(verbatim: app.label).lineLimit(1).truncationMode(.tail)
+                                .frame(minWidth: 0, maxWidth: .infinity)
                         }
-                        .help("Open \(app.label)")
+                        .help(app.hint)
                     }
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var dpad: some View {

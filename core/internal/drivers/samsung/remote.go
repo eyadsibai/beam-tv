@@ -349,7 +349,7 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 		case "ms.channel.connect":
 			if data != nil {
 				if t := textfmt.Strip(tokenText(data.Get("token"))); t != "" {
-					if err := config.WritePrivate(tokenFile, []byte(t)); err != nil {
+					if _, err := s.d.keep(tokenFile, func() error { return config.WritePrivate(tokenFile, []byte(t)) }); err != nil {
 						return "", &remoteErr{device.ErrCantDo, "can't save the TV's token: " + osText(err)}
 					}
 					return t, nil

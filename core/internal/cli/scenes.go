@@ -262,6 +262,15 @@ func (b *beam) sceneMistake(words []string) error {
 		}
 	}
 	words = b.sceneCommand(words)
+	if len(words) > 0 {
+		switch words[0] {
+		case "show":
+			_, err := b.namedShow(words[1:])
+			return err
+		case "shows":
+			return errors.New("save shows outside the scene; use show NAME in it")
+		}
+	}
 	// An unsigned boost must stop the scene before even its first action.
 	if op, args := parse(words); op == opVol && len(args) == 1 && strings.HasSuffix(args[0], "dB") {
 		_, err := parseDB(args[0])

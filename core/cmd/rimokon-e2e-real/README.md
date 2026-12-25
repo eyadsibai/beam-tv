@@ -19,7 +19,7 @@ restoration after each journey and after signals.
 | --- | --- |
 | Directed LG, 22 journeys | `RIMOKON_E2E_WOL=1` (IPv4 and saved unicast MAC required) |
 | Directed Sonos, 8 journeys | `RIMOKON_E2E_SPEAKER=<saved Sonos name>` with an already-on LG |
-| Generic LG, 40 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
+| Generic LG, 41 journeys | `RIMOKON_E2E_GENERIC=1`; LG must already be on if WOL is not authorized |
 
 The generic mode retains the simulator-only skips and additionally supports
 separately authorized journeys. Each requires its own flag:
@@ -253,9 +253,10 @@ An unfiltered run requires the actual native LG and Sonos simulator,
 in-flight signal restoration drill, directed LG, Sonos and generic PASS markers,
 and the timing checks'.
 
-The timing checks (`TestTiming...`) mostly wait on a video's own clock, so an
-unfiltered run has them beside the directed suite, in a private network of
-their own. With `-k` or `-run`, they run in turn with the others.
+These tests mostly wait, many on a video's own clock, so an unfiltered run
+has them in three parts side by side, each in a private network of its own:
+the timing checks (`TestTiming...`), the directed ones (`TestDirected...`) and
+all others. With `-k` or `-run`, they run in turn.
 
 Use Linux with working unprivileged user namespaces, including a Linux
 VM or container. The old simulator fallback without a private network

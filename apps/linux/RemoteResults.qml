@@ -58,6 +58,7 @@ ColumnLayout {
     Layout.fillWidth: true
     wrapMode: Text.Wrap
     text: youtube.ytStatus
+    horizontalAlignment: Text.AlignLeft
     color: youtube.ytFailed ? remote.urgent : remote.dim
     font.family: remote.fontFamily
     font.pixelSize: Style.font.caption
@@ -127,8 +128,8 @@ ColumnLayout {
             Layout.fillWidth: true
             text: {
               var v = ytRow.modelData
-              var bits = [I18n.apart(v.channel), v.live ? strings.t("remote.yt.live") : results.formatDuration(v.duration), results.formatViews(v.views)]
-              return bits.filter(function(b) { return b }).join(" · ")
+              var bits = [v.channel, v.live ? strings.t("remote.yt.live") : results.formatDuration(v.duration), results.formatViews(v.views)]
+              return I18n.row(bits.filter(function(b) { return b }))
             }
             horizontalAlignment: Text.AlignLeft
             color: ytRow.modelData.live ? remote.urgent : remote.dim

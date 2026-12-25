@@ -123,8 +123,10 @@ type mediaLinks struct {
 	link string
 }
 
-func newMediaLinks(t *testing.T) *mediaLinks {
-	f := newFixture(t)
+func newMediaLinks(t *testing.T) *mediaLinks { return newMediaLinksOn(t) }
+
+func newMediaLinksOn(t *testing.T, names ...string) *mediaLinks {
+	f := newFixture(t, names...)
 	s := newMediaSite(t, map[string]mediaPage{"/media.mp4": {kind: "video/mp4", data: mediaWebBody}})
 	return &mediaLinks{f, s, s.URL + "/watch?token=" + mediaSecret}
 }

@@ -52,6 +52,7 @@ func TestTheCommandEachRuns(t *testing.T) {
 		{"tvsearch", object{"q": "s3cret search"}, "beam youtube search --on-tv --stdin", "s3cret search\n"},
 		{"link", object{"url": "https://example.com/v?token=s3cret"}, "beam cast --stdin", "https://example.com/v?token=s3cret\n"},
 		{"link", object{"url": "https://example.com/s3cret", "all": true}, "beam cast --all --stdin", "https://example.com/s3cret\n"},
+		{"move", object{"from": "living", "to": "bedroom"}, "beam -t =living move =bedroom", ""},
 	} {
 		t.Logf("case %d: %s", i+1, tc.action)
 		w.accepted(tc.action, tc.body)
@@ -81,6 +82,8 @@ func TestWhatIsRefusedRunsNothing(t *testing.T) {
 		{"cast", object{"cmd": 1}}, {"scene", object{"name": "setup"}}, {"scene", object{"name": "doctor"}}, {"scene", object{"name": "off"}},
 		{"scene", object{"name": "../scenes/off"}}, {"scene", object{"name": "movie"}}, {"scene", object{"name": "-t"}}, {"scene", object{}},
 		{"use", object{"tv": "garage"}}, {"use", object{"tv": "-t"}}, {"use", object{"tv": "liv"}}, {"use", object{}},
+		{"move", object{"from": "living"}}, {"move", object{"to": "bedroom"}}, {"move", object{"from": "living", "to": "bed"}},
+		{"move", object{"from": "living", "to": "living"}}, {"move", object{"from": "living", "to": "--off"}},
 	} {
 		t.Logf("case %d: %s", i+1, tc.action)
 		lacks(t, w.refused(tc.action, tc.body), "s3cret")

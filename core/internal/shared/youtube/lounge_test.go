@@ -117,7 +117,7 @@ func TestPlayOnceGivenUp(t *testing.T) {
 	old := Lounge
 	Lounge = srv.URL
 	defer func() { Lounge = old }()
-	err := PlayOnce(ctx, "screen-1", "dQw4w9WgXcQ")
+	err := PlayOnce(ctx, "screen-1", "dQw4w9WgXcQ", 0)
 	mu.Lock()
 	defer mu.Unlock()
 	if !errors.Is(err, context.Canceled) || !slices.Equal(told, []string{"/pairing/get_lounge_token_batch ", "/bc/bind 0"}) {

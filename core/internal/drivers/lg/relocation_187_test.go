@@ -300,6 +300,7 @@ func TestRelocation187InventoryKeepsReadsTogether(t *testing.T) {
 	}
 	defer sim.Close()
 	d := relocationLG(t, sim.Host(), lgsim.DefaultMAC)
+	setUp(t, d.conf)
 	network(t, "", map[string]string{sim.Host(): lgsim.DefaultMAC})
 	knock = func(string) bool { return true }
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
@@ -346,6 +347,7 @@ func TestRelocation187WakeForMessage(t *testing.T) {
 			}
 			right, other := sims[0], sims[1]
 			d := relocationLG(t, right.Host(), lgsim.DefaultMAC)
+			setUp(t, d.conf)
 			t.Setenv("BEAM_TEST_NO_WOL", "1")
 			network(t, "", map[string]string{right.Host(): lgsim.DefaultMAC, other.Host(): "aa:bb:cc:dd:ee:ff"})
 			oldEvery, oldSettle := wakeEvery, messageSettle

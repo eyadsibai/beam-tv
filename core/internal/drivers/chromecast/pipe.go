@@ -202,7 +202,7 @@ func (s *caster) do(ctx context.Context, req *jsonv.Object) (*jsonv.Object, erro
 	case "load":
 		return nil, s.load(ctx, c, req)
 	case "youtube":
-		if err := playYouTube(ctx, c, jsonv.Str(req.Get("video"))); err != nil {
+		if err := playYouTube(ctx, c, jsonv.Str(req.Get("video")), 0); err != nil {
 			return nil, err
 		}
 		s.app, s.expected = castv2.YouTubeApp, ""

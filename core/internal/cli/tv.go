@@ -17,6 +17,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -338,7 +339,7 @@ func (c *command) foreground(ctx context.Context) int {
 	if err != nil {
 		return c.gone("foreground", err)
 	}
-	fmt.Fprintln(c.stdout, a.ID)
+	fmt.Fprintln(c.stdout, textfmt.Printable(a.ID))
 	return 0
 }
 

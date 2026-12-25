@@ -165,7 +165,7 @@ func (c *conn) refused(name, message string, fields map[string]string) error {
 	} else if fields["eid"] != "" {
 		why = "error " + fields["eid"]
 	}
-	if why = textfmt.Head(speaker.Printable(why), 200); why == "" {
+	if why = textfmt.Head(textfmt.Printable(why), 200); why == "" {
 		why = "it failed"
 	}
 	return speaker.Fail(device.ErrRefused, fmt.Sprintf("%s refused %s: %s", c.host, name, why), nil)

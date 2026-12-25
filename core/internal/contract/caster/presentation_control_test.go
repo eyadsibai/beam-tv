@@ -44,6 +44,12 @@ func TestPresentCLIOtherCommandsTurnThePages(t *testing.T) {
 			t.Errorf("%v during a presentation: exit %d, %q", args[:2], r.Code, r.Err)
 		}
 	}
+	f.configure(tvConfig{"living", "dlna", f.tv.Host()}, tvConfig{"bed", "dlna", "127.0.0.99"})
+	for _, ends := range [][2]string{{"living", "bed"}, {"bed", "living"}} {
+		if r := f.Beam("-t", "="+ends[0], "move", "="+ends[1]); r.Code != 1 || !strings.Contains(r.Err, "living shows a presentation; end it with: rimokon present stop") {
+			t.Errorf("a move from %s during a presentation: exit %d, %q", ends[0], r.Code, r.Err)
+		}
+	}
 	f.Beam("present", "stop").Want(0, "", "")
 	mediaEqual(t, f.tv.State().State, "STOPPED") // by the time stop has ended
 	if r := p.Wait(); r.Code != 0 || r.Err != "" {

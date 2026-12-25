@@ -40,6 +40,8 @@ FloatingWindow {
   // that wasn't asked for here is a tile's, or the user's: it stays, with the controls in the middle.
   readonly property int tvHeight: 780
   readonly property int tvLeast: 680
+  // Keep room for the touchpad and three rows of shortcuts in a short window.
+  readonly property int remoteGap: Style.space(!speakerMode && height < tvHeight ? 4 : 10)
   readonly property int noLimit: 16777215
   // What a speaker's controls need: the most of it since the remote went to one, so a speaker that
   // stops answering, say, doesn't move the window. The question and the keys come and go
@@ -463,7 +465,7 @@ FloatingWindow {
         id: card
         anchors.fill: parent
         anchors.margins: Style.space(18)
-        spacing: Style.space(10)
+        spacing: win.remoteGap
         // A speaker's controls, in a window larger than they need: together, as wide as a hand moves
         readonly property real most: win.speakerMode ? Style.space(460) : Number.POSITIVE_INFINITY
         // Right-to-left languages mirror the card; the D-pad, touchpad, playback

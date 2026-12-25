@@ -122,6 +122,12 @@ func (d *mqttTarget) capabilities(s, rec *config.Dict) ([]mqtt.Field, error) {
 		}
 	case "tv":
 		facts := device.About(kind)
+		if facts.Identity != "" {
+			// It's saved when the TV is next used, and would look like a new pairing then
+			if _, err := os.Stat(pair.Path(kind, d.entry.Name, facts.Identity)); err != nil {
+				return nil, errors.New("pair this TV first (rimokon pair), or use it once if it's paired")
+			}
+		}
 		drv, err := device.Open(tvConfig(d.entry.Name, rec))
 		if err != nil {
 			return nil, mqtt.ErrReview
@@ -211,8 +217,12 @@ func (d *mqttTarget) digest(s *config.Dict) string {
 		if linked := config.LinkedSpeaker(rec); linked != "" {
 			records = append(records, schedule.Selection{Type: "speaker", Name: linked})
 		}
-		if key := device.About(kind).Key; key != "" {
-			data, err := os.ReadFile(pair.Path(kind, sel.Name, key))
+		about := device.About(kind)
+		for _, file := range []string{about.Key, about.Identity} {
+			if file == "" {
+				continue
+			}
+			data, err := os.ReadFile(pair.Path(kind, sel.Name, file))
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return ""
 			}

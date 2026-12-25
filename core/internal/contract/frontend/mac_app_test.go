@@ -38,10 +38,13 @@ case "$*" in
     printf '%s\n' "$answer"
     ;;
   *'tv app '*) held app ;;
+  *'show '*) held show ;;
   *'tv youtube --stdin') held youtube ;;
   'speakers --json') cat "$HOME/speakers.json" ;;
   'tvs --json') cat "$HOME/tvs.json" ;;
-  *'apps --json') echo '{"checked": true, "apps": []}' ;;
+  *' move ='*) cat "$HOME/move-says"; exit "$(cat "$HOME/move-code")" ;;
+  *'apps --json') if [ -e "$HOME/apps.json" ]; then cat "$HOME/apps.json"; exit 0; fi
+                   echo '{"checked": true, "apps": []}' ;;
   *'tv pipe'*)
     echo '{"target": {"id": "living", "endpoint": "receiver-a:3001"}}'
     echo '{"ready": true}'
@@ -66,6 +69,9 @@ func TestMacFake(t *testing.T) {
 	h.File("status-code", "2", 0o600)
 	h.Run("rimokon", "status", "--json", "--target", "--remote-controls").Want(2, "", "")
 	h.Run("rimokon", "-t", "=living", "mute").Want(0, "", "")
+	h.File("move-says", "moved\n", 0o600)
+	h.File("move-code", "1", 0o600)
+	h.Run("rimokon", "-t", "=living", "move", "=den").Want(1, "moved\n", "")
 	p := h.Run("rimokon", "-t", "=living", "tv", "pipe", "--target") // its stdin has ended
 	if p.Code != 0 || strings.Count(p.Out, "\n") != 3 {
 		t.Errorf("the pipe: exit %d, %q", p.Code, p.Out)
@@ -82,6 +88,16 @@ func TestMacFake(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs.Wait().Want(0, `[{"id": "HDMI_1"}]`+"\n", "") // as it was asked for
+	const available = `{"checked":true,"apps":[],"shows":[{"name":"family_night","service":"Netflix","app_only":true}]}`
+	h.File("apps.json", available, 0600)
+	h.Run("rimokon", "-t", "=living", "apps", "--json").Want(0, available, "")
+	h.File("hold-show", "", 0600)
+	opening := h.Program("rimokon", "-t", "=living", "show", "family_night")
+	h.Within(5*time.Second, "the saved title to wait", func() bool { _, err := os.Stat(h.Path("held-show")); return err == nil })
+	if err := os.Remove(h.Path("hold-show")); err != nil {
+		t.Fatal(err)
+	}
+	opening.Wait().Want(0, "", "")
 	h.Run("cast", "next").Want(0, "", "")
 	h.File("cast.json", "{}\n", 0o600)
 	watch := h.Program("cast", "watch")
@@ -97,8 +113,8 @@ func TestMacFake(t *testing.T) {
 	if _, err := strconv.Atoi(strings.TrimSpace(string(pid))); err != nil {
 		t.Error(err)
 	}
-	const want = "-s =kitchen status --json --target\nstatus --json --target --remote-controls\n-t =living mute\n-t =living tv pipe --target\n" +
-		"-t =living tv input --json\ncast next\n"
+	const want = "-s =kitchen status --json --target\nstatus --json --target --remote-controls\n-t =living mute\n-t =living move =den\n-t =living tv pipe --target\n" +
+		"-t =living tv input --json\n-t =living apps --json\n-t =living show family_night\ncast next\n"
 	if got := written(t, h.Path("calls")); got != want {
 		t.Errorf("it wrote down %q", got)
 	}

@@ -112,7 +112,7 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 	} else if words[1] != "--help" && words[1] != "-h" {
 		// Only commands which already supported a literal "help" argument
 		// accept it here. For example, "beam type help" still types text.
-		if words[1] != "help" || !slices.Contains([]string{"apps", "screen", "headless", "library", "mpris", "mqtt"}, topic) {
+		if words[1] != "help" || !slices.Contains([]string{"apps", "screen", "headless", "library", "mpris", "mqtt", "shows"}, topic) {
 			return 0, false
 		}
 	}
@@ -129,6 +129,8 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 	case "explain":
 		b.logAs = "-"
 		fmt.Fprint(b.stdout, explainHelp)
+	case "show", "shows":
+		fmt.Fprint(b.stdout, helpDetails(topic))
 	case "apps":
 		fmt.Fprint(b.stdout, appsHelp)
 	case "setup":

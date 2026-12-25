@@ -88,7 +88,7 @@ func (d *Driver) adbHere(ctx context.Context, what string, timeout time.Duration
 			if err = t.connect(ctx); err == nil {
 				// found again next time; only while it's still set up (beam tv adb off may
 				// have run meanwhile). A read-only config that says another can't be helped
-				config.SetTVFields("androidtv", d.info.Name, "adb", config.Field{Key: "adbport", Value: portField(found)})
+				config.SetOpenedTVFields(d.opened(t.host), "adb", config.Field{Key: "adbport", Value: portField(found)})
 			}
 		}
 	}
@@ -229,6 +229,18 @@ func (d *Driver) OpenAppPrepared(ctx context.Context, words []string, prepare fu
 		}
 		return t.launch(ctx, pkg)
 	}
+	return d.openFound(ctx, a, prepare)
+}
+
+// OpenAppID opens a package, and nothing else (device.AppIDOpener).
+func (d *Driver) OpenAppID(ctx context.Context, id string, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
+	if !packageRe.MatchString(id) {
+		return device.Errorf(device.ErrCantDo, "that isn't an app's package name")
+	}
+	return d.openFound(ctx, device.App{ID: id}, prepare)
+}
+
+func (d *Driver) openFound(ctx context.Context, a device.App, prepare func(context.Context, device.Session, device.App, func(context.Context) error) error) error {
 	var fallback func() error
 	if packageRe.MatchString(a.ID) { // (without network debugging it fails, and the remote's failure is said)
 		fallback = func() error {

@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -112,25 +111,6 @@ func (c *recordingConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Printable is text on one line, without control characters (a terminal's escapes among
-// them), as speaker.py's _printable: for what a speaker sent, or an error quoting it, on
-// its way to the terminal.
-func Printable(s string) string {
-	var b strings.Builder
-	space := false
-	for _, r := range s {
-		was := space
-		if space = textfmt.IsSpace(r); space {
-			r = ' '
-		}
-		if space && was || !unicode.IsPrint(r) {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return textfmt.Strip(b.String())
-}
-
 var hostName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 
 // CheckHost is host as speaker.py's check_host gave it: an IP address in its usual form,
@@ -147,7 +127,9 @@ func CheckHost(host string) (string, error) {
 }
 
 // Fail is an error of this kind saying msg, made printable: it may quote the speaker.
-func Fail(kind error, msg string, err error) error { return device.Wrap(kind, Printable(msg), err) }
+func Fail(kind error, msg string, err error) error {
+	return device.Wrap(kind, textfmt.Printable(msg), err)
+}
 
 var errnoPrefix = regexp.MustCompile(`^\[Errno -?\d+\] `)
 

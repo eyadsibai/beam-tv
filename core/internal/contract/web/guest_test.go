@@ -171,6 +171,7 @@ func TestWhatAGuestMayNot(t *testing.T) {
 		"another TV":             {{"POST", "/api/use", object{"tv": "other"}}, {"POST", "/guest/api/use", object{"tv": "other"}}, {"POST", "/guest/api/key", object{"key": "up", "tv": "other"}}, {"POST", "/guest/api/key", object{"key": "up", "all": true}}, {"POST", "/guest/api/status", object{"tv": "other"}}, {"GET", "/tvs", nil}},
 		"a speaker":              {{"POST", "/guest/api/volume", object{"step": "up", "speaker": "sound"}}, {"POST", "/guest/api/volume", object{"step": "up", "source": "speaker"}}, {"POST", "/guest/api/media", object{"cmd": "pause", "source": "speaker"}}},
 		"a scene":                {{"POST", "/api/scene", object{"name": "loud"}}, {"POST", "/guest/api/scene", object{"name": "loud"}}},
+		"a saved show":           {{"POST", "/api/show", object{"name": "movie", "tv": "living"}}, {"POST", "/guest/api/show", object{"name": "movie", "tv": "living"}}},
 		"an app":                 {{"POST", "/api/app", object{"app": "netflix"}}, {"POST", "/guest/api/app", object{"app": "netflix"}}},
 		"an input":               {{"POST", "/api/inputs", object{}}, {"POST", "/guest/api/inputs", object{}}, {"POST", "/guest/api/input", object{"input": "HDMI_1"}}},
 		"a video or a link":      {{"POST", "/api/link", web}, {"POST", "/guest/api/link", web}, {"POST", "/api/youtube", object{"id": "dQw4w9WgXcQ"}}, {"POST", "/guest/api/youtube", object{"id": "dQw4w9WgXcQ"}}},
@@ -489,4 +490,33 @@ func TestAGuestStaysWithTheTV(t *testing.T) {
 		conf("02:00:00:00:00:99")
 		g.over("another TV in the settings")
 	})
+}
+
+// What's learned while a guest uses a TV is saved for that TV, not for the default one.
+func TestAGuestsTVKeepsItsOwnAddress(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
+	for kind, start := range map[string]func() (contract.Simulator, error){
+		"lg": func() (contract.Simulator, error) {
+			return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
+		},
+		"samsung": func() (contract.Simulator, error) {
+			return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
+		},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			w := newRemote(t)
+			sim := contract.NewSim(t, start)
+			const other = "[tv.other]\nkind = '%s'\nhost = '127.0.0.9'\n"
+			w.ConfigTOML(fmt.Sprintf("default = 'other'\n[tv.living]\nkind = '%s'\nhost = '%s'\n"+other, kind, sim.Host(), kind))
+			equals(t, w.Beam("-t", "living", "tv", "pair").Code, 0)
+			w.ConfigTOML(fmt.Sprintf("default = 'other'\n[tv.living]\nkind = '%s'\nhost = '%s'\n"+other, kind, sim.Host(), kind))
+			w.start(startWeb{})
+			g := w.guest("3h", 40)
+			equals(t, g.does("key", object{"key": "up"})["ok"], true)
+			g.does("status", object{})
+			contains(t, read(t, w.Path("config/beam/config.toml")), fmt.Sprintf(other, kind))
+		})
+	}
 }

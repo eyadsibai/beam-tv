@@ -336,3 +336,21 @@ func cutShort(b []byte) int {
 	}
 	return n
 }
+
+// Printable is text on one line, without control characters (a terminal's escapes among them): for
+// what a device sent, or an error quoting it, on its way to the terminal.
+func Printable(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range s {
+		was := space
+		if space = IsSpace(r); space {
+			r = ' '
+		}
+		if space && was || !unicode.IsPrint(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return Strip(b.String())
+}

@@ -25,6 +25,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rokuecp"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
@@ -72,8 +73,8 @@ type Driver struct {
 func init() {
 	device.Register("roku", device.Kind{
 		New: New, Name: "Roku", SetupWords: "Roku: control over ECP", Ports: []int{defaultPort}, PortFields: []string{"api_port"},
-		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
-		YouTube: true, WakeOnLAN: true, ControlOnly: true, NoLevel: true, TypesText: true, ConfirmEndpoint: true,
+		Remote: true, MediaKeys: true, OpensApps: true, AppID: channelID, ListsApps: true, SaysApp: true, QuickPipe: true,
+		YouTube: true, TitleLink: canLinkTitle, WakeOnLAN: true, ControlOnly: true, NoLevel: true, TypesText: true, ConfirmEndpoint: true,
 		MissingAppList: "the Roku didn't list its installed channels",
 		HDMIApps:       []string{"tvinput.hdmi1", "tvinput.hdmi2", "tvinput.hdmi3", "tvinput.hdmi4"},
 		ScreenLabels:   map[string]string{"home": "Home", "tvinput.dtv": "Live TV", "tvinput.cvbs": "AV"},
@@ -268,11 +269,11 @@ func (d *Driver) Pair(ctx context.Context, _ io.Writer) (string, error) {
 
 func (s *session) Status(ctx context.Context) (device.Status, error) {
 	r := s.info
-	name := speaker.Printable(r.Name)
+	name := textfmt.Printable(r.Name)
 	if name == "" {
-		name = speaker.Printable(r.Friendly)
+		name = textfmt.Printable(r.Friendly)
 	}
-	model := speaker.Printable(r.Model)
+	model := textfmt.Printable(r.Model)
 	if name == "" {
 		name = model
 	} else if model != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(model)) {

@@ -20,6 +20,7 @@ Item {
   property var sonos: ({})
   property var screen: ({})
   property var scenes: []
+  property var shows: []
   property string lastError: ""
   property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
@@ -353,6 +354,7 @@ Item {
     takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
+    shows = parsed.shows || []
     now = Date.now()
     // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
     var at = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN
@@ -414,6 +416,29 @@ Item {
     if (!run(["headless", on ? "on" : "off"], strings.t(on ? "service.action.headlessOn" : "service.action.headlessOff"), "screen")) return
     _screenActive = on ? 1 : 0
     screenSettle.restart()
+  }
+  // ---- move what's on this TV to another one (beam move); this one goes on until the other plays ----
+  readonly property var moveTargets: canControlTV && !speakerMode && target !== "" && (tvOn || tv.on !== false) ? tvs.filter(function(t) { return t.id !== target }) : []
+  property string moveSaid: ""        // while one runs, and how it went for a while: too long for one line
+  property bool moveFailed: false
+  function moveTo(id) {
+    if (!moveTargets.some(function(t) { return t.id === id })) return
+    if (!run(["move", "=" + id], strings.t("service.action.move").arg(tvLabel(id)), "move")) return
+    moveClear.stop()
+    moveFailed = false
+    moveSaid = strings.t("service.moving").arg(targetLabel)
+  }
+  function moveEnded(code, said) {
+    var lines = String(said || "").trim().split("\n")
+    moveFailed = code !== 0
+    moveSaid = lines[lines.length - 1].replace(/^(?:beam|rimokon): /, "") || (moveFailed ? strings.t("service.failed").arg(runningLabel) : "")
+    moveClear.restart()
+  }
+  Timer { id: moveClear; interval: 20000; onTriggered: root.moveSaid = "" }
+
+  function openShow(name) {
+    if (tv.id && canControlTV && !speakerMode)
+      run(targetedFor(tv.id, ["show", name]), tvLabel(name), "show", true)
   }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
@@ -511,7 +536,7 @@ Item {
     "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mqtt", "mute", "next", "notify", "off",
     "on", "open", "pair", "palette", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "show", "shows", "sonos",
     "speaker", "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch", "browse"
   ]
@@ -691,12 +716,16 @@ Item {
 
   Process {
     id: actionProcess
-    stdout: StdioCollector { waitForEnd: true }
+    stdout: StdioCollector { id: actionOut; waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, actionErr.text)
-      if (code === 0) {
+      if (root.actionKind === "move") {
+        root.moveEnded(code, code === 0 ? actionOut.text : actionErr.text)
         root.actionStatus = ""
+      } else if (code === 0) {
+        root.actionStatus = root.actionKind === "show" ? String(actionOut.text || "").trim() : ""
+        if (root.actionStatus) statusClear.restart()
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))

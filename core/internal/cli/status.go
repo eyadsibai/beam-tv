@@ -197,6 +197,16 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	out := py.NewObject().Set("tv", t).Set("speaker", speaker).Set("screen", screen).
 		Set("setup", py.NewObject().Set("configured", tv != nil || len(snames) > 0)).
 		Set("tvs", tvs).Set("speakers", speakers).Set("scenes", scenes()).Set("sonos", speaker)
+	// The bar polls this too. Do not ask the TV for its app list on
+	// every poll. Reuse what apps --json last learnt, if available.
+	if names := config.ShowNames(c.settings); len(names) > 0 && tv != nil && c.tv != "" && about.OpensApps {
+		which := &apps.TV{Name: c.tv, Kind: c.kind, MissingList: about.MissingAppList}
+		var listed []apps.Listed
+		if about.ListsApps {
+			listed, _ = cacheForTV(tv).read(0)
+		}
+		out.Set("shows", showButtons(c.settings, names, which, listed, listed != nil))
+	}
 	// The phone uses the same reads as the bar. Keep the actual peer, and
 	// which parts of status answered, inside this process.
 	if withControls {

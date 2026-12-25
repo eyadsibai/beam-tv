@@ -245,7 +245,7 @@ func TestStaleTVSaveCannotRestoreRevokedReceiverConsent(t *testing.T) {
 	if err := AddSpeaker("avr", "denon-avr", "127.0.0.3"); err != nil {
 		t.Fatal(err)
 	}
-	// SaveTVMAC and SaveTVConf may have obtained their TV snapshot before
+	// SaveTVMAC may have obtained their TV snapshot before
 	// the settings lock was acquired and the receiver's grant was revoked.
 	stale.Set("mac", "aa:bb:cc:dd:ee:ff")
 	if err := saveTV("den", stale); err != nil {

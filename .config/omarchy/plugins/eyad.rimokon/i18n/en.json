@@ -1,6 +1,8 @@
 {
   "panel.makeDefault": "Make %1 the default",
   "panel.makeDefaultDetail": "Now the terminal and new remotes start on %1",
+  "panel.move": "Move to…",
+  "panel.moveDetail": "Go on watching on another TV",
   "panel.install": "Install Rimokon (Enter)",
   "panel.installDetail": "This widget needs the rimokon command (beam on older versions) · installs it in a terminal",
   "panel.mute": "Mute (m)",
@@ -48,6 +50,8 @@
   "service.action.headlessOn": "Creating virtual screen",
   "service.action.mirror": "Mirroring to the TV screen",
   "service.action.scene": "Scene: %1",
+  "service.action.move": "Moving to %1",
+  "service.moving": "%1 goes on until it plays there",
   "service.action.screenOff": "Stopping wireless TV screen",
   "service.action.screenOn": "Starting wireless TV screen",
   "service.action.tvOff": "Turning the TV off",

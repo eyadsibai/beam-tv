@@ -107,6 +107,7 @@ Panel {
   // The remote and the caster: Beam's app, which beam opens (or shows, when it's running).
   // The plugin and beam update apart, so first a check that this beam has the app and that
   // Quickshell is there; without them, a line in the panel says what to do.
+  property bool choosingMove: false     // the TVs to move to are shown
   property string windowProblem: ""     // "", or what stops the windows opening
   // Which beam said yes last: its real path and mtime (a Nix store path changes with each
   // update, where every mtime is 1). Only a yes is kept, so a no is asked again each time.
@@ -483,6 +484,42 @@ Panel {
             onActivated: media.makeDefault()
           }
 
+          // What's on this TV goes on on another one
+          ActionRow {
+            visible: !media.missingCli && media.moveTargets.length > 0
+            width: parent.width
+            glyph: "󰓡"
+            label: strings.t("panel.move")
+            detail: strings.t("panel.moveDetail")
+            onActivated: root.choosingMove = !root.choosingMove
+          }
+          Flow {
+            visible: root.choosingMove && !media.missingCli && media.moveTargets.length > 0
+            width: parent.width
+            spacing: Style.spacing.md
+            Repeater {
+              model: media.moveTargets
+              Button {
+                required property var modelData
+                text: media.tvLabel(modelData.id)
+                bordered: true
+                foreground: root.foreground
+                fontFamily: root.fontFamily
+                onClicked: { root.choosingMove = false; media.moveTo(modelData.id) }
+              }
+            }
+          }
+          Text {
+            textFormat: Text.PlainText
+            visible: text !== ""
+            width: parent.width
+            text: media.moveSaid
+            color: media.moveFailed ? root.urgent : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
           // Without the CLI tools, or before a TV is set up, nothing below works yet.
           ActionRow {
             visible: media.missingCli
@@ -649,6 +686,18 @@ Panel {
                   onToggled: media.toggleScreen()
                 }
               }
+            }
+          }
+
+          Repeater {
+            model: media.canControlTV && !media.speakerMode ? media.shows : []
+            delegate: ActionRow {
+              required property var modelData
+              width: parent.width
+              glyph: "󰎁"
+              label: media.tvLabel(modelData.name)
+              detail: modelData.service
+              onActivated: media.openShow(modelData.name)
             }
           }
 

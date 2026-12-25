@@ -153,6 +153,29 @@ func TestRaceShardsRunEverythingOnce(t *testing.T) {
 	}
 }
 
+// The slowest packages of rest are started first, and the others stay in their order.
+func TestRaceRestStartsTheSlowestFirst(t *testing.T) {
+	for _, name := range slowest {
+		if st, err := os.Stat(filepath.Join("..", "..", name)); err != nil || !st.IsDir() {
+			t.Errorf("no package %s", name)
+		}
+	}
+	calls := fakeGo(t, []string{modulePath + "cmd/rimokon", rootPackage, casterPackage, modulePath + "internal/apps", modulePath + "internal/caster", modulePath + "internal/message", modulePath + "internal/web"}, shardTests())
+	t.Setenv("RIMOKON_BIN", "")
+	t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "")
+	if err := run([]string{"linux", "run", "race", "rest"}); err != nil {
+		t.Fatal(err)
+	}
+	_, packages, _ := split(t, calls())
+	want := []string{"internal/message", "internal/caster", "cmd/rimokon", "internal/apps", "internal/web"}
+	for i := range want {
+		want[i] = modulePath + want[i]
+	}
+	if !slices.Equal(packages, want) {
+		t.Errorf("started\n%v, want\n%v", packages, want)
+	}
+}
+
 // One that fails fails the shard, whichever it is, and the others still run to their end.
 func TestShardsSideBySideReportAFailure(t *testing.T) {
 	calls := fakeGo(t, []string{rootPackage, casterPackage}, shardTests())

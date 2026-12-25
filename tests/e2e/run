@@ -181,22 +181,28 @@ finish_suite() {
 native_status=0
 directed_status=0
 timing_status=0
+rest_status=0
 start_suite native ./internal/e2e ./internal/contract/e2e
 finish_suite native TestPowerOnWithWakeOnLAN TestSpeakerJourneySocoPassthrough TestSigtermWithABeamRunInFlight || native_status=$?
-# The timing checks (#666) mostly wait on a video's own clock. A cast needs its
-# own port, so they can't share a network with other casts: they run beside the
-# directed suite, in a network of their own.
+# e2e/real's tests mostly wait: the timing checks (#666) on a video's own clock. A
+# cast needs its own port, so they can't share a network with other casts: the
+# three parts run side by side, each in a network of its own. The last has every
+# test that the others leave (launcher_linux_test.go checks each runs once).
 timing='^TestTiming'
-beside=()
+directed='^TestDirected'
+directed_tests=(TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices)
+rest_tests=(TestGenericAllAlreadyOnJourneysOnFakeDevices)
 if ((${#filter[@]} == 0)); then
-  beside=(-skip "$timing")
   start_suite timing -run "$timing" ./internal/e2e/real
-fi
-start_suite directed "${beside[@]}" ./internal/e2e/real
-finish_suite directed TestDirectedAcceptanceAllJourneysOnFakeDevices TestDirectedSpeakerModeOnFakeDevices TestGenericAllAlreadyOnJourneysOnFakeDevices || directed_status=$?
-if ((${#beside[@]})); then
+  start_suite directed -run "$directed" ./internal/e2e/real
+  start_suite rest -skip "$timing|$directed" ./internal/e2e/real
+  finish_suite directed "${directed_tests[@]}" || directed_status=$?
   finish_suite timing TestTimingOnFakeDevices TestTimingEndsWithAFailedCommand || timing_status=$?
+  finish_suite rest "${rest_tests[@]}" || rest_status=$?
+else
+  start_suite directed ./internal/e2e/real
+  finish_suite directed "${directed_tests[@]}" "${rest_tests[@]}" || directed_status=$?
 fi
-for status in "$native_status" "$directed_status" "$timing_status"; do
+for status in "$native_status" "$directed_status" "$timing_status" "$rest_status"; do
   if ((status != 0)); then exit "$status"; fi
 done

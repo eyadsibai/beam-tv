@@ -22,7 +22,7 @@ func simulatorOnly(reason string) func(context.Context, *runner, io.Writer) erro
 	return func(context.Context, *runner, io.Writer) error { return skipped{reason} }
 }
 
-// The generic real-TV suite is the directed journeys and eighteen more. Its
+// The generic real-TV suite is the directed journeys and nineteen more. Its
 // power journeys require the same wake opt-in. The screenshot, public
 // YouTube, 4K, peek and Developer Mode cases are individually authorized;
 // the four simulator-only cases skip, and the last eight run only when
@@ -34,6 +34,7 @@ var genericJourneys = append(append([]journey{}, directedJourneys...),
 	journey{"close_youtube_a_phone_cast_to", simulatorOnly("the phone's cast is the test sending DIAL's launch to the simulator")},
 	journey{"screenshot", screenshotJourney},
 	journey{"youtube", publicYouTubeJourney},
+	journey{"netflix_movie", netflixMovieJourney},
 	journey{"cast_a_public_link_to_the_end", castPublicLinkToTheEnd},
 	journey{"cast_a_converted_4k60_link", castConverted4K},
 	journey{"peek_then_ctrl_c", peekThenInterrupt},
@@ -95,6 +96,37 @@ type publicVideoTV interface {
 	status(context.Context) (statusSnapshot, error)
 	okWithin(context.Context, time.Duration, ...string) (Result, error)
 	waitApp(context.Context, time.Duration, string) error
+}
+
+// The launcher reports the app, not its contents. Only the person looking
+// at the TV can distinguish a movie from the catalogue or a profile chooser.
+func netflixMovieJourney(ctx context.Context, r *runner, diagnostic io.Writer) error {
+	id := r.intent.optional.netflixMovie
+	if id == "" {
+		return skipped{"the owner must select netflix_movie and supply a movie number"}
+	}
+	saved, err := r.withInput(ctx, 10*time.Second, "https://www.netflix.com/title/"+id+"\n", "shows", "add", "checkfilm", "--kind", "movie")
+	if err != nil {
+		return err
+	}
+	if saved.Code != 0 {
+		return errors.New("couldn't save the movie in the scratch settings")
+	}
+	shown, err := r.ok(ctx, "show", "checkfilm")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(shown.Out, "Asked Netflix to open it.") {
+		return errors.New("the launcher didn't request the saved title")
+	}
+	if err := r.waitApp(ctx, 30*time.Second, "netflix"); err != nil {
+		return err
+	}
+	fmt.Fprintln(diagnostic, "Check the title on screen now. This checks only the app. Record the picture privately before the runner puts the TV back.")
+	if err := r.pause(ctx, 15*time.Second); err != nil {
+		return err
+	}
+	return r.waitApp(ctx, 2*time.Second, "netflix")
 }
 
 func publicYouTubeJourney(ctx context.Context, r *runner, _ io.Writer) error {

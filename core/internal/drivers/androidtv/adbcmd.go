@@ -206,7 +206,7 @@ func (d *Driver) adbStatus(ctx context.Context, out io.Writer) error {
 // adbOff is beam tv adb off: Beam stops using it for this TV.
 func (d *Driver) adbOff(ctx context.Context, out io.Writer) error {
 	was := d.adb()
-	if err := config.SetTVFields("androidtv", d.info.Name, "", config.Field{Key: "adb"}, config.Field{Key: "adbport"}); err != nil {
+	if _, err := config.SetOpenedTVFields(d.opened(""), "", config.Field{Key: "adb"}, config.Field{Key: "adbport"}); err != nil {
 		return sayf("%s", osText(err))
 	}
 	if port, err := d.adbPort(); was && err == nil && adbBinary() != "" {
@@ -290,9 +290,13 @@ func (d *Driver) adbFinish(ctx context.Context, port int, out io.Writer) error {
 			return ctx.Err()
 		}
 	}
-	if err := config.SetTVFields("androidtv", d.info.Name, "", config.Field{Key: "adb", Value: "1"},
-		config.Field{Key: "adbport", Value: portField(port)}); err != nil {
+	set, err := config.SetOpenedTVFields(d.opened(t.host), "", config.Field{Key: "adb", Value: "1"},
+		config.Field{Key: "adbport", Value: portField(port)})
+	if err != nil {
 		return sayf("adb answers, but Rimokon can't save it: %s", osText(err))
+	}
+	if !set {
+		return errGone
 	}
 	fmt.Fprintf(out, "network debugging is set up (%s). Now: %s, peek, apps, playing, seek\n", t.serial(), d.beam("tv shot"))
 	return nil

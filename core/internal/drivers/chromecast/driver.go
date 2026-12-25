@@ -349,7 +349,7 @@ func (s *session) Media(ctx context.Context, action string) error {
 // PlayYouTube plays a YouTube video (a link, or its id) in the device's YouTube app: it
 // starts the app if it isn't on, asks it for its lounge screen id (MDX), and has YouTube's
 // lounge tell that screen what to play, once, as pychromecast (casttube) did. It prints nothing,
-// as chromecast.py didn't. A link's start time (?t=) isn't used yet, as it wasn't.
+// as chromecast.py didn't.
 func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string)) error {
 	vid, err := youtube.ParseID(link)
 	if err != nil {
@@ -360,11 +360,11 @@ func (d *Driver) PlayYouTube(ctx context.Context, link string, say func(string))
 		return err
 	}
 	defer c.Close()
-	return playYouTube(ctx, c, vid)
+	return playYouTube(ctx, c, vid, youtube.Start(link))
 }
 
-// playYouTube has the YouTube app on c's device play vid.
-func playYouTube(ctx context.Context, c *castv2.Conn, vid string) error {
+// playYouTube has the YouTube app on c's device play vid from start, in seconds.
+func playYouTube(ctx context.Context, c *castv2.Conn, vid string, start int) error {
 	didnt := func(why string, err error) error {
 		return device.Wrap(device.ErrRefused, "the YouTube app didn't take the video ("+why+")", err)
 	}
@@ -380,7 +380,7 @@ func playYouTube(ctx context.Context, c *castv2.Conn, vid string) error {
 		return didnt(why("get screen id", err), err)
 	}
 	// Told once, as pychromecast did: it doesn't wait for the app to say it plays
-	if err := youtube.PlayOnce(ctx, screen, vid); err != nil {
+	if err := youtube.PlayOnce(ctx, screen, vid, start); err != nil {
 		return didnt(err.Error(), err)
 	}
 	return nil

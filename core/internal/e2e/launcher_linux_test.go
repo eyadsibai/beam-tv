@@ -1,16 +1,21 @@
 package e2e
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
 // Exercise the actual shell runner with a private PATH. Go only records
 // invocations, and the old Python entrypoint is a failure tripwire.
-// The timing suite, which mostly waits, runs beside the directed one in a
+// The three parts of e2e/real, which mostly wait, run side by side, each in a
 // network of its own, except when a filter chooses the tests.
 func TestNativeE2ERunnerRequiresItsSealedSuites(t *testing.T) {
 	for _, tc := range []struct {
@@ -30,6 +35,8 @@ func TestNativeE2ERunnerRequiresItsSealedSuites(t *testing.T) {
 		{"timing failure", "true", "0", "0", "timing fails", "", "", []string{"-v"}, 9, true, ""},
 		{"directed and timing fail", "true", "0", "8", "timing fails", "", "", []string{"-v"}, 8, true, ""},
 		{"both fail", "true", "7", "8", "", "", "", []string{"-v"}, 7, true, ""},
+		{"rest marker missing", "true", "0", "0", "rest", "", "", []string{"-v"}, 1, true, ""},
+		{"rest failure", "true", "0", "0", "rest fails", "", "", []string{"-v"}, 6, true, ""},
 		{"local full", "", "0", "0", "", "", "/chosen-soco", []string{"-v"}, 0, true, ""},
 		{"local k filter", "", "0", "0", "both", "", "", []string{"-k", "vol_ume"}, 0, true, "(?i)(volume)"},
 		{"local combined k filter", "", "0", "0", "both", "", "", []string{"-k", "vol", "-k", "mute"}, 0, true, "(?i)(vol|mute)"},
@@ -96,32 +103,39 @@ fi
 [[ "$RIMOKON_BIN" = /*/beam && "$(<"$RIMOKON_BIN")" = "release artifact" ]]
 if [[ "$*" == *"./internal/e2e/real"* ]]; then
   [[ "$RIMOKON_E2E_REAL_TEST_SIM" = 1 && -z "${RIMOKON_E2E_SOCO_CLI:-}" ]]
-  # Each of the two that run together waits for the other to start.
+  # Each of the three that run together waits for the others to start.
   beside() {
     printf started > "$WITNESS.$1"
     for ((i=0; i<100; i++)); do
-      if [[ -e "$WITNESS.$2" ]]; then return; fi
+      if [[ -e "$WITNESS.timing" && -e "$WITNESS.directed" && -e "$WITNESS.rest" ]]; then return; fi
       sleep 0.05
     done
-    printf 'unexpected wait: %s ran without %s\n' "$1" "$2" >> "$WITNESS"
+    printf 'unexpected wait: %s ran without the others\n' "$1" >> "$WITNESS"
   }
   if [[ "$*" == *" -run ^TestTiming ./internal/e2e/real" ]]; then
     printf 'timing verified\n' >> "$WITNESS"
-    beside timing directed
+    beside timing
     if [[ "$MISSING" = "timing fails" ]]; then exit 9; fi
     if [[ "$MISSING" != timing ]]; then
       printf '%s\n' '--- PASS: TestTimingOnFakeDevices (1.00s)' '--- PASS: TestTimingEndsWithAFailedCommand (1.00s)'
     fi
     exit 0
   fi
+  if [[ "$*" == *" -skip ^TestTiming|^TestDirected ./internal/e2e/real" ]]; then
+    printf 'rest verified\n' >> "$WITNESS"
+    beside rest
+    if [[ "$MISSING" = "rest fails" ]]; then exit 6; fi
+    if [[ "$MISSING" != rest ]]; then printf '%s\n' '--- PASS: TestGenericAllAlreadyOnJourneysOnFakeDevices (1.00s)'; fi
+    exit 0
+  fi
   printf 'directed verified\n' >> "$WITNESS"
-  if [[ "$*" == *" -skip ^TestTiming ./internal/e2e/real" ]]; then
-    beside directed timing
+  if [[ "$*" == *" -run ^TestDirected ./internal/e2e/real" ]]; then
+    beside directed
   elif [[ "$*" != *" -run "* ]]; then
-    printf 'unexpected timing tests in the directed suite\n' >> "$WITNESS"
+    printf 'unexpected other tests in the directed suite\n' >> "$WITNESS"
   fi
   if [[ "$MISSING" != directed && "$MISSING" != both ]]; then
-    printf '%s\n' '--- PASS: TestDirectedAcceptanceAllJourneysOnFakeDevices (1.00s)' '--- PASS: TestDirectedSpeakerModeOnFakeDevices (1.00s)' '--- PASS: TestGenericAllAlreadyOnJourneysOnFakeDevices (1.00s)'
+    printf '%s\n' '--- PASS: TestDirectedAcceptanceAllJourneysOnFakeDevices (1.00s)' '--- PASS: TestDirectedSpeakerModeOnFakeDevices (1.00s)'
   fi
   exit "$DIRECTED_EXIT"
 fi
@@ -189,8 +203,13 @@ exec "$@"`)
 				strings.Contains(got, "directed verified") != tc.wantRun {
 				t.Errorf("unexpected native suite execution: %s", got)
 			}
-			if strings.Contains(got, "timing verified") != (tc.wantRun && tc.filter == "") {
-				t.Errorf("unexpected timing suite execution: %s", got)
+			for _, part := range []string{"timing verified", "rest verified"} {
+				if strings.Contains(got, part) != (tc.wantRun && tc.filter == "") {
+					t.Errorf("unexpected suite execution, %s: %s", part, got)
+				}
+			}
+			if tc.name == "hosted" {
+				everyRealTestOnce(t, got)
 			}
 			if tc.filter != "" && strings.Count(got, "-run "+tc.filter) != 2 {
 				t.Errorf("filter missing from independent native suites: %s", got)
@@ -202,5 +221,55 @@ exec "$@"`)
 				t.Errorf("invalid/real invocation reached a tool: %s", got)
 			}
 		})
+	}
+}
+
+// everyRealTestOnce checks that the commands the launcher ran for e2e/real have each of that package's
+// tests in one of them, and in no other: chosen as go test does, by the top-level name.
+func everyRealTestOnce(t *testing.T, witness string) {
+	t.Helper()
+	var run, skip []*regexp.Regexp // of each command; nil: none
+	for _, line := range strings.Split(witness, "\n") {
+		words := strings.Fields(line)
+		if len(words) < 2 || words[1] != "test" || words[len(words)-1] != "./internal/e2e/real" {
+			continue
+		}
+		pattern := func(flag string) *regexp.Regexp {
+			if i := slices.Index(words, flag); i >= 0 {
+				return regexp.MustCompile(words[i+1])
+			}
+			return nil
+		}
+		run, skip = append(run, pattern("-run")), append(skip, pattern("-skip"))
+	}
+	files, err := filepath.Glob("real/*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, path := range files {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok || f.Recv != nil || !regexp.MustCompile(`^(Test|Fuzz|Example)`).MatchString(f.Name.Name) || f.Name.Name == "TestMain" {
+				continue
+			}
+			found++
+			times := 0
+			for i := range run {
+				if (run[i] == nil || run[i].MatchString(f.Name.Name)) && (skip[i] == nil || !skip[i].MatchString(f.Name.Name)) {
+					times++
+				}
+			}
+			if times != 1 {
+				t.Errorf("%s runs %d times", f.Name.Name, times)
+			}
+		}
+	}
+	if found < 100 {
+		t.Errorf("only %d tests found in e2e/real", found)
 	}
 }

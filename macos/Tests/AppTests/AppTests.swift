@@ -50,13 +50,16 @@ struct AppTests {
         ("another TV's answer", anotherTVsAnswer),
         ("what a schedule does next", comingUp),
         ("a key for what's on the TV", whatsOn),
+        ("a saved show beside an app changes the TV", savedButton),
         ("a late answer from the app before", lateAnswer),
         ("a video that starts", videoStarting),
         ("the TV's inputs", inputs),
         ("a cast on another TV", castElsewhere),
+        ("moving to another TV", move),
         ("the panel for a TV and for a speaker", panel),
         ("the remote window for a speaker", remoteForASpeaker),
         ("the remote window for a TV", remoteForATV),
+        ("saved shows take room from the pad", fullAppRows),
         ("what plays moves no key", whatPlaysMovesNoKey),
     ]
 
@@ -226,6 +229,47 @@ struct AppTests {
         try check(!remote.offers("search_youtube"), "another TV's key")
     }
 
+    @MainActor
+    static func savedButton() async throws {
+        Fake.answer(volume: 12, app: "youtube.leanback.v4", strip: Fake.youtube)
+        Fake.buttonList([["name": "family_night", "service": "Netflix", "app_only": true],
+                         ["name": "news", "service": "Netflix", "app_only": false]])
+        let store = try await opened(polls: false)
+        try check(store.offers("search_youtube"), "there was no old strip key to clear")
+        store.refreshApps(force: true)
+        try await until("a favourite and both saved buttons") { store.apps.count == 3 }
+        let cards = store.apps
+        try check(cards.map(\.label) == ["Netflix", "family night", "news"], "title labels missing")
+        try check(Set(cards.map(\.id)).count == 3, "service or app ID used as a saved button key")
+        Fake.clear()
+        var old = cards[1]
+        old.room = "previous/lg"
+        store.openApp(old)
+        try check(store.busy.isEmpty, "a button from the old room was sent")
+        Fake.hold("show")
+        defer { Fake.letGo("show") }
+        store.openApp(cards[1])
+        try await until("saved show to be asked for") { Fake.held("show") }
+        try check(Fake.actions() == ["-t =living show family_night"], "the wrong TV or something besides the name was passed")
+        try check(!store.offers("search_youtube"), "an old strip key survived a show launch")
+        store.refresh()
+        try await until("a status during launch") { !store.refreshing }
+        try check(!store.offers("search_youtube"), "a poll brought search back during launch")
+        Fake.letGo("show")
+        try await until("the show command to finish") { store.busy.isEmpty }
+        try check(store.statusLine.contains("Netflix") && (store.statusLine.contains("only") || store.statusLine.contains("فقط")), "the fallback wasn't explained")
+        Fake.clear()
+        Fake.hold("app")
+        defer { Fake.letGo("app") }
+        store.openApp(cards[0])
+        try await until("the app button to be pressed") { Fake.held("app") }
+        Fake.letGo("app")
+        try await until("Netflix to open") { store.busy.isEmpty }
+        try check(!store.statusLine.contains("only") && !store.statusLine.contains("فقط"),
+                  "the app-only notice stuck to another press")
+        try check(Fake.actions() == ["-t =living tv app family_night"], "an app turned into a show")
+    }
+
     /// Asked for before another app was opened, or while it opens.
     @MainActor
     static func lateAnswer() async throws {
@@ -371,6 +415,40 @@ struct AppTests {
         try await until("the pipe to end with the window") { kill(pid, 0) != 0 }
     }
 
+    /// Even at the smallest size the fifth and ninth buttons get their own rows.
+    @MainActor
+    static func fullAppRows() async throws {
+        let menu = try await opened()
+        let store = try await opened(polls: false)
+        let favourites: [[String: Any]] = ["Netflix", "Prime", "Plex", "YouTube"].map {
+            ["id": $0, "label": $0, "available": true]
+        }
+        let names = ["news", "family_night", "series", "sport", "سهرة_العائلة_في_نهاية_الأسبوع_بعد_العشاء"]
+        Fake.buttonList([], apps: favourites)
+        let shown = Shown(RemoteView(menuStore: menu).environmentObject(store).environmentObject(Caster(store: menu)),
+                          size: NSSize(width: 380, height: 640))
+        defer { shown.close() }
+        try await until("four favourites") {
+            store.apps.count == 4 && shown.keys().count == 9 && shown.pad() > 0 && Fake.pipe() != nil
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let keys = shown.keys()
+        guard let volume = shown.all(NSSlider.self).first else { throw failure("no TV volume slider") }
+        let volumeFrame = volume.convert(volume.bounds, to: nil)
+        var pad = shown.pad()
+        for count in [1, 5] {
+            let titles: [[String: Any]] = names.prefix(count).map {
+                ["name": $0, "service": "Netflix", "app_only": false]
+            }
+            Fake.buttonList(titles, apps: favourites)
+            store.refreshApps(force: true)
+            try await until("another row of shows") { store.apps.count == 4 + count && shown.pad() < pad }
+            try check(shown.pad() > 0 && shown.keys() == keys, "with \(count) shows the pad disappeared or keys moved")
+            try check(volume.convert(volume.bounds, to: nil) == volumeFrame, "adding shows moved the volume slider")
+            pad = shown.pad()
+        }
+    }
+
     /// What's on and what's cast come and go in the touchpad's own room.
     @MainActor
     static func whatPlaysMovesNoKey() async throws {
@@ -406,6 +484,29 @@ struct AppTests {
             try same(what)
             try check(shown.pad() == pad, "\(what) changes the touchpad")
         }
+    }
+
+    /// The other TVs are offered, and all that the move said is shown.
+    @MainActor
+    static func move() async throws {
+        Fake.answer(volume: 12)
+        let alone = try await opened()
+        try check(alone.moveTargets.isEmpty, "a move is offered with one TV")
+        Fake.answer(volume: 12, others: ["den", "guest_room"])
+        let store = try await opened()
+        try check(store.moveTargets.map(\.id) == ["den", "guest_room"], "it offers \(store.moveTargets.map(\.id))")
+        Fake.move(0, "Moving playback from living to den…\nNetflix is open on den. living is paused.\n")
+        store.moveTo(store.tvs[0])
+        store.moveTo(store.moveTargets[0])
+        try check(store.moving && store.moveSaid == "Moving to Den… Living goes on until it plays there.", "it says \(store.moveSaid)")
+        store.moveTo(store.moveTargets[1]) // one at a time
+        try await until("the move") { !store.moving }
+        try check(Fake.actions() == ["-t =living move =den"], "it ran \(Fake.actions())")
+        try check(store.moveSaid == "Netflix is open on den. living is paused." && !store.moveFailed, "it says \(store.moveSaid)")
+        Fake.move(1, "")
+        store.moveTo(store.moveTargets[1])
+        try await until("the refusal") { !store.moving }
+        try check(store.moveFailed && store.moveSaid == "exited with 1", "it says \(store.moveSaid)")
     }
 
     // MARK: helpers
@@ -468,8 +569,8 @@ final class Shown {
     private let window: NSWindow
     private let open = Switch()
 
-    init<Content: View>(_ content: Content) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 720), styleMask: [.titled],
+    init<Content: View>(_ content: Content, size: NSSize = NSSize(width: 400, height: 720)) {
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Frame(open: open, content: AnyView(content)))
@@ -521,12 +622,20 @@ enum Fake {
 
     static func reset() {
         clear()
+        try? FileManager.default.removeItem(atPath: home + "/apps.json")
         try? FileManager.default.removeItem(atPath: home + "/pipe.pid")
-        for what in ["status", "inputs", "app", "youtube"] { letGo(what) }
+        for what in ["status", "inputs", "app", "youtube", "show"] { letGo(what) }
         answer(volume: 12)
         cast(["state": "idle"])
         let rows: [[String: Any]] = [["id": "HDMI_1", "label": "Console", "connected": true], ["id": "HDMI_2", "connected": false]]
         write("inputs.json", rows)
+    }
+
+    // The app ID deliberately coincides with a saved button's name.
+    static func buttonList(_ shows: [[String: Any]], apps: [[String: Any]] = [
+        ["id": "family_night", "available": true, "label": "Netflix"]
+    ]) {
+        write("apps.json", ["apps": apps, "shows": shows])
     }
 
     /// The next answer waits, as it is when it's asked for, until letGo.
@@ -569,7 +678,8 @@ enum Fake {
     /// What rimokon status says from now on. The living room's TV is the current one, and the speaker,
     /// if any, isn't linked to it.
     static func answer(tv: String = "living", kind: String = "lg", volume: Int, muted: Bool = false,
-                       speaker: [String: Any] = [:], schedule: [String: Any] = [:], app: String = "", strip: [String: Any] = [:]) {
+                       speaker: [String: Any] = [:], schedule: [String: Any] = [:], app: String = "", strip: [String: Any] = [:],
+                       others: [String] = []) {
         var set: [String: Any] = ["id": tv, "backend": kind, "reachable": true, "on": true, "power": "Active",
                                   "volume": volume, "muted": muted]
         if kind == "lg" {
@@ -579,12 +689,19 @@ enum Fake {
         if !schedule.isEmpty { set["schedule"] = schedule }
         if !app.isEmpty { set["app"] = app }
         let tvs: [[String: Any]] = [["id": "living", "kind": kind, "host": "tv", "current": true]]
+            + others.map { id -> [String: Any] in ["id": id, "kind": kind, "host": id, "current": false] }
         let speakers: [[String: Any]] = [["id": "kitchen", "kind": "sonos"]]
         var status: [String: Any] = ["setup": ["configured": true] as [String: Any], "tv": set, "speaker": speaker,
                                      "tvs": tvs, "speakers": speakers, "scenes": [String]()]
         if !strip.isEmpty { status["contextual"] = strip }
         write("status.json", status)
         write("status-code", "0")
+    }
+
+    /// How the next moves go: the exit code, and what's said.
+    static func move(_ code: Int, _ says: String) {
+        write("move-says", says)
+        write("move-code", String(code))
     }
 
     /// rimokon status fails from now on, as for a speaker that was removed.

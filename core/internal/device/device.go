@@ -14,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".
@@ -370,6 +371,18 @@ type CodePairer interface {
 // (an Android TV's network debugging) opens no session. Their errors are said in the
 // kind's voice, exit 1.
 
+// ShowOpener runs a saved title on a Driver (Android) or an open Session.
+// The CLI checks the title and the kind's TitleLink before connecting.
+type ShowOpener interface {
+	OpenShow(context.Context, shows.Title) error
+}
+
+// PreparedShowOpener can select a transport before applying the same
+// startup volume as a normal app launch.
+type PreparedShowOpener interface {
+	OpenShowPrepared(context.Context, shows.Title, func(context.Context, Session, App, func(context.Context) error) error) error
+}
+
 // AppOpener is a Driver that opens the app the user's words name: beam app. words are as
 // given, at least one of them.
 type AppOpener interface {
@@ -380,6 +393,12 @@ type AppOpener interface {
 // to wrap launching the app. Its session may be nil when another transport opens the app.
 type PreparedAppOpener interface {
 	OpenAppPrepared(ctx context.Context, words []string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
+}
+
+// AppIDOpener is an AppOpener that also opens an app by its ID (Kind.AppID) alone: what another TV said,
+// say. Anything else is refused, and never read as a name or a link. prepare is as OpenAppPrepared's.
+type AppIDOpener interface {
+	OpenAppID(ctx context.Context, id string, prepare func(context.Context, Session, App, func(context.Context) error) error) error
 }
 
 // AppLaunchPreparer wakes a TV, if needed, before beam app looks up and launches an app.
@@ -482,6 +501,21 @@ type Opener interface {
 // runs to its own deadlines (LG: the DIAL launch and the lounge loop).
 type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
+}
+
+// YouTubeFollower is a Driver of a TV whose YouTube app says which video it plays, and where: rimokon
+// move opens that video on another TV.
+type YouTubeFollower interface {
+	FollowYouTube(ctx context.Context) (YouTubeApp, error)
+}
+
+// YouTubeApp is a link to the YouTube app on a TV's screen.
+type YouTubeApp interface {
+	// Now is the video it's on, by its ID, and where it is by now. Its State is playing, paused,
+	// buffering or ad. Nil for none.
+	Now(ctx context.Context) (*Playing, error)
+	Pause(ctx context.Context) error
+	Close() error
 }
 
 // AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for
