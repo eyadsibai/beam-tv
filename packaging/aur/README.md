@@ -17,7 +17,8 @@ its name, description, relations and message: change both together, or a test
 in core/internal/ci fails.
 
 The new packages share rimokon.install, the old ones beam-tv.install, and all
-four install-files.sh. The release workflow fills the version and checksums
+four install-files.sh, which takes the files that Nix has too from
+../shared-files. The release workflow fills the version and checksums
 from the CI-approved tag before building. A local source build runs a short
 version and native unit check. The AUR workflow runs the test packages that use
 Arch's own tools; the rest of the suite runs in ci.yml. The workflow also
