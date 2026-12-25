@@ -103,6 +103,9 @@ func (c *cycle) publishReady() error {
 				c.online = false
 				return err
 			}
+			if d, ok := c.targets[i].Device.(Shower); ok {
+				d.Shown(r.values)
+			}
 		default:
 		}
 	}

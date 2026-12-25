@@ -19,6 +19,12 @@ type Device interface {
 	Set(ctx context.Context, property, value string) error
 }
 
+// A Shower has buttons for what Home Assistant shows. It's told which reading that is now: one
+// that was interrupted never was.
+type Shower interface {
+	Shown(values map[string]string)
+}
+
 type Target struct {
 	Export
 	Device Device

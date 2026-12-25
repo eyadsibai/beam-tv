@@ -31,7 +31,8 @@ type mqttTarget struct {
 	plan       schedule.Plan
 	allowed    map[string]bool
 	generation string
-	playback   caster.Playback
+	looked     caster.Playback // the last look's
+	playback   caster.Playback // the one shown, which the buttons are for
 }
 
 func mqttTargets(p mqtt.Profile) ([]mqtt.Target, error) {
@@ -251,9 +252,9 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 		}
 	}
 	if d.entry.Kind == "tv" && device.About(row.Kind).Casts() {
-		d.playback = caster.Playback{}
+		d.looked = caster.Playback{}
 		if p, ok := caster.WatchCast(ctx, d.entry.Name, rec.Value("host")); ok {
-			d.playback = p
+			d.looked = p
 			values["cast"] = p.State
 			if p.Position >= 0 {
 				values["seconds"] = strconv.Itoa(p.Position)
@@ -302,6 +303,14 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 		}
 	}
 	return values
+}
+
+// Shown is mqtt.Shower's.
+func (d *mqttTarget) Shown(values map[string]string) {
+	d.playback = caster.Playback{}
+	if values["cast"] != "" {
+		d.playback = d.looked
+	}
 }
 
 // Never attempt a connection merely because a TV might be present.
