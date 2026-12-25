@@ -30,6 +30,7 @@ var macFaults = []struct{ what, file, old, now, caught string }{
 	{"the panel doesn't follow the pipe", "RemoteView.swift", "            session.menuStore = menuStore\n", "", "the remote window for a TV"},
 	{"the pipe's mute the wrong way round", "Store.swift", `muted = event.muted`, `muted = !event.muted`, "the remote window for a TV"},
 	{"self said", "PanelView.swift", `} else if store.speakerMode {`, `} else if self.store.speakerMode {`, ""},
+	{"the pipe stays, and nothing else ends it", "RemoteView.swift", `.onDisappear { session.stop(); store.watching -= 1; caster.watch(false) }`, `.onDisappear { store.watching -= 1; caster.watch(false) }`, "the remote window for a TV"},
 	{"operands the other way round", "Store.swift", `guard tvAudioTarget == target, !hasSonos else { return }` + "\n        tvAudioRevision", `guard target == tvAudioTarget, !hasSonos else { return }` + "\n        tvAudioRevision", ""},
 }
 
@@ -43,6 +44,12 @@ func faulty(t *testing.T, i int) string {
 	}
 	for _, file := range files {
 		text := written(t, file)
+		if f.what == "the pipe stays, and nothing else ends it" && filepath.Base(file) == "LineProcess.swift" {
+			if strings.Count(text, "deinit { stop() }") != 1 {
+				t.Fatal("LineProcess has another deinit")
+			}
+			text = strings.Replace(text, "deinit { stop() }", "", 1)
+		}
 		if filepath.Base(file) == f.file {
 			if n := strings.Count(text, f.old); n != 1 {
 				t.Fatalf("%s: its place is in %s %d times", f.what, f.file, n)

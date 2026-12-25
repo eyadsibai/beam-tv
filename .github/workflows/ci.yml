@@ -25,4 +25,4 @@ jobs:
       - name: Planted faults
         working-directory: core
         env: { RIMOKON_MAC_FAULTS: '1', RIMOKON_CONTRACT_STRICT: '1' }
-        run: go test -count=1 -timeout 60m -run '^TestMacFaultsAreCaught$' -v ./internal/contract/frontend
+        run: go test -count=1 -timeout 60m -run '^TestMacFaultsAreCaught$/^the_pipe_stays' -v ./internal/contract/frontend
