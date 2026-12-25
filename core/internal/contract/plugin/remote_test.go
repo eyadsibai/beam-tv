@@ -27,12 +27,13 @@ func TestTranslation_TheRemoteWakesTheTVOnlyFromTheSwitchOrOnceOnOpening(t *test
 }
 
 func TestTranslation_SearchOnTheTVSendsTheSearchOnStdinForAnLGTVOnly(t *testing.T) {
-	remote, youtube := appQML(t, "RemoteWindow"), appQML(t, "RemoteYouTube")
-	contains(t, remote, `readonly property bool searchesOnTv: svc.tvSearchesYouTube`, "Qt.ShiftModifier) && youtube.canSearchOnTv")
+	tab, youtube := appQML(t, "RemoteTab"), appQML(t, "RemoteYouTube")
+	contains(t, appQML(t, "RemoteWindow"), `readonly property bool searchesOnTv: svc.tvSearchesYouTube`)
+	contains(t, tab, "Qt.ShiftModifier) && youtube.canSearchOnTv")
 	contains(t, youtube, "readonly property bool canSearchOnTv: remote.searchesOnTv && ")
 	contains(t, qmlFunction(t, youtube, "searchOnTv"), "if (!canSearchOnTv || !svc.canControlTV) return",
 		`restartProc(ytTv, svc.beam(["youtube", "search", "--on-tv", "--stdin"]), q)`, "leaveTextBox()")
-	equal(t, "Shift+Enter and button calls", strings.Count(remote, "youtube.searchOnTv()"), 2)
+	equal(t, "Shift+Enter and button calls", strings.Count(tab, "youtube.searchOnTv()"), 2)
 }
 
 func TestTranslation_SearchOnTheTVShowsHowItWent(t *testing.T) {
@@ -93,17 +94,16 @@ func TestTranslation_OptimisticStateWaitsForTheActionToStart(t *testing.T) {
 
 func TestLink_TheCastSearchPlaysALink(t *testing.T) {
 	remote := appQML(t, "RemoteWindow")
-	box := suffix(t, remote, "id: videoSearch")
-	contains(t, section(t, box, "onAccepted", "\n          }"), "win.playCastLink(false)")
+	box := suffix(t, appQML(t, "RemoteCastTab"), "id: videoSearch")
+	contains(t, section(t, box, "onAccepted", "\n  }"), "remote.playCastLink(false)")
 	contains(t, remote, `if (castLink !== "") return []`)
 }
 
 func TestLink_ALinkIsNeverSearchedForOrTyped(t *testing.T) {
-	remote := appQML(t, "RemoteWindow")
 	contains(t, qmlFunction(t, appQML(t, "RemoteYouTube"), "searchYouTube"), `if (remote.linkKind(q) !== "") { remote.playLinkText(`)
 	contains(t, qmlFunction(t, appQML(t, "RemoteTyping"), "syncText"), `now = ""`)
-	accepted := suffix(t, suffix(t, remote, "id: typeBox"), "onAccepted")
-	link, search := strings.Index(accepted, "win.typedIsLink"), strings.Index(accepted, "youtube.searchYouTube")
+	accepted := suffix(t, suffix(t, appQML(t, "RemoteTab"), "id: typeBox"), "onAccepted")
+	link, search := strings.Index(accepted, "remote.typedIsLink"), strings.Index(accepted, "youtube.searchYouTube")
 	if link < 0 || search < 0 || link >= search {
 		t.Error("type box does not choose a pasted link before searching")
 	}

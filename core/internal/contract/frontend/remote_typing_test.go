@@ -27,7 +27,8 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 		}
 		return text[:at+len(end)]
 	}
-	field := block(source, "            id: typeBox", "\n          }")
+	tab := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteTab.qml")...)
+	field := block(tab, "    id: typeBox", "\n  }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
 	for _, name := range []string{"send", "playLink", "rebind", "endHold", "hearPlaying"} {
@@ -45,8 +46,8 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	functions.WriteString("var exited = " + strings.TrimPrefix(block(child, "onExited: function(code)", "\n  }"), "onExited: ") + "\n")
 	change := strings.TrimSuffix(strings.TrimPrefix(block(child, "onRunningChanged:", "\n  onExited:"), "onRunningChanged:"), "\n  onExited:")
 	functions.WriteString("function runningChanged() {" + change + "}\n")
-	functions.WriteString("function acceptText() " + strings.TrimPrefix(block(field, "onAccepted: {", "\n            }"), "onAccepted: ") + "\n")
-	functions.WriteString("var textKey = " + strings.TrimPrefix(block(field, "Keys.onPressed: function(event)", "\n            }"), "Keys.onPressed: ") + "\n")
+	functions.WriteString("function acceptText() " + strings.TrimPrefix(block(field, "onAccepted: {", "\n    }"), "onAccepted: ") + "\n")
+	functions.WriteString("var textKey = " + strings.TrimPrefix(block(field, "Keys.onPressed: function(event)", "\n    }"), "Keys.onPressed: ") + "\n")
 	const mock = `
 var win = globalThis, typing = globalThis, remote = globalThis, youtube = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false, notPaired = false;
 var tvKeyboard = false, tvGrid = "", tvInfo = true, gridLeft = 0, gridError = "";
