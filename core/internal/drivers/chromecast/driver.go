@@ -36,14 +36,14 @@ func init() {
 type Driver struct {
 	name, host string
 	known      *follow.Known // nil for an address given in place of the one saved
-	given      bool          // CAST_HOST gives the address saved: it's never left for another
+	given      bool          // CAST_HOST gives the address saved, or it's pinned: it's never left for another
 }
 
 // New is the driver for a Cast device set up as BEAM_TV_<name>="chromecast <host>".
 // CAST_HOST, when set, is its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
 	other := config.OtherAddress("chromecast")
-	d := &Driver{name: c.Name, host: cmp.Or(other, c.Host), given: other != ""}
+	d := &Driver{name: c.Name, host: cmp.Or(other, c.Host), given: other != "" || c.Pinned}
 	if other == "" || other == c.Host {
 		d.known = known(c)
 	}

@@ -42,7 +42,8 @@ func (d *Driver) elsewhere() bool {
 	return other != "" && other != d.cfg.Host
 }
 
-// where is the Roku's address now (follow.Known.Where). One that ROKUTV_HOST gives is never left for another.
+// where is the Roku's address now (follow.Known.Where). One that ROKUTV_HOST gives, or a pinned one, is never left
+// for another.
 func (d *Driver) where(ctx context.Context, look bool) (string, error) {
 	host := cmp.Or(os.Getenv("ROKUTV_HOST"), d.cfg.Host)
 	if host == "" {
@@ -52,7 +53,7 @@ func (d *Driver) where(ctx context.Context, look bool) (string, error) {
 	if err != nil || d.known == nil || d.elsewhere() {
 		return host, err
 	}
-	return d.known.Where(ctx, look && os.Getenv("ROKUTV_HOST") == "")
+	return d.known.Where(ctx, look && !d.cfg.Pinned && os.Getenv("ROKUTV_HOST") == "")
 }
 
 // ConnectForStatus is Connect for what's asked every few seconds: the Roku isn't looked for.

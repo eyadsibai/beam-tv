@@ -302,3 +302,22 @@ func TestRelocation187TheLinkedReceiverIsTurnedOnWhereItIs(t *testing.T) {
 		})
 	}
 }
+
+// Its power, input and sound mode are changed where it is now, and not on another receiver.
+func TestRelocation187ReceiverControlsGoWhereItIs(t *testing.T) {
+	k := receiverKinds[1]
+	for _, words := range [][]string{{"power", "off"}, {"input", "TV"}, {"mode", "DIRECT"}} {
+		t.Run(words[0], func(t *testing.T) {
+			h, before := k.home(t, "")
+			all := k.says(append([]string{"speaker"}, words...)...)
+			want(t, h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{k.device(knownOld, "")}, all...), 1, "", k.gone())
+			if h.conf() != before {
+				t.Errorf("the config is %q", h.conf())
+			}
+			want(t, h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{k.device(knownNew, "")}, all...), 0, "", "")
+			if h.conf() != k.conf(knownNew) {
+				t.Errorf("the config is %q", h.conf())
+			}
+		})
+	}
+}

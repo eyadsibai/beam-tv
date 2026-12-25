@@ -3,6 +3,8 @@ package follow
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
 	"slices"
 	"testing"
 )
@@ -86,7 +88,7 @@ func TestKnownByTheMACAddressInItsSettings(t *testing.T) {
 	if h, err := k.Where(context.Background(), true); h != is || err != nil || !slices.Equal(l.saved, []string{was + ">" + is}) {
 		t.Errorf("%q, %v, saved %q", h, err, l.saved)
 	}
-	if _, known := l.known(t, "den").load(); known {
-		t.Error("it's saved here too")
+	if _, err := os.Stat(k.file()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("it's saved here too: %v", err)
 	}
 }
