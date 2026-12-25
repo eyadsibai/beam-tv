@@ -4,6 +4,8 @@ Issues and pull requests are welcome, especially [reports of which TV models wor
 
 A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/rimokon/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. They describe what Rimokon does; how it does it belongs here.
 
+A command's entry in the help has a line above it that isn't printed, with the few words tab completion shows: `= shot: a screenshot of the TV`. After changing one, write the shells' files again, in `core`: `RIMOKON_GOLDEN=write go test ./internal/cli -run TestCompletionsHaveTheCommands`.
+
 Rimokon was called Beam until v0.13.0. New text says Rimokon. `TestDocumentsSayRimokon` in `core/internal/ci` fails when a document says Beam, unless the words are on its list with a reason.
 
 A change to how the website, the logo or the README looks follows [the design system](docs/design.md): the colours, the type and the rules for using them.

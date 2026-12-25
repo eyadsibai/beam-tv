@@ -42,96 +42,344 @@ _beam_tv_tool() {
   esac
 }
 
+# >>> commands: written from the help, by core/internal/cli/completions_test.go
+_beam_commands() { # sets cmds, the caller's, to list $1
+  case $1 in
+    beam) cmds=(
+      'version:installed Rimokon version'
+      'demo:try a simulated TV and speaker'
+      'setup:find, pair, name and save TVs and speakers'
+      'tvs:the TVs set up'
+      'speakers:the speakers set up'
+      'use:make this the TV commands go to'
+      'link:send the TV'\''s volume and mute to this speaker'
+      'forget:remove a TV'
+      'discover:list the TVs and speakers on the network'
+      'adapters:list the HDMI-CEC adapters on this computer'
+      'status:TV power, app and volume'
+      'doctor:check the setup and say what to fix'
+      'explain:show the intended target without running a command'
+      'logs:what Rimokon did and why it failed'
+      'on:turn the TV on'
+      'off:turn the TV off'
+      'tv:control the TV'
+      'schedule:recurring actions (Linux)'
+      'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)'
+      'apps:your favourite apps and which this TV can open'
+      'app:open an app (no name: list them)'
+      'close:close an app, back to what was on'
+      'input:list the TV'\''s inputs, or switch to one'
+      'key:press remote keys'
+      'notify:a message on the TV'
+      'alert:a message with an OK button'
+      'open:open a link in the TV'\''s browser'
+      'type:type into the TV'\''s keyboard'
+      'gridtype:type on an app'\''s letter grid (Plex, Prime Video, Shahid)'
+      'play'
+      'pause'
+      'stop'
+      'ff:fast forward'
+      'rew:rewind'
+      'shot:a screenshot of the TV'
+      'peek:watch the TV'\''s screen in a window'
+      'present:show photos, a PDF or slides on TVs'
+      'test-screen:show patterns for a visual screen check'
+      'pair:pair with the TV again'
+      'sonos:control the Sonos speaker'
+      'speaker:control a receiver'
+      'vol:volume: the TV, or its speaker'
+      'mute'
+      'unmute'
+      'remote:a remote in this terminal'
+      'pipe:a live connection for the bar'
+      'message:save a local message picture'
+      'cast:play videos on the TV'
+      'move:continue the cast on another TV'
+      'seek:jump to a point in what'\''s cast'
+      'videos:recent videos, as JSON'
+      'gui:open the caster window'
+      'library:a Jellyfin, Plex or DLNA library to cast from'
+      'screen:the TV as a wireless screen'
+      'headless:just the virtual TV monitor'
+      'devmode:LG Developer Mode'
+      'wait-tv:wait until the TV answers'
+      'firewall:let the TV reach this machine'
+      'activity:start a scene and put settings back later'
+      'scenes:list scenes'
+      'mpris:the TV as a media player for media keys'
+      'palette:search saved rooms, apps and scenes on Linux'
+      'menu:the TV submenu in the Omarchy menu'
+      'web:a remote for phones on your network'
+      'agents:install the Rimokon skill for AI agents'
+      'mcp:an MCP server, for AI apps to control the TV'
+      'help:command help and settings'
+      'volume:alias for vol'
+      'log:write a log line'
+      'settings:move the folders to their new name, or convert the former config'
+    ) ;;
+    library) cmds=(
+      'add:set up a Jellyfin, Plex or DLNA server'
+      'discover:look for media servers'
+      'browse:open a DLNA folder'
+      'list:the libraries set up'
+      'remove:forget a library'
+      'search:find movies and episodes'
+      'recent:what was added last'
+    ) ;;
+    beam_cast) cmds=(
+      'play:replace the queue with these and play'
+      'add:add to the end of the queue'
+      'pause'
+      'resume'
+      'toggle:pause or resume'
+      'seek:jump to a point, or N seconds forward/back'
+      'sub-offset:adjust subtitle timing on the next load'
+      'recent:manage private recent plays'
+      'history:where each video was stopped'
+      'next:next in the queue'
+      'prev:previous in the queue'
+      'jump:play the nth in the queue'
+      'restart:play the current video from the start'
+      'remove:remove the nth from the queue'
+      'move:move the nth to place m'
+      'clear:empty the queue'
+      'stop:stop the TV, keep the queue'
+      'resync:in a broadcast, every TV to the leader'\''s position'
+      'status:what'\''s playing'
+      'quit:stop playback and the background service'
+    ) ;;
+    cast) cmds=(
+      'play:replace the queue with these and play'
+      'add:add to the end of the queue'
+      'pause'
+      'resume'
+      'toggle:pause or resume'
+      'seek:jump to a point, or N seconds forward/back'
+      'sub-offset:adjust subtitle timing on the next load'
+      'recent:manage private recent plays'
+      'history:where each video was stopped'
+      'next:next in the queue'
+      'prev:previous in the queue'
+      'jump:play the nth in the queue'
+      'restart:play the current video from the start'
+      'remove:remove the nth from the queue'
+      'move:move the nth to place m'
+      'clear:empty the queue'
+      'stop:stop the TV, keep the queue'
+      'resync:in a broadcast, every TV to the leader'\''s position'
+      'status:what'\''s playing'
+      'watch:the state as JSON, one line per change'
+      'videos:local videos with saved positions'
+      'thumbs:make missing thumbnails'
+      'quit:stop playback and the background service'
+    ) ;;
+    tv-screen) cmds=(
+      'on:wake the TV and stream to it'
+      'extend:the TV as an extra 4K monitor'
+      'mirror:the TV shows this screen'
+      'off:stop and put the TV back'
+      'toggle:off when active, on otherwise'
+      'audio:audio on the TV or this machine'
+      'headless:just the virtual TV monitor'
+      'status:off, extend or mirror'
+      'setup:the one-time setup, guided'
+      'pair:pair Moonlight: type the TV'\''s PIN here'
+    ) ;;
+    dlna) cmds=(
+      'cast:serve a video file and play it on the TV'
+      'seek:jump to a point'
+      'state:the TV'\''s player state'
+      'volume:show or set the volume'
+      'mute:mute on or off'
+    ) ;;
+    lgtv) cmds=(
+      'status:power state, app on screen, volume'
+      'on:turn the TV on'
+      'off:turn the TV off'
+      'screen:blank the panel, keep the sound'
+      'vol:show or set the volume'
+      'mute'
+      'unmute'
+      'play:play'
+      'pause:pause'
+      'stop:stop'
+      'ff:fast forward'
+      'rew:rewind'
+      'input:list inputs, or switch to one'
+      'apps:list installed apps'
+      'app:launch an app'
+      'close:close an app'
+      'foreground:the app on screen'
+      'open:open a URL in the TV browser'
+      'youtube:play a YouTube video'
+      'ytsearch:search YouTube'
+      'notify:show a toast on the TV'
+      'alert:show a message with an OK button'
+      'shot:save a screenshot of the TV'
+      'peek:watch the TV'\''s screen in a window'
+      'key:press remote keys'
+      'type:type into the TV'\''s keyboard'
+      'gridtype:type on Plex, Prime Video or Shahid'\''s letter grid'
+      'remote:interactive remote in this terminal'
+      'pipe:drive one connection from stdin'
+      'cast:play videos on the TV'
+      'devmode:keep LG Developer Mode alive'
+      'pair:pair again'
+      'host:the TV'\''s address'
+    ) ;;
+    samsungtv) cmds=(
+      'status:model, power state, volume'
+      'on:turn the TV on'
+      'off:turn the TV off'
+      'vol:show or set the volume'
+      'mute'
+      'unmute'
+      'play:play'
+      'pause:pause'
+      'stop:stop'
+      'ff:fast forward'
+      'rew:rewind'
+      'input:source menu, or HDMI N'
+      'apps:list apps'
+      'app:launch an app'
+      'open:open a URL in the TV browser'
+      'youtube:play a YouTube video'
+      'key:press remote keys'
+      'remote:interactive remote in this terminal'
+      'cast:play videos on the TV'
+      'pair:pair with a TV'
+      'find:look for TVs on the network'
+      'host:the TV'\''s address'
+    ) ;;
+    androidtv) cmds=(
+      'pair:pair; type the code the TV shows'
+      'status:power state, app on screen, volume'
+      'on:turn the TV on'
+      'off:standby'
+      'vol:show or set the volume'
+      'mute'
+      'unmute'
+      'play:play'
+      'pause:pause'
+      'stop:stop'
+      'ff:fast forward'
+      'rew:rewind'
+      'next:next'
+      'prev:previous'
+      'input:input menu, or HDMI N'
+      'apps:apps known by name'
+      'app:launch an app or open a link'
+      'foreground:the app on screen'
+      'open:open a link on the TV'
+      'youtube:play a YouTube video'
+      'ytsearch:search YouTube'
+      'key:press remote keys'
+      'type:type into the text field on screen'
+      'remote:interactive remote in this terminal'
+      'pipe:drive one connection from stdin'
+      'cast:play videos on the TV'
+      'host:the TV'\''s address'
+      'adb:network debugging (ADB): set up, check, stop'
+      'shot:save a screenshot of the TV (ADB)'
+      'peek:watch the TV'\''s screen in a window (ADB)'
+      'playing:what'\''s playing and where (ADB)'
+      'seek:jump in what is playing (ADB)'
+      'close:stop an app (ADB)'
+      'moonlight:open Moonlight (rimokon screen uses it)'
+    ) ;;
+    rokutv) cmds=(
+      'find:find Roku receivers'
+      'status:power and app or input'
+      'host:receiver address'
+      'on:turn the Roku TV on'
+      'off:standby'
+      'vol:step the volume'
+      'mute'
+      'unmute'
+      'play'
+      'pause'
+      'ff'
+      'rew'
+      'input:list or switch TV inputs'
+      'apps:list installed channels'
+      'app:launch a channel'
+      'youtube:play a YouTube video'
+      'key:press remote keys'
+      'type:type in a focused field'
+      'remote:terminal remote'
+      'pipe:control from stdin'
+    ) ;;
+    cectv) cmds=(
+      'status:power state and volume'
+      'on:turn the TV on'
+      'off:standby'
+      'input:switch the TV to this computer'
+      'vol:show or set the volume'
+      'mute'
+      'unmute'
+      'play:play'
+      'pause:pause'
+      'stop:stop'
+      'ff:fast forward'
+      'rew:rewind'
+      'next:next'
+      'prev:previous'
+      'key:press remote keys'
+      'remote:interactive remote in this terminal'
+      'pipe:drive one connection from stdin'
+      'find:list the CEC adapters on this computer'
+      'host:the TV'\''s adapter'
+    ) ;;
+    beam_dlna) cmds=(
+      'status:the TV'\''s player and volume'
+      'host:the TV'\''s address'
+      'vol:show or set the volume'
+      'volume:show or set the volume'
+      'mute'
+      'unmute'
+      'cast:play videos on the TV'
+    ) ;;
+    beam_chromecast) cmds=(
+      'status:the app on it and its volume'
+      'host:its address'
+      'on:check that it answers'
+      'vol:show or set the volume'
+      'volume:show or set the volume'
+      'mute'
+      'unmute'
+      'play:play what'\''s on it'
+      'pause:pause what'\''s on it'
+      'stop:stop what'\''s on it'
+      'youtube:play a video in its YouTube app'
+      'cast:play videos on it'
+    ) ;;
+  esac
+}
+# <<< commands
+
 # Complete tool $1; words[1] is the tool's name and words[2] its subcommand.
 _beam_tool() {
   local tool=$1
-  local -a cmds keys media
-  media=('play:play' 'pause:pause' 'stop:stop' 'ff:fast forward' 'rew:rewind')
+  local -a cmds keys
+  _beam_commands $tool
   case $tool in
     lgtv)
-      cmds=('status:power state, app on screen, volume' 'on:turn the TV on' 'off:turn the TV off'
-        'screen:blank the panel, keep the sound' 'vol:show or set the volume' mute unmute $media
-        'input:list inputs, or switch to one' 'apps:list installed apps' 'app:launch an app'
-        'close:close an app' 'foreground:the app on screen' 'open:open a URL in the TV browser'
-        'youtube:play a YouTube video' 'ytsearch:search YouTube' 'notify:show a toast on the TV' 'alert:show a message with an OK button'
-        "shot:save a screenshot of the TV" "peek:watch the TV's screen in a window"
-        'key:press remote keys' "type:type into the TV's keyboard"
-        "gridtype:type on Plex, Prime Video or Shahid's letter grid"
-        'remote:interactive remote in this terminal' 'pipe:drive one connection from stdin'
-        'cast:play videos on the TV' 'devmode:keep LG Developer Mode alive' 'pair:pair again'
-        "host:the TV's address")
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
         CHANNELDOWN RED GREEN YELLOW BLUE) ;;
     samsungtv)
-      cmds=('find:look for TVs on the network' 'pair:pair with a TV'
-        'status:model, power state, volume' 'on:turn the TV on' 'off:turn the TV off'
-        'vol:show or set the volume' mute unmute $media 'input:source menu, or HDMI N'
-        'apps:list apps' 'app:launch an app' 'open:open a URL in the TV browser'
-        'youtube:play a YouTube video' 'key:press remote keys'
-        'remote:interactive remote in this terminal' 'cast:play videos on the TV'
-        "host:the TV's address")
       keys=(UP DOWN LEFT RIGHT ENTER RETURN HOME EXIT MENU INFO SOURCE VOLUP VOLDOWN MUTE CHUP
         CHDOWN PLAY PAUSE STOP FF REWIND POWER RED GREEN YELLOW CYAN) ;;
     androidtv)
-      cmds=('pair:pair; type the code the TV shows' 'status:power state, app on screen, volume'
-        'on:turn the TV on' 'off:standby' 'vol:show or set the volume' mute unmute $media
-        'next:next' 'prev:previous' 'input:input menu, or HDMI N' 'apps:apps known by name'
-        'app:launch an app or open a link' 'open:open a link on the TV'
-        'youtube:play a YouTube video' 'ytsearch:search YouTube' 'key:press remote keys'
-        'type:type into the text field on screen' 'remote:interactive remote in this terminal'
-        'pipe:drive one connection from stdin' 'cast:play videos on the TV' "host:the TV's address"
-        'foreground:the app on screen' 'adb:network debugging (ADB): set up, check, stop'
-        "shot:save a screenshot of the TV (ADB)" "peek:watch the TV's screen in a window (ADB)"
-        "playing:what's playing and where (ADB)" 'seek:jump in what is playing (ADB)'
-        'close:stop an app (ADB)' 'moonlight:open Moonlight (rimokon screen uses it)')
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
     rokutv)
-      cmds=('find:find Roku receivers' 'status:power and app or input' 'host:receiver address'
-        'on:turn the Roku TV on' 'off:standby' 'vol:step the volume' mute unmute play pause ff rew
-        'input:list or switch TV inputs' 'apps:list installed channels' 'app:launch a channel'
-        'youtube:play a YouTube video' 'key:press remote keys' 'type:type in a focused field'
-        'remote:terminal remote' 'pipe:control from stdin')
       keys=(UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay
         VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN
         InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4) ;;
     cectv)
-      cmds=('find:list the CEC adapters on this computer' 'status:power state and volume'
-        'on:turn the TV on' 'off:standby' 'input:switch the TV to this computer'
-        'vol:show or set the volume' mute unmute $media 'next:next' 'prev:previous'
-        'key:press remote keys' 'remote:interactive remote in this terminal'
-        'pipe:drive one connection from stdin' "host:the TV's adapter")
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY
         PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE) ;;
-    cast)
-      cmds=('play:replace the queue with these and play' 'add:add to the end of the queue' pause
-        resume 'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back'
-        'next:next in the queue' 'prev:previous in the queue' 'jump:play the nth in the queue'
-        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays' 'history:where each video was stopped'
-        'restart:play the current video from the start' 'remove:remove the nth from the queue'
-        'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
-        "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
-        'watch:the state as JSON, one line per change'
-        'videos:local videos with saved positions' 'thumbs:make missing thumbnails'
-        'quit:stop playback and the background service') ;;
-    tv-screen)
-      cmds=('on:wake the TV and stream to it' 'extend:the TV as an extra 4K monitor'
-        'mirror:the TV shows this screen' 'off:stop and put the TV back'
-        'toggle:off when active, on otherwise' 'audio:audio on the TV or this machine'
-        'headless:just the virtual TV monitor' 'status:off, extend or mirror'
-        'setup:the one-time setup, guided' "pair:pair Moonlight: type the TV's PIN here") ;;
-    dlna)
-      cmds=('cast:serve a video file and play it on the TV' 'seek:jump to a point'
-        "state:the TV's player state" 'volume:show or set the volume' 'mute:mute on or off') ;;
-    beam_dlna) # beam tv, on a TV set up for casting only
-      cmds=("status:the TV's player and volume" "host:the TV's address" 'vol:show or set the volume'
-        'volume:show or set the volume' mute unmute 'cast:play videos on the TV') ;;
-    beam_chromecast) # beam tv, on a Google Cast device
-      cmds=("status:the app on it and its volume" "host:its address" 'on:check that it answers'
-        'vol:show or set the volume' 'volume:show or set the volume' mute unmute
-        "play:play what's on it" "pause:pause what's on it" "stop:stop what's on it"
-        'youtube:play a video in its YouTube app' 'cast:play videos on it') ;;
   esac
 
   local -a screen_opts
@@ -191,33 +439,6 @@ _beam_tool() {
 
 _beam_main() {
   local -a cmds
-  cmds=('help:command help and settings' 'version:installed Rimokon version' 'setup:find, pair, name and save TVs and speakers' 'tvs:the TVs set up'
-    'speakers:the speakers set up' 'use:make this the TV commands go to'
-    "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
-    'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Rimokon did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
-    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'speaker:control a receiver' 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
-    mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
-    "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV' 'alert:a message with an OK button'
-    "open:open a link in the TV's browser" "type:type into the TV's keyboard"
-    "gridtype:type on an app's letter grid (Plex, Prime Video, Shahid)" "shot:a screenshot of the TV"
-    "peek:watch the TV's screen in a window" 'play' 'pause' 'stop' 'ff:fast forward' 'rew:rewind'
-    'pair:pair with the TV again'
-    'remote:a remote in this terminal' 'pipe:a live connection for the bar'
-    'cast:play videos on the TV' "seek:jump to a point in what's cast"
-    'videos:recent videos, as JSON' 'gui:open the caster window'
-    'settings:move the folders to their new name, or convert the former config'
-    'library:a Jellyfin, Plex or DLNA library to cast from'
-    'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
-    'present:show photos, a PDF or slides on TVs'
-    'move:continue the cast on another TV'
-    'demo:try a simulated TV and speaker'
-    'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
-    'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
-    'firewall:let the TV reach this machine' 'scenes:list scenes' 'activity:start a scene and put settings back later' 'schedule:recurring actions (Linux)'
-    'palette:search saved rooms, apps and scenes on Linux'
-    'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
-    'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
-    'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
 
   # beam [-t|--tv TV] [-s|--speaker|--sonos SPEAKER] <command> ...; the last -t counts, as in beam
   local i=2 tv=
@@ -251,6 +472,7 @@ _beam_main() {
       local -a scenes
       local d=${$(_beam_config):h}/scenes
       scenes=($d/*(N.:t))
+      _beam_commands beam
       _describe -t commands 'rimokon command' cmds
       (( $#scenes )) && _describe -t scenes scene scenes
     fi
@@ -328,22 +550,14 @@ _beam_main() {
       if (( n == 1 )); then compadd -- --window
       elif (( n == 2 )) && [[ $words[i+1] == --window ]]; then compadd -- --toggle --check; fi ;;
     cast) # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-      local -a queue names
-      queue=('play:replace the queue with these and play' 'add:add to the end of the queue' pause resume
-        'toggle:pause or resume' 'seek:jump to a point, or N seconds forward/back' 'next:next in the queue'
-        'prev:previous in the queue' 'jump:play the nth in the queue'
-        'sub-offset:adjust subtitle timing on the next load' 'recent:manage private recent plays' 'history:where each video was stopped'
-        'restart:play the current video from the start' 'remove:remove the nth from the queue'
-        'move:move the nth to place m' 'clear:empty the queue' 'stop:stop the TV, keep the queue'
-        "status:what's playing" "resync:in a broadcast, every TV to the leader's position"
-        'quit:stop playback and the background service')
-      names=(${queue%%:*})
+      _beam_commands beam_cast
+      local -a names=(${cmds%%:*})
       if (( n == 2 )) && [[ $words[i+1] == --window ]]; then
         compadd -- --toggle --check
       elif [[ $PREFIX == -* ]] && (( n == 1 )); then
         compadd -- --plan --transcode --no-subs --audio --from-start --folder --library --stdin --to --all --window
       elif (( n == 1 )); then
-        _describe -t commands 'cast command' queue
+        _describe -t commands 'cast command' cmds
         _files
       elif (( ${names[(Ie)$words[i+1]]} )); then  # the command wins over a file of its name
         words=(cast ${words[i+1,-1]})
@@ -362,11 +576,9 @@ _beam_main() {
         compadd -- --print
       fi ;;
     library)
-      local -a lcmds
-      lcmds=('add:set up a Jellyfin, Plex or DLNA server' 'list:the libraries set up' 'remove:forget a library'
-        'search:find movies and episodes' 'recent:what was added last' 'browse:open a DLNA folder' 'discover:look for media servers')
+      _beam_commands library
       if (( n == 1 )); then
-        _describe -t commands 'library command' lcmds
+        _describe -t commands 'library command' cmds
       else
         case $words[i+1]:$words[CURRENT-1] in
           *:--library|remove:remove) compadd -- ${(f)"$(_beam_libraries)"} ;;
