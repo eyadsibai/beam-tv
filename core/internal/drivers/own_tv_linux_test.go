@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package drivers
 
 import (
@@ -10,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/rimokon/core/internal/contract"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
@@ -21,13 +18,13 @@ import (
 // whichever TV is the current one, and nothing is saved once that TV is gone from the settings. One that's
 // called lg was also the name of the only LG left.
 func TestADriverSavesForItsOwnTV(t *testing.T) {
-	for kind, start := range map[string]func(*testing.T) (contract.Simulator, error){
-		"lg": func(t *testing.T) (contract.Simulator, error) {
-			return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
-		},
-		"samsung": func(t *testing.T) (contract.Simulator, error) {
-			return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...)})
-		},
+	type simulator interface {
+		Host() string
+		Close() error
+	}
+	for kind, start := range map[string]func() (simulator, error){ // each on an address of its own (Linux)
+		"lg":      func() (simulator, error) { return lg.Start(lg.Options{}) },
+		"samsung": func() (simulator, error) { return samsung.Start(samsung.Options{}) },
 	} {
 		// den is the default TV; the one that's used has its kind's name, as the first one set up does
 		den := "default = 'den'\n\n[tv.den]\nkind = '" + kind + "'\nhost = '127.0.0.9'\n"
@@ -42,7 +39,7 @@ func TestADriverSavesForItsOwnTV(t *testing.T) {
 			"its name is another's":  {den + strings.Replace(its, "HOST", "127.0.0.8", 1), false},
 		} {
 			t.Run(kind+" "+what, func(t *testing.T) {
-				sim, err := start(t)
+				sim, err := start()
 				if err != nil {
 					t.Fatal(err)
 				}
