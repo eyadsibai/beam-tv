@@ -125,7 +125,7 @@ If a different device answers and Rimokon can't find a match, check the address 
 
 - `rimokon status` never searches. It leaves out a device that has taken its place.
 - `rimokon setup` also finds a device whose MAC address isn't the one saved, as after a change from Wi-Fi to a cable. It asks whether that's your device, and without a terminal it changes nothing. It says every change, with the new address and the old one.
-- Nothing moves while the device at the saved address still gives the ID, or when two devices give it: any device can claim an ID. Setup says so.
+- Nothing moves while the device at the saved address still gives the ID, or when two devices give it: any device can claim an ID. Setup says so. It sets such a device up as a new one only if you say yes, and never without a terminal.
 - If another speaker has taken the address of a saved one, setup asks whether it's that speaker from now on.
 - An address you give yourself, with `-s 192.168.1.41` or `CAST_HOST`, is never left for another.
 - A device whose address changed before Rimokon had saved its ID can't be followed. Run `rimokon setup`.

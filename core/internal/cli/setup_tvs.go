@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -47,18 +48,27 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 		return nil, err
 	}
 	var names []string
+	doubtful := contested(moves)
 	for _, i := range picked {
+		doubt := slices.Contains(doubtful, tvs[i].IP)
 		if moved[i] != nil {
 			yes, err := b.isMoved(ctx, *moved[i])
 			if err != nil {
 				return nil, err
 			}
 			if !yes {
-				if !onTerminal(os.Stdin) {
-					continue // nor is it a new TV, which would be the current one from now on
-				}
-				moved[i] = nil
+				moved[i], doubt = nil, true
 				as[i], others[i] = savedAs(ctx, s, tvs[i], nil)
+			}
+		}
+		// It would be the current TV from now on. One that's saved here already stays as it is
+		if doubt && !savedHere(s, as[i], tvs[i]) {
+			yes, err := b.asNew(ctx, tvs[i], "TV")
+			if err != nil {
+				return nil, err
+			}
+			if !yes {
+				continue
 			}
 		}
 		if as[i] == "" {
@@ -82,6 +92,13 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 		return nil, b.cantSave(err, "BEAM_TV="+names[0])
 	}
 	return names, nil
+}
+
+// savedHere says whether name is a TV of d's kind saved at d's address.
+func savedHere(s *config.Dict, name string, d discover.Device) bool {
+	_, all := config.TVs(s)
+	tv := all[name]
+	return tv != nil && tv.Value("kind") == d.Kind && tv.Value("host") == d.IP
 }
 
 // showTVs lists the TVs found, a numbered row each, with the names as they're saved under.

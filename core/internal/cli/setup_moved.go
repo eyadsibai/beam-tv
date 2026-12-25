@@ -16,6 +16,7 @@ import (
 // give that one. So setup, which looks further than the MAC address, moves a saved device only when nothing
 // speaks against it: its saved address doesn't answer with the id any more, one device alone claims it, and
 // that one has the MAC address known, or none that can be told. With another MAC address the user is asked.
+// Whatever gives the id and isn't the device saved isn't set up as a new one either, unless the user says so.
 
 // move is what setup makes of a saved device's id being given at another address.
 type move struct {
@@ -54,6 +55,37 @@ func moveOf(ctx context.Context, who device.Recogniser, name, kind, host string,
 	return m
 }
 
+// contested are the addresses that claim to be a saved device, and aren't where it's saved, in the moves that
+// come to nothing.
+func contested(moves []move) (at []string) {
+	for _, m := range moves {
+		for _, ip := range m.claims {
+			if ip != m.from {
+				at = append(at, ip)
+			}
+		}
+	}
+	return at
+}
+
+// settled is moves without those to a contested address: a device saved twice may be looked for from an address
+// that nothing answers at, while its other one still gives the id.
+func settled(moves []move) []move {
+	at := contested(moves)
+	for i, m := range moves {
+		if m.to == "" || !slices.Contains(at, m.to) {
+			continue
+		}
+		for _, other := range moves {
+			if slices.Contains(other.claims, m.to) {
+				moves[i].to, moves[i].ask, moves[i].claims = "", false, other.claims
+				break
+			}
+		}
+	}
+	return moves
+}
+
 // tvMoves are the moves of the saved TVs that aren't paired, among those found.
 func tvMoves(ctx context.Context, s *config.Dict, found []discover.Device) (moves []move) {
 	names, all := config.TVs(s)
@@ -73,7 +105,7 @@ func tvMoves(ctx context.Context, s *config.Dict, found []discover.Device) (move
 			moves = append(moves, m)
 		}
 	}
-	return moves
+	return settled(moves)
 }
 
 // recogniser is the TV's driver when it tells its TV by an id, nil for another.
@@ -89,6 +121,21 @@ func recogniser(c device.Config) device.Recogniser {
 // sayClaims says that more than one device claims to be the one saved, which moves nothing.
 func (b *beam) sayClaims(m move) {
 	fmt.Fprintf(b.stdout, "more than one device says it's '%s' (%s), so '%s' keeps its address, %s\n", m.name, strings.Join(m.claims, ", "), m.name, m.from)
+}
+
+// asNew asks whether a device that gives a saved one's id, and isn't that one, is to be set up all the same.
+// what is "TV" or "speaker". Without a terminal it isn't.
+func (b *beam) asNew(ctx context.Context, d discover.Device, what string) (bool, error) {
+	yes, err := b.yes(ctx, fmt.Sprintf("set up %s (%s) as a new %s all the same?", d.Name, d.IP, what), false)
+	if yes || err != nil {
+		return yes, err
+	}
+	skipped := fmt.Sprintf("%s (%s) isn't set up", d.Name, d.IP)
+	if !onTerminal(os.Stdin) {
+		skipped += ". If it's a " + what + " of yours, run rimokon setup in a terminal"
+	}
+	fmt.Fprintln(b.stdout, skipped)
+	return false, nil
 }
 
 func (b *beam) sayMoved(m move) {

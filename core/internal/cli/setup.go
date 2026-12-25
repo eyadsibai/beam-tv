@@ -90,9 +90,11 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 	if err != nil {
 		return err
 	}
-	if moved, err := b.followSpeakers(ctx, s, found); err != nil {
+	moved, doubtful, err := b.followSpeakers(ctx, s, found)
+	if err != nil {
 		return err
-	} else if moved {
+	}
+	if moved {
 		if s, err = config.Settings(); err != nil {
 			return err
 		}
@@ -124,7 +126,7 @@ func (b *beam) setUp(ctx context.Context, want string, renewYes bool) error {
 		return err
 	}
 	b.nameGroupedRooms(found, setUpAs)
-	if err := b.saveSpeakers(ctx, speakers); err != nil {
+	if err := b.saveSpeakers(ctx, speakers, doubtful); err != nil {
 		return err
 	}
 	asked, err := b.offerSpeakers(ctx, names)

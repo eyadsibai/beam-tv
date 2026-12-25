@@ -101,6 +101,11 @@ func (k knownKind) moved() string {
 	return "'den' has another address now: " + knownNew + " (it was " + knownOld + ")\n"
 }
 
+// asNew is how setup asks about a device that gives den's id, and isn't den.
+func (k knownKind) asNew() string {
+	return "as a new " + map[string]string{"tv": "TV", "speaker": "speaker"}[k.table] + " all the same? [y/N] "
+}
+
 // said is what vol says once it has set this level: a TV's says it.
 func (k knownKind) said(level string) string {
 	if k.table == "tv" {
@@ -360,11 +365,8 @@ func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 		t.Run("another MAC address, Enter", func(t *testing.T) {
 			h, before := knownHome(t, k, "")
 			h.macs(knownNew, knownOther)
-			next := asked("save the speakers found", "n")
-			if k.table == "tv" {
-				next = asked("[chromecast] ", "\x04")
-			}
-			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, []contract.Answer{asked("Is it 'den'? [y/N] ", ""), next})
+			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, []contract.Answer{asked("Is it 'den'? [y/N] ", ""), asked(k.asNew(), "")})
+			ended(t, r)
 			if h.conf() != before || strings.Contains(r.Out, k.moved()) {
 				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
 			}
@@ -373,7 +375,7 @@ func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 			h, before := knownHome(t, k, "")
 			h.macs(knownNew, knownOther)
 			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, nil)
-			if !strings.Contains(h.conf(), strings.TrimSpace(before)) || strings.Contains(r.Out, k.moved()) || k.table == "tv" && h.conf() != before {
+			if h.conf() != before || strings.Contains(r.Out, k.moved()) {
 				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
 			}
 			if !strings.Contains(r.Out, card) || !strings.Contains(r.Out, "'den' keeps its address, "+knownOld) {
@@ -394,11 +396,52 @@ func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 					args = []string{knownNew}
 				}
 				r := h.setup(there, nil, args...)
-				if !strings.Contains(h.conf(), strings.TrimSpace(before)) || strings.Contains(r.Out, "has another address now") {
+				if h.conf() != before || strings.Contains(r.Out, "has another address now") {
 					t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
 				}
 				if !strings.Contains(r.Out, "more than one device says it's 'den' (") || !strings.Contains(r.Out, "'den' keeps its address, "+knownOld) {
 					t.Errorf("setup said %q", r.Out)
+				}
+			})
+		}
+		// On a terminal it can be a new device all the same, once the user has said so
+		for _, answer := range []string{"y", ""} {
+			t.Run("its address still answers, as a new one: "+answer, func(t *testing.T) {
+				h, before := knownHome(t, k, "")
+				answers := []contract.Answer{asked(k.asNew(), answer)}
+				if answer == "y" && k.table == "tv" {
+					answers = append(answers, asked("[chromecast] ", "hall"))
+				}
+				r := h.setup([]contract.Device{k.device(knownOld, k.id), k.device(knownNew, k.id)}, answers, knownNew)
+				ended(t, r)
+				if answer == "" && h.conf() != before || answer == "y" && (!strings.Contains(h.conf(), k.conf(knownOld)) || !strings.Contains(h.conf(), "host = '"+knownNew+"'")) {
+					t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+				}
+			})
+		}
+		// Two saved ones that give one id. With hall's address silent, a third doesn't become hall while den's
+		// still gives the id; with hall there, it stays set up as it is
+		for hall, says := range map[string]string{knownPose: "'hall' keeps its address, " + knownPose, knownNew: "more than one device says it's 'den'"} {
+			t.Run("its address still answers, and hall is saved at "+hall, func(t *testing.T) {
+				h, _ := knownHome(t, k, "")
+				h.write("default = 'den'\n" + k.conf(knownOld) + strings.ReplaceAll(k.conf(hall), ".den]", ".hall]"))
+				files, _ := filepath.Glob(h.Path("state/*/known/" + k.kind + ".den.json"))
+				if len(files) != 1 {
+					t.Fatalf("den is known in %q", files)
+				}
+				who, err := os.ReadFile(files[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(strings.Replace(files[0], ".den.", ".hall.", 1), []byte(strings.ReplaceAll(string(who), knownOld, hall)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				before := h.conf()
+				r := h.setup([]contract.Device{k.device(knownOld, k.id), k.device(knownNew, k.id)}, nil, knownNew)
+				ended(t, r)
+				after := strings.Replace(h.conf(), "default = 'hall'", "default = 'den'", 1) // hall was the one asked for
+				if after != before || h.conf() != before && hall != knownNew || !strings.Contains(r.Out, says) || strings.Contains(r.Out, "isn't set up") != (hall == knownPose) {
+					t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
 				}
 			})
 		}
