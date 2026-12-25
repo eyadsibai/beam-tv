@@ -3,6 +3,7 @@ package samsung
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -486,5 +487,21 @@ func TestTheSavedAddressGiven(t *testing.T) {
 	t.Setenv("SAMSUNGTV_HOST", emptied)
 	if h, err := d.Host(context.Background()); h != emptied || err != nil {
 		t.Errorf("%q, %v", h, err)
+	}
+}
+
+// Pairing is with whichever TV is at the address: it's how another one takes the saved one's place. And
+// it stays at that address, though the saved TV was found elsewhere before.
+func TestPairingWithAnotherTV(t *testing.T) {
+	fresh(t, savedAt("127.0.0.1", otherMAC))
+	lan(t, "", map[string]string{"127.0.0.1": tvMAC})
+	tv := newFakeTV(t)
+	d := tv.at("127.0.0.1", otherMAC)
+	d.at = &spot{moved: "127.0.0.9", asked: time.Now()}
+	if _, err := d.PairAt(context.Background(), "127.0.0.1", io.Discard); err != nil {
+		t.Error(err)
+	}
+	if _, _, _, prompts, _ := tv.state(); prompts != 1 {
+		t.Errorf("prompts %d", prompts)
 	}
 }

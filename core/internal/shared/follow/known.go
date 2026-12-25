@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -183,7 +184,15 @@ func MACOf(kind, name, host string) string {
 // name leads to it wherever it is).
 func (k *Known) canTell() bool {
 	ip, err := netip.ParseAddr(k.Host)
-	return err == nil && !ip.IsLoopback() && config.IsName(k.Name)
+	return err == nil && (onLoopback || !ip.IsLoopback()) && config.IsName(k.Name)
+}
+
+var onLoopback bool
+
+// OnLoopback has a test's devices known like any other: they're all on loopback addresses.
+func OnLoopback(t testing.TB) {
+	onLoopback = true
+	t.Cleanup(func() { onLoopback = false })
 }
 
 // learn saves who is at h, when that can be told.
