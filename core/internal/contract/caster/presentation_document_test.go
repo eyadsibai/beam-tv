@@ -54,38 +54,40 @@ func (f *fixture) toolsRan() []string {
 // long document doesn't keep anybody waiting. The document itself never goes to the TV.
 func TestPresentCLIDocuments(t *testing.T) {
 	for _, name := range []string{"talk.pdf", "talk.pptx"} {
-		f := newFixture(t)
-		f.realMediaTools("ffmpeg", "ffprobe")
-		f.documentTools(300)
-		doc := f.document(name, "%PDF-1.7")
-		p := f.Start("present", "living", doc)
-		presentPage(t, f, p, "Page 1/300")
-		mediaEqual(t, f.tv.State().State, "PAUSED_PLAYBACK")
-		assertPhotoColor(t, f, shownClip(t, f), true)
-		p.Write("next\n")
-		presentPage(t, f, p, "Page 2/300")
-		assertPhotoColor(t, f, shownClip(t, f), false)
-		p.Write("300\n")
-		presentPage(t, f, p, "Page 300/300")
-		for _, there := range []string{"0\n", "301\n"} {
-			p.Write(there)
-		}
-		presentPage(t, f, p, "There are 300 pages")
-		p.Write("stop\n")
-		if r := p.Wait(); r.Code != 0 || r.Err != "" {
-			t.Fatalf("%s: exit %d, %q", name, r.Code, r.Err)
-		}
-		ran := f.toolsRan()
-		if n := len(slices.DeleteFunc(slices.Clone(ran), func(s string) bool { return !strings.HasPrefix(s, "pdftoppm") })); n < 3 || n > 5 { // the ones shown, and the ones after them
-			t.Errorf("%s: drew %d pages for the three shown: %q", name, n, ran)
-		}
-		if converted := strings.HasPrefix(ran[0], "soffice "); converted != (name == "talk.pptx") {
-			t.Errorf("%s: %q", name, ran)
-		}
-		if text := f.beamText(); strings.Contains(text, "talk") || strings.Contains(text, filepath.Dir(doc)) {
-			t.Errorf("%s: the document's name reached the log", name)
-		}
-		presentGone(t, f)
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.realMediaTools("ffmpeg", "ffprobe")
+			f.documentTools(300)
+			doc := f.document(name, "%PDF-1.7")
+			p := f.Start("present", "living", doc)
+			presentPage(t, f, p, "Page 1/300")
+			mediaEqual(t, f.tv.State().State, "PAUSED_PLAYBACK")
+			assertPhotoColor(t, f, shownClip(t, f), true)
+			p.Write("next\n")
+			presentPage(t, f, p, "Page 2/300")
+			assertPhotoColor(t, f, shownClip(t, f), false)
+			p.Write("300\n")
+			presentPage(t, f, p, "Page 300/300")
+			for _, there := range []string{"0\n", "301\n"} {
+				p.Write(there)
+			}
+			presentPage(t, f, p, "There are 300 pages")
+			p.Write("stop\n")
+			if r := p.Wait(); r.Code != 0 || r.Err != "" {
+				t.Fatalf("%s: exit %d, %q", name, r.Code, r.Err)
+			}
+			ran := f.toolsRan()
+			if n := len(slices.DeleteFunc(slices.Clone(ran), func(s string) bool { return !strings.HasPrefix(s, "pdftoppm") })); n < 3 || n > 5 { // the ones shown, and the ones after them
+				t.Errorf("%s: drew %d pages for the three shown: %q", name, n, ran)
+			}
+			if converted := strings.HasPrefix(ran[0], "soffice "); converted != (name == "talk.pptx") {
+				t.Errorf("%s: %q", name, ran)
+			}
+			if text := f.beamText(); strings.Contains(text, "talk") || strings.Contains(text, filepath.Dir(doc)) {
+				t.Errorf("%s: the document's name reached the log", name)
+			}
+			presentGone(t, f)
+		})
 	}
 }
 
@@ -102,18 +104,20 @@ func TestPresentCLIDocumentsThatCannotBeShown(t *testing.T) {
 		{"a.odp", "slides", "soffice", "install LibreOffice", 3},
 		{"a.txt", "words", "", "a folder of photos, a PDF or slides", 3},
 	} {
-		f := newFixture(t)
-		f.documentTools(tc.pages)
-		if tc.without != "" {
-			must(t, os.Remove(f.Path("bin/"+tc.without)))
-		}
-		doc := f.document(tc.name, tc.content)
-		r := f.Beam("present", "living", doc)
-		if r.Code != 1 || !strings.Contains(r.Err, tc.says) {
-			t.Errorf("%s of %s without %q: exit %d, %q", tc.name, tc.content, tc.without, r.Code, r.Err)
-		}
-		mediaEqual(t, len(f.actions()), 0)
-		presentGone(t, f)
+		t.Run(tc.says, func(t *testing.T) {
+			f := newFixture(t)
+			f.documentTools(tc.pages)
+			if tc.without != "" {
+				must(t, os.Remove(f.Path("bin/"+tc.without)))
+			}
+			doc := f.document(tc.name, tc.content)
+			r := f.Beam("present", "living", doc)
+			if r.Code != 1 || !strings.Contains(r.Err, tc.says) {
+				t.Errorf("%s of %s without %q: exit %d, %q", tc.name, tc.content, tc.without, r.Code, r.Err)
+			}
+			mediaEqual(t, len(f.actions()), 0)
+			presentGone(t, f)
+		})
 	}
 }
 
