@@ -138,6 +138,8 @@ type Service struct {
 	checked          checkedFilm // playback seen before rendering a message
 	film             *heldFilm   // held only by the action goroutine
 	recovery         addRecovery // owned by the action goroutine
+	moves            sync.Mutex
+	abortMove        context.CancelFunc
 	actions          chan action
 	quit             chan struct{} // told to end: one is enough
 	ending           atomic.Bool   // nothing more is done for clients
@@ -599,12 +601,16 @@ func (s *Service) serve(c net.Conn) {
 			Set("state", st.doing()).Set("host", orNull(st.Host)).Set("tv", orNull(st.TV)).Set("via", st.Via))
 	case cmd == "status":
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
+	case cmd == "handoff":
+		say(s.handoff(c, py.AsObject(req.Get("opts"))))
 	case cmd == "watch":
 		s.watch(c, py.AsObject(req.Get("opts")).Get("listens") == true)
 	case cmd == "quit" && py.AsObject(req.Get("opts")).Get("unless_on") != true:
+		s.cancelMove()
 		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
 	default:
+		s.cancelMove()
 		opts := py.AsObject(req.Get("opts"))
 		if opts == nil {
 			opts = py.NewObject()

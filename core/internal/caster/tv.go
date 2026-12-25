@@ -44,6 +44,7 @@ type screen interface {
 
 // handed is a video as a TV is told of it.
 type handed struct {
+	moving                 bool // load only on an idle receiver
 	title, url, mime, subs string
 	start                  float64 // for a Cast device, which can start further in
 	seekable, live         bool
@@ -396,8 +397,23 @@ func (e *notTaken) Error() string { return "The TV refused the video" }
 
 func (s *dlnaScreen) load(v handed) error {
 	s.gave.add(v.url, v.token)
-	if err := s.p.Load(context.Background(), dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
+	load := s.p.Load
+	ctx := cmp.Or(v.until, context.Background())
+	if v.moving {
+		if err := s.freeForMove(ctx); err != nil {
+			return err
+		}
+		load = s.p.LoadIdle
+	}
+	if err := load(ctx, dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
 		return &notTaken{dlna.Why(err)}
+	}
+	if v.moving {
+		// No late Play after cancellation or after another sender's load.
+		if got, err := s.p.MediaURI(ctx); err != nil || got != v.url {
+			return errNotOurs
+		}
+		return s.p.Play(ctx, 10*time.Second)
 	}
 	s.play(60 * time.Second)
 	return nil
@@ -523,7 +539,7 @@ func (c *castScreen) load(v handed) error {
 	if v.mime == "video/quicktime" { // the device takes a .mov's H.264 as MP4
 		v.mime = "video/mp4"
 	}
-	_, err := c.ask(45*time.Second, "load", "url", v.url, "mime", v.mime, "title", v.title, "subs", v.subs, "start", seconds(v.start), "live", v.live)
+	_, err := c.ask(45*time.Second, "load", "idle_only", v.moving, "url", v.url, "mime", v.mime, "title", v.title, "subs", v.subs, "start", seconds(v.start), "live", v.live)
 	return err
 }
 

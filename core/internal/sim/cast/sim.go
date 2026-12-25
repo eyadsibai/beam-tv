@@ -62,6 +62,7 @@ type Sim struct {
 	media                                                                                 *media
 	lastIdle                                                                              *py.Object
 	duration, speed                                                                       float64
+	standby, inactiveInput                                                                bool
 	refuse, silent, noEureka, noHTTPS, eureka403, refuseLoad, refuseVolume, noMDX, noPong bool
 	dropAfter                                                                             int
 	messages, loads, screenIDs, eureka                                                    []any
@@ -255,6 +256,7 @@ func (s *Sim) resetLocked() {
 	s.name, s.model, s.level, s.muted = Name, Model, 0.3, false
 	s.app, s.media, s.lastIdle = nil, nil, nil
 	s.duration, s.speed = 600, 1
+	s.standby, s.inactiveInput = false, false
 	s.refuse, s.silent, s.noEureka, s.noHTTPS, s.eureka403 = false, false, false, false, false
 	s.refuseLoad, s.refuseVolume, s.noMDX, s.noPong, s.dropAfter = false, false, false, false, 0
 	s.refuseMedia = ""

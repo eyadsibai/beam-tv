@@ -23,6 +23,7 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   cast recent disable [--purge]   stop recording and optionally erase the list
   cast recent remove ID           remove one entry
   cast recent clear               erase the list, keeping saved positions
+  rimokon -t =FROM move =TO       continue playback and its queue on a second TV (rimokon help move)
   cast next | prev | jump <n>     move through the queue (n counts from 1)
   cast restart                    play the current video from the start
   cast remove <n> | move <n> <m> | clear

@@ -138,9 +138,15 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 // them closes. One an ffmpeg still reads goes when that ffmpeg has ended (#625): asking to stop
 // it isn't its end.
 func (s *Server) ForgetRelays() {
+	s.forgetExcept(nil)
+}
+
+func (s *Server) forgetExcept(keep []string) {
 	s.mu.Lock()
 	for _, r := range s.relays {
-		r.forgotten = true
+		if !slices.Contains(keep, r.address("v", r.url)) {
+			r.forgotten = true
+		}
 	}
 	last := s.dropRelays()
 	s.mu.Unlock()
