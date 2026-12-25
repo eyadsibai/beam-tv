@@ -196,7 +196,16 @@ func otherContracts() ([]string, error) {
 	return nonCasterPackages(packages)
 }
 
-// outsideContracts are the module's packages that otherContracts and the caster's halves leave.
+const modulePath = "github.com/eyadsibai/rimokon/core/"
+
+// slowest are the packages of rest that take longest there, the longest first (284 s to 79 s in CI). go
+// starts them in the order it's given them: internal/message, well down the alphabet, was started
+// almost five minutes in, and ended last.
+var slowest = []string{"internal/message", "internal/caster", "internal/drivers/lg", "internal/cli", "internal/ci",
+	"internal/shared/discover", "internal/drivers/androidtv", "internal/drivers/lostnet", "internal/sim/lg"}
+
+// outsideContracts are the module's packages that otherContracts and the caster's halves leave, the
+// slowest first.
 func outsideContracts() ([]string, error) {
 	packages, err := goList("./...")
 	if err != nil {
@@ -208,6 +217,13 @@ func outsideContracts() ([]string, error) {
 	if len(rest) == 0 {
 		return nil, fmt.Errorf("found no Go package outside the contracts")
 	}
+	place := func(name string) int {
+		if i := slices.Index(slowest, strings.TrimPrefix(name, modulePath)); i >= 0 {
+			return i
+		}
+		return len(slowest)
+	}
+	slices.SortStableFunc(rest, func(a, b string) int { return place(a) - place(b) })
 	return rest, nil
 }
 

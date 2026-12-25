@@ -132,7 +132,7 @@ func TestNativeE2ERunnerReapsDescendantsOnOuterDeath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, phase := range []string{"build", "test", "two suites"} {
+	for _, phase := range []string{"build", "test", "three parts"} {
 		for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 			t.Run(phase+"/"+sig.String(), func(t *testing.T) {
 				root := t.TempDir()
@@ -156,7 +156,7 @@ func TestNativeE2ERunnerReapsDescendantsOnOuterDeath(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(tools, "go"), []byte(`#!/bin/sh
 set -eu
 phase=$1
-if [ "$HOLD_PHASE" = "two suites" ]; then
+if [ "$HOLD_PHASE" = "three parts" ]; then
   case "$*" in *./internal/e2e/real) phase=$HOLD_PHASE ;; esac
 fi
 if [ "$phase" = "$HOLD_PHASE" ]; then
@@ -201,8 +201,8 @@ exit 88
 					"RIMOKON_CONTRACT_STRICT=1",
 				}
 				started := "started"
-				if phase == "two suites" {
-					started += "started"
+				if phase == "three parts" {
+					started += "startedstarted"
 				}
 				if phase != "build" {
 					artifact := filepath.Join(root, "beam")

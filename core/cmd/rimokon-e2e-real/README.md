@@ -253,9 +253,10 @@ An unfiltered run requires the actual native LG and Sonos simulator,
 in-flight signal restoration drill, directed LG, Sonos and generic PASS markers,
 and the timing checks'.
 
-The timing checks (`TestTiming...`) mostly wait on a video's own clock, so an
-unfiltered run has them beside the directed suite, in a private network of
-their own. With `-k` or `-run`, they run in turn with the others.
+These tests mostly wait, many on a video's own clock, so an unfiltered run
+has them in three parts side by side, each in a private network of its own:
+the timing checks (`TestTiming...`), the directed ones (`TestDirected...`) and
+all others. With `-k` or `-run`, they run in turn.
 
 Use Linux with working unprivileged user namespaces, including a Linux
 VM or container. The old simulator fallback without a private network
