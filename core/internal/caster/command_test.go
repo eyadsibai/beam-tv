@@ -99,7 +99,8 @@ func TestWordsAsThePythonCast(t *testing.T) {
   cast recent remove ID           remove one entry
   cast recent clear               erase the list, keeping saved positions
   cast history                    where each video cast from here was stopped, or that it was
-                                  watched, the last one first
+                                  watched, the last one first. Always kept, one line a video;
+                                  cast recent lists every play and its TV, once it's turned on
   cast history --clear            forget all of those places
 `+"  cast next |", 1)
 			got = strings.Replace(got, helpNow, helpWas, 1)

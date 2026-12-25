@@ -166,7 +166,7 @@ expire on access.
 - `rimokon cast recent disable` stops recording and keeps the list.
   Add `--purge` to erase it too.
 
-These commands leave saved resume positions alone.
+These commands leave saved resume positions alone. Those are in [`rimokon cast history`](#where-each-video-was-stopped), which is always kept and has one line a video: where you stopped it.
 
 ### Where each video was stopped
 
@@ -174,6 +174,7 @@ Rimokon remembers where you stopped each video that you cast from this computer,
 
 - `rimokon cast --from-start movie.mkv` plays it from the start this once, whatever is remembered, also a place that Jellyfin or Plex keeps or the time in a YouTube link. It works with `cast add`, `--folder` and `--to` too. In the Cast window, choose **Play from start** (`0` on Linux) next to a video that would go on.
 - `rimokon cast history` lists the last 1,000 videos, the latest first: when, how far, and what. It shows a file by its name without its folder, and never a link's address.
+- It isn't [`rimokon cast recent`](#subtitle-timing-and-recent-plays), which is off until you turn it on, and lists every play with its time and TV for 30 days.
 - `rimokon cast history --clear` forgets them all. A video that's playing is saved again, so stop it first if the list is to stay empty. Your Jellyfin or Plex server keeps its own places.
 
 If another file has taken a video's path, the new one plays from its start, and `rimokon cast status` says so.

@@ -24,7 +24,8 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   cast recent remove ID           remove one entry
   cast recent clear               erase the list, keeping saved positions
   cast history                    where each video cast from here was stopped, or that it was
-                                  watched, the last one first
+                                  watched, the last one first. Always kept, one line a video;
+                                  cast recent lists every play and its TV, once it's turned on
   cast history --clear            forget all of those places
   cast next | prev | jump <n>     move through the queue (n counts from 1)
   cast restart                    play the current video from the start
