@@ -59,6 +59,9 @@ header{display:flex;align-items:center;gap:12px}
 .now{background:var(--pad);border-radius:26px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .now .top{display:flex;justify-content:space-between;gap:12px}
 .now b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.now.failed{box-shadow:inset 0 0 0 2px var(--power)}
+.now .why{margin:0;font-size:.95rem;line-height:1.4;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.now .each{display:grid;gap:4px;text-align:start;overflow-wrap:anywhere}
 .now .time{flex:none;font-variant-numeric:tabular-nums}
 .bar{height:10px;border-radius:5px;background:var(--key);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--ink);border-radius:5px}
@@ -154,13 +157,14 @@ header{display:flex;align-items:center;gap:12px}
   <section class="now" id="now" hidden aria-label="Casting">
     <span class="label" id="now-state">Casting</span>
     <div class="top"><b id="now-title" dir="auto"></b><span class="time" id="now-time"></span></div>
-    <div class="bar"><i id="now-bar"></i></div>
+    <p class="why" id="now-why" role="status" dir="auto" hidden></p>
+    <div class="bar" id="now-bar-box"><i id="now-bar"></i></div>
     <div class="transport">
       <button type="button" class="round" data-cast="prev" aria-label="Previous"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
       <button type="button" class="round on" data-cast="toggle" id="now-toggle" aria-label="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
       <button type="button" class="round" data-cast="next" aria-label="Next"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
       <button type="button" class="round" data-cast="stop" aria-label="Stop"><svg aria-hidden="true"><use href="#i-stop"/></svg></button>
-      <button type="button" class="round" data-cast="resync" id="now-resync" hidden aria-label="Line the TVs up again"><svg aria-hidden="true"><use href="#i-sync"/></svg></button>
+      <button type="button" class="round" data-cast="resync" hidden aria-label="Line the TVs up again"><svg aria-hidden="true"><use href="#i-sync"/></svg></button>
     </div>
     <div class="muted" id="now-group" hidden></div>
   </section>
@@ -350,6 +354,45 @@ function rebuild(id, items, key, make) {
   $(id).replaceChildren(...items.map(make));
 }
 
+// ---- the cast
+// A cast that failed stays, with why, until the next one starts. What the caster says can hold a
+// service's own words: it goes in as text only, and only when it changes, or a screen reader would
+// say it again at every poll.
+function showCast(c) {
+  const failed = c.state === "error", paused = c.state === "paused", casting = c.state === "playing" || paused;
+  $("now").hidden = !casting && !failed;
+  if ($("now").hidden) return;
+  $("now").classList.toggle("failed", failed);
+  $("now-state").textContent = failed ? "Couldn't play" : paused ? "Paused" : "Casting";
+  $("now-title").textContent = c.title || "";
+  const why = c.message || "";
+  $("now-why").hidden = !why;
+  if ($("now-why").textContent !== why) $("now-why").textContent = why;
+  $("now-time").hidden = $("now-bar-box").hidden = failed;
+  $("now-time").textContent = c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
+  $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
+  $("now-toggle").setAttribute("aria-label", failed ? "Try again" : paused ? "Resume" : "Pause");
+  $("now-toggle").querySelector("use").setAttribute("href", casting && !paused ? "#i-pause" : "#i-play");
+  // A broadcast: each TV and what it's doing, one to a line when one of them says more
+  const group = c.group || [];
+  $("now-group").hidden = group.length === 0;
+  // Nothing's left to stop or line up in a broadcast that failed, and it has one video only
+  for (const b of $("now").querySelectorAll("[data-cast]")) {
+    const how = b.dataset.cast;
+    b.hidden = how === "resync" ? failed || !group.length : how !== "toggle" && failed && group.length > 0;
+  }
+  const lines = group.some((t) => t.message) ? group.map((t) => [`${t.name} ${t.state}`, t.message || ""]) :
+    [[group.map((t) => `${t.name} ${t.state}`).join(" · "), ""]];
+  $("now-group").classList.toggle("each", lines.length > 1);
+  rebuild("now-group", lines, (l) => l, ([tv, message]) => {
+    const line = el("div", {}, message ? tv + ": " : tv);
+    if (message) line.append(el("span", { dir: "auto" }, message));
+    return line;
+  });
+}
+
+// ---- end of the cast
+
 let switching = false;
 let switches = 0;  // another TV picked: an answer about the one before is dropped
 let tvCount = 0;  // TVs set up: "On all TVs" shows for two or more
@@ -480,21 +523,7 @@ function render(s) {
   $("playback").setAttribute("aria-label", speaker ? "Playback on the speaker" : "Playback on the TV");
   rebuild("playback", items, c => [c.action, c.enabled, c.source], playbackButton);
 
-  const c = s.cast || {}, casting = c.state === "playing" || c.state === "paused";
-  $("now").hidden = !casting;
-  if (casting) {
-    $("now-state").textContent = c.state === "paused" ? "Paused" : "Casting";
-    $("now-title").textContent = c.title || "";
-    $("now-time").textContent = c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
-    $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
-    const paused = c.state === "paused";
-    $("now-toggle").setAttribute("aria-label", paused ? "Resume" : "Pause");
-    $("now-toggle").querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
-  }
-  // A broadcast: each TV and what it's doing
-  const group = (casting && c.group) || [];
-  $("now-group").hidden = $("now-resync").hidden = group.length === 0;
-  $("now-group").textContent = group.map((t) => `${t.name} ${t.state}`).join(" · ");
+  showCast(s.cast || {});
   tvCount = (s.tvs || []).filter((t) => t.kind !== "cec").length;  // HDMI-CEC can't take a video
   const kind = tv.backend || "";
   $("do-search").hidden = !(kind === "lg" || kind === "androidtv");
