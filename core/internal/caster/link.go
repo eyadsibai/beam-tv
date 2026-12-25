@@ -317,15 +317,19 @@ func linkOf(o *py.Object, page string) *Link {
 	}
 	v.Width, v.Height = size(video)
 	switch strings.ToUpper(text(video.Get("dynamic_range"))) {
-	case "DV", "HDR", "HDR12", "12", "HDR10+", "10+", "HDR10", "10", "HLG":
-		l.dynamicRange = "HDR"
+	case "HLG":
+		l.dynamicRange, v.Transfer = "HDR", hlg
+	case "HDR10+", "10+", "HDR10", "10":
+		l.dynamicRange, v.Transfer = "HDR", pq
+	case "DV", "HDR", "HDR12", "12":
+		l.dynamicRange = "HDR" // no known transfer on the selected stream
 	case "SDR":
 		l.dynamicRange = "SDR"
 	}
 	if fps, ok := video.Get("fps").(py.Number); ok && fps.Float() > 0 {
 		v.FPS = fps.Float()
 	}
-	l.Info = Info{Duration: l.Duration.Float(), Streams: []Stream{v}}
+	l.Info = Info{Duration: l.Duration.Float(), HDR: v.Transfer != "", Streams: []Stream{v}}
 	if codec := text(audio.Get("acodec")); codec != "" {
 		if strings.HasPrefix(codec, "mp4a") {
 			codec = "aac"

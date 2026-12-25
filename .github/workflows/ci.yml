@@ -106,7 +106,7 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
           printf '%s  %s\n' 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 "$archive" | sha256sum -c -
           tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck
-          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/release-files.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
+          "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/install-shared.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/release-files.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 
       # Quickshell's modules aren't available here, so qmllint can't resolve types;
       # qmlformat still parses every file and fails on syntax errors. (The linux-app job
@@ -471,7 +471,7 @@ jobs:
       - name: gofmt
         if: matrix.shard == 'rest'
         working-directory: core
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)" # not vendor, which stays as it came
       - name: go vet
         if: matrix.shard == 'rest'
         working-directory: core

@@ -28,6 +28,16 @@ func TestABroadcastOfAVideoThatCantBeRead(t *testing.T) {
 	if st := w.Status().State; text(st.Get("state")) != "error" {
 		t.Error(py.Dumps(st, true))
 	}
+	w.do("stop", nil) // clears it, as it does one TV's
+	if st := w.Status().State; text(st.Get("state")) != "stopped" || text(st.Get("message")) != "" {
+		t.Error("after a stop:", py.Dumps(st, true))
+	}
+	w.states("a stopped", "b stopped")
+	if m := text(w.row("a").Get("message")); m != "" {
+		t.Errorf("after a stop: %q", m)
+	}
+	w.do("resume", nil) // again, from where it was
+	w.states("a error", "b error")
 
 	// A link yt-dlp can't play: looked up once, for all of them
 	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"

@@ -31,7 +31,7 @@ func TestMacPipeVolumeSimulator(t *testing.T) {
   [ -f "$1" ]
 }
 case "$*" in
-  *'status --json --target')
+  *'status --json --target --remote-controls')
     if [ -f "$HOME/alternate-status" ] || [ -f "$HOME/hold-alternate-remote" ]; then
       rm -f "$HOME/alternate-status"
       "$HOME/install/bin/beam" "$@" | sed -E 's/"endpoint": "[^"]+"/"endpoint": "receiver-b:3001"/; s/"volume": [0-9]+/"volume": 88/; s/"muted": true/"muted": false/'
@@ -74,7 +74,7 @@ case "$*" in
     fi
     ;;
 esac
-if [ "$*" = 'status --json --target' ] && [ -f "$HOME/hold-status" ]; then
+if [ "$*" = 'status --json --target --remote-controls' ] && [ -f "$HOME/hold-status" ]; then
   rm "$HOME/hold-status"
   "$HOME/install/bin/beam" "$@" > "$HOME/status-snapshot" || exit $?
   touch "$HOME/status-sampled"
@@ -95,7 +95,7 @@ fi`)
 		t.Fatal(err)
 	}
 	args := []string{"-parse-as-library", "-o", h.Path("bin", "volume-pipe-test")}
-	for _, file := range []string{"Shell.swift", "Pin.swift", "ActionError.swift", "SpeakerOutput.swift", "ComingUp.swift", "Store.swift", "RemoteSession.swift"} {
+	for _, file := range []string{"Shell.swift", "Child.swift", "LineProcess.swift", "BeamLog.swift", "Pin.swift", "ActionError.swift", "SpeakerOutput.swift", "ComingUp.swift", "TVStrip.swift", "Store.swift", "RemoteSession.swift"} {
 		args = append(args, contract.Repo("macos", "Sources", "Beam", file))
 	}
 	args = append(args, contract.Repo("macos", "Tests", "VolumePipeTests", "VolumePipeTests.swift"))

@@ -50,7 +50,7 @@ All of Rimokon writes one log, `~/.local/state/rimokon/beam.log`, in one line fo
 | Where | How |
 |---|---|
 | Go | `rimokonlog.LogSafe("beam-core", "INFO", "safe words", err.Error())` (`core/internal/shared/rimokonlog`) |
-| QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `rimokon log plugin LEVEL --stdin`, which redacts it all); `BeamLog.write("mac", "WARN", safe: ..., message)` in `Shell.swift` |
+| QML, the Mac app | `svc.log(level, message)` and `logFailure` (through `rimokon log plugin LEVEL --stdin`, which redacts it all); `BeamLog.write("mac", "WARN", safe: ..., message)` in `BeamLog.swift` |
 
 Levels: `ERROR` something failed, `WARN` something odd that Rimokon got past, `INFO` what happened (a command, a connection, a cast starting), `DEBUG` detail for a bug hunt, written only with `RIMOKON_DEBUG=1` or `RIMOKON_LOG_DEBUG=1` in the environment, or `debug = true` under `[log]` in the config. Something that runs every few seconds logs at `DEBUG`.
 
@@ -63,10 +63,16 @@ The Go and Swift redactors have the same rules. Change them together, with a cas
 
 ## The Go core
 
-Rimokon is implemented as one Go `rimokon` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/rimokon/issues/81)), for fast starts and standalone packaging. `core/` is one Go module. The standard library is the default; the maintainer approved the pinned and vendored go-toml/v2 dependency for TOML settings in #326. Builds and tests use the committed vendor tree without downloading modules. The TOML vendor tree contains the pinned Go source, grammar and license. To regenerate it, run the following from the checkout root. The removed upstream files are development scripts, repository metadata and project documentation.
+Rimokon is implemented as one Go `rimokon` program with a driver per TV kind ([the design](docs/go-redesign.md), [#81](https://github.com/eyadsibai/rimokon/issues/81)), for fast starts and standalone packaging. `core/` is one Go module. The standard library is the default; the maintainer approved the pinned and vendored go-toml/v2 dependency for TOML settings in #326. Builds and tests use the committed vendor tree without downloading modules. For Home Assistant (#49) the MQTT 3.1.1 client is Eclipse Paho Go v1.5.1 under the Eclipse Distribution License 1.0 (BSD-3-Clause). Its LICENSE, NOTICE.md and edl-v10 and the licences of its dependencies ship in `core/vendor`. The broker in the contract tests uses the packet codec from that same client. The TOML vendor tree contains the pinned Go source, grammar and license. To regenerate it, run the following from the checkout root. The removed upstream files are development scripts, repository metadata and project documentation.
 
 ```sh
 go -C core mod vendor
+(
+    cd core/vendor/github.com || exit
+    rm -- eclipse/paho.mqtt.golang/.gitignore eclipse/paho.mqtt.golang/CODE_OF_CONDUCT.md \
+        eclipse/paho.mqtt.golang/CONTRIBUTING.md eclipse/paho.mqtt.golang/README.md \
+        eclipse/paho.mqtt.golang/SECURITY.md gorilla/websocket/.gitignore gorilla/websocket/README.md
+)
 (
     cd core/vendor/github.com/pelletier/go-toml/v2 || exit
     rm -- .dockerignore .gitattributes .gitignore .golangci.toml .goreleaser.yaml \
@@ -103,7 +109,7 @@ From the repository root, run the native suite on Linux with working unprivilege
 
 ```sh
 BEAM_NO_DISCOVERY=1 RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 go -C core test -race -count=1 ./...
-gofmt -l core                       # must print nothing
+gofmt -l core/cmd core/internal        # must print nothing
 go -C core vet ./...
 GOOS=darwin go -C core vet ./...
 ```
@@ -117,7 +123,7 @@ CI also runs ShellCheck, a QML syntax check, the plugin and translation checks, 
 Run the same ShellCheck 0.11.0 that [CI pins](.github/workflows/ci.yml):
 
 ```sh
-shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
+shellcheck scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/install-shared.sh packaging/aur/install-files.sh packaging/aur/check-files.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh
 ```
 
 CI verifies the pinned ShellCheck archive before running it. It also runs the native source inventory and independently frozen protocol checks:
@@ -219,7 +225,7 @@ Each kind of dependency is declared in one place:
 |---|---|---|
 | Programs (FFmpeg, optional yt-dlp, soco-cli and device-specific tools) | `packaging/aur/*/PKGBUILD`, `packaging/homebrew/Formula/rimokon.rb` and `flake.nix`; [docs/install.md](docs/install.md#what-each-program-is-for) says what each is for | users |
 | Native test tools (shells, Node, jq, OpenSSL, Git, namespace tools and the required media tools) | the source-package check dependencies in `packaging/aur/rimokon/PKGBUILD`, `flake.nix` and the provisioning steps in [.github/workflows/ci.yml](.github/workflows/ci.yml); ShellCheck is pinned there | contributors and CI only |
-| The Go toolchain (`rimokon`; one pinned TOML dependency in `core/vendor`) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
+| The Go toolchain (`rimokon`; pinned TOML and MQTT dependencies in `core/vendor`) | `core/go.mod` | whoever builds it: `install.sh` with Go installed, and the packages |
 
 Rimokon and its default native development suite have no Python or uv dependency. Optional user tools such as yt-dlp and soco-cli may have their own dependencies. The historical independent oracle sources are available from pinned Git revisions for deliberate fixture refreshes, outside the normal build and test workflow.
 

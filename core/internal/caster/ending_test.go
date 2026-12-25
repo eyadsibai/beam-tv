@@ -69,7 +69,7 @@ func TestABusyServicesSocketIsLeftAlone(t *testing.T) {
 			syscall.Close(in)
 		}
 	})
-	conn, err := c.open()
+	conn, err := c.open(false)
 	if conn == nil {
 		t.Fatal(err)
 	}

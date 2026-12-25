@@ -406,6 +406,33 @@ func TestMediaDLNAFormatMatrix(t *testing.T) {
 	}
 }
 
+func TestMediaConvertsHDRBeforeServingTheVideo(t *testing.T) {
+	f := newFixture(t)
+	info := mediaInfo(mediaMKV, "hevc", "aac", mediaPixmap("yuv420p10le"), func(v object) { v["color_transfer"] = "smpte2084" })
+	mediaPlay(f, object{"mode": "direct"}, f.video("direct.mkv", nil, info))
+	mediaEqual(t, len(f.conversions()), 0)
+	f.setPlan(object{"filters": []string{"zscale", "tonemap"}})
+	mediaPlay(f, object{"mode": "stream"}, f.video("converted.mkv", nil, info), "--transcode")
+	args := f.conversion(0)
+	graph := afterArg(t, args, "-vf")[0]
+	if !strings.Contains(graph, "tonemap=") || afterArg(t, args, "-color_trc")[0] != "bt709" {
+		t.Fatalf("caster served an unmapped stream: %q", args)
+	}
+}
+
+func TestMediaHDRPlaysWithoutTheToneMappingFilters(t *testing.T) {
+	f := newFixture(t)
+	hdr := mediaInfo(mediaMKV, "hevc", "aac", mediaPixmap("yuv420p10le"), func(v object) { v["color_transfer"] = "arib-std-b67" })
+	f.setPlan(object{"filters": []string{"zscale", "tonemap_opencl"}})
+	mediaPlay(f, object{"mode": "stream"}, f.video("hlg.mkv", nil, hdr), "--transcode")
+	if graph := afterArg(t, f.conversion(0), "-vf")[0]; strings.Contains(graph, "zscale") || strings.Contains(graph, "tonemap") {
+		t.Fatalf("used filters that this ffmpeg lacks: %s", graph)
+	}
+	if log := f.beamText(); !strings.Contains(log, "colours will look dull") || !strings.Contains(log, "zscale and tonemap") {
+		t.Fatalf("the log doesn't say why its colours are dull: %s", log)
+	}
+}
+
 func TestMediaDLNAExplicitTranscode(t *testing.T) {
 	f := newFixture(t)
 	mediaPlay(f, object{"mode": "stream"}, f.video("a.mp4", nil, nil), "--transcode")

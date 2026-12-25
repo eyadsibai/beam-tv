@@ -55,8 +55,8 @@ func TestStatusError_OnlyMigrationSlowsPolling(t *testing.T) {
 
 // The windows live in the Linux app; the bar's panel opens them.
 func TestStatusError_RemoteAndCastLocalizeMigration(t *testing.T) {
-	remote := appQML(t, "RemoteWindow")
-	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+win\.error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
+	remote := appQML(t, "RemotePipe")
+	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
 	cast := appQML(t, "CastWindow")
 	matches(t, cast, `(?s)if \(code === 78\) \{\s*restartWatch\.stop\(\)\s+win\.cs = \(\{ state: "error", message: strings\.t\("service.migrationRequired"\),[^\n]+\}\)\s+return\s*\}`)
 }
@@ -171,7 +171,7 @@ func TestActionError_CastInputHoldsTheLineBreakError(t *testing.T) {
 // A jump the TV refuses (#782) shows in the caster's window. Any other command goes on by itself.
 func TestActionError_ARefusedJumpShows(t *testing.T) {
 	service := appQML(t, "Service")
-	start := indentedBlock(t, service, "  function castCmd(args) {")
+	start := indentedBlock(t, service, "  function castCmd(args, on) {")
 	contains(t, start, `args[0] !== "seek" && args[0] !== "prev"`, "errorHold.stop()", "jumpJob.createObject(")
 	matches(t, start, `\blastError = ""`)
 	job := indentedBlock(t, service, "  Component {\n    id: jumpJob\n")

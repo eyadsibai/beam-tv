@@ -17,7 +17,7 @@ import (
 // doubles. A speaker-only status must never start a TV command through either
 // the switch, keyboard/IPC handlers, or the remote's pipe. The remote it opens is the speaker's.
 func TestSpeakerOnlyPanelNeverStartsTVCommands(t *testing.T) {
-	service, panel, remote := qml(t, "Service"), qml(t, "Panel"), appQML(t, "RemoteWindow")
+	service, panel, remote := qml(t, "Service"), qml(t, "Panel"), appQML(t, "RemotePipe")
 	var source strings.Builder
 	for _, name := range []string{"needsSetup", "tvReachable", "canControlTV"} {
 		prefix := "readonly property bool " + name + ": "
@@ -42,7 +42,9 @@ func TestSpeakerOnlyPanelNeverStartsTVCommands(t *testing.T) {
 	source.WriteString("function powerEnabled() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, switchBlock, "enabled:"), "enabled:", 2)[1]) + "; }\n")
 	audio := suffix(t, panel, "// The speaker when one is set up")
 	source.WriteString("function audioVisible() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, audio, "visible:"), "visible:", 2)[1]) + "; }\n")
-	pipe := suffix(t, remote, "id: pipe")
+	pipe := suffix(t, remote, "// ---- the child ----")
+	const live = "readonly property bool live: "
+	source.WriteString("Object.defineProperty(globalThis, 'live', {get: () => (" + strings.SplitN(lineWith(t, pipe, live), live, 2)[1] + ")});\n")
 	source.WriteString("function pipeCommand() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, pipe, "command:"), "command:", 2)[1]) + "; }\n")
 	source.WriteString("function pipeRuns() { return " + strings.TrimSpace(strings.SplitN(lineWith(t, pipe, "running:"), "running:", 2)[1]) + "; }\n")
 	const mock = `
@@ -61,10 +63,10 @@ var tvOn = false;
 var actionProcess = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
 var media = {get missingCli() {return missingCli;}, get needsSetup() {return needsSetup;}, get canControlTV() {return globalThis.canControlTV;},
   pickedSpeaker: "arc", get speakerMode() {return this.pickedSpeaker !== "";}, canControlAudio: true};
-var win = {visible: true, svc: media, get live() {return this.visible && media.canControlTV;}};
+var remote = {visible: true, held: false, svc: media, get onTv() {return media.canControlTV;}};
 var windowOpen = {command: [], get running() {return false;}, set running(v) {if (v) starts.push(this.command.join(' '));}};
 media.targeted = args => args;
-win.svc.beam = args => ["beam"].concat(args);
+remote.svc.beam = args => ["beam"].concat(args);
 var root = {close() {}, open() {}, runInstall() {starts.push('install');}, runSetup() {starts.push('setup');},
   openRemote, toggleRemote, checkWindows() {openCheckedWindow();}, beamStamp: "checked", windowProblem: "", requestedWindow: "", openingWindow: false};
 function check(want, description) {

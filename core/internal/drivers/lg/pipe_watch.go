@@ -42,7 +42,7 @@ func (p *pipeState) watch(ctx context.Context, tv *TV, wakeOnOpen bool, leave <-
 			continue
 		}
 		wakeOnOpen = false
-		if power != "Active" && power != "Screen Off" && ctx.Err() == nil {
+		if !powerOn(power) && ctx.Err() == nil {
 			// This uses the same configuration snapshot as the connected
 			// session. A refusal to wake doesn't end an otherwise live pipe.
 			if _, err := tv.conf.wake(); err != nil {

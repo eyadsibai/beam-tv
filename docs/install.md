@@ -45,6 +45,7 @@ The Homebrew formula, the AUR package and the Nix flake bring Rimokon and FFmpeg
 | `bash` ≥ 4 | checkout installer only (macOS ships 3.2) | `bash` | `bash` | — |
 | `ffmpeg`, `ffprobe` | casting (probing, transcoding, subtitles, thumbnails) | `ffmpeg` | `ffmpeg` | `ffmpeg-headless` |
 | FFmpeg with libass | optional: [a full-screen message](using-beam.md#show-a-full-screen-message) on the TV | `ffmpeg` | `ffmpeg-full`, beside `ffmpeg` | `ffmpeg-headless` |
+| FFmpeg with `zscale` and `tonemap` | optional: [HDR to SDR when converting video](using-beam.md#hdr-when-casting) | Check `ffmpeg -filters` | Check `ffmpeg -filters` | Check `ffmpeg -filters` |
 | `yt-dlp` | optional: casting web links and listing YouTube search results | `yt-dlp` | `yt-dlp` | `yt-dlp` (optional) |
 | `pdfinfo`, `pdftoppm` | optional: [presenting](using-beam.md#present-photos-a-pdf-or-slides) a PDF or slides | `poppler` | `poppler` | `poppler-utils` (optional) |
 | `soffice` | optional: presenting slides (`.pptx`, `.odp`) | `libreoffice-fresh` | `libreoffice` (a cask) | `libreoffice` (optional) |

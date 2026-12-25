@@ -12,7 +12,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
 
-// Only a TV that says Active, and isn't on its way out of it, is on. It's asked with the key it
+// Only a TV that says Active, or has its screen saver up, and isn't on its way out of it, is on. It's asked with the key it
 // took lately: no other asks it anything, as that could bring up its pairing prompt.
 func TestOnNow(t *testing.T) {
 	for _, tc := range []struct {
@@ -27,6 +27,8 @@ func TestOnNow(t *testing.T) {
 		{"nothing under way", map[string]any{"state": "Active", "processing": ""}, 0, "", true, []string{"register", "power"}},
 		{"turning off", map[string]any{"state": "Active", "processing": "Request Power Off"}, 0, "", false, []string{"register", "power"}},
 		{"its screen off", map[string]any{"state": "Screen Off"}, 0, "", false, []string{"register", "power"}},
+		{"its screen saver", map[string]any{"state": "Screen Saver"}, 0, "", true, []string{"register", "power"}},
+		{"turning off from its screen saver", map[string]any{"state": "Screen Saver", "processing": "Request Power Off"}, 0, "", false, []string{"register", "power"}},
 		{"standby", map[string]any{"state": "Active Standby"}, 0, "", false, []string{"register", "power"}},
 		{"it doesn't say", map[string]any{}, 0, "", false, []string{"register", "power"}},
 		{"refused", map[string]any{"returnValue": false, "errorText": "401 insufficient permissions"}, 0, "", false, []string{"register", "power"}},

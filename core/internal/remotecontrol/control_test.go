@@ -61,8 +61,8 @@ func TestForegroundNeedsProof(t *testing.T) {
 	}
 	// A kind that doesn't say which app is on isn't believed
 	check(t, Decide(foreground(Target{Output: TV, Name: "bare", Kind: "dlna", Endpoint: "127.0.0.4:1"}, "youtube.leanback.v4")), Basic)
-	// Current Android status has no endpoint or action bits, and an absent
-	// position is indistinguishable from zero. A title is not a capability.
+	// Without the address that answered, what plays is no proof either: a title is not a capability,
+	// and an absent position is indistinguishable from zero.
 	droid := Target{Output: TV, Name: "box", Kind: "androidtv", Endpoint: "127.0.0.3:6466"}
 	r := foreground(droid, "com.google.android.youtube.tv")
 	r.TV.Endpoint = ""

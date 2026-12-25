@@ -722,7 +722,7 @@ func TestUpgradeAddWaitsForAConfirmedDepartingService(t *testing.T) {
 		done <- err // let the lock and socket go
 	}()
 	c := h.client(io.Discard)
-	conn, err := c.open()
+	conn, err := c.open(false)
 	if err != nil || conn == nil {
 		t.Fatalf("connect to departing service: %v", err)
 	}

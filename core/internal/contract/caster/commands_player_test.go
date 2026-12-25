@@ -160,7 +160,7 @@ func TestPlayerFilePlaysAsItIs(t *testing.T) {
 	film := f.video("a film.mp4", nil, nil)
 	f.clockStands()
 	st := f.play(film)
-	equal(t, st, object{"state": "playing", "message": "", "waiting": false, "index": 0, "title": "a film.mp4", "src": film, "kind": "file", "position": 0, "duration": 600, "mode": "direct", "subtitles": false, "resumed_from": 0, "via": "dlna", "queue": []any{object{"title": "a film.mp4", "src": film, "kind": "file", "duration": 600}}})
+	equal(t, st, object{"state": "playing", "message": "", "waiting": false, "index": 0, "title": "a film.mp4", "src": film, "kind": "file", "position": 0, "duration": 600, "mode": "direct", "subtitles": false, "resumed_from": 0, "via": "dlna", "tv": "living", "queue": []any{object{"title": "a film.mp4", "src": film, "kind": "file", "duration": 600}}})
 	equal(t, f.actions(), []string{"Stop", "SetAVTransportURI", "Play"})
 	if uri := f.tv.State().URI; !regexp.MustCompile(fmt.Sprintf(`^http://127\.0\.0\.1:%d/file/[\w-]{16}/a%%20film\.mp4$`, f.port)).MatchString(uri) {
 		t.Errorf("video URI %q", uri)

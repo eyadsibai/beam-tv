@@ -49,7 +49,7 @@ func newSized(t *testing.T) *controls {
     let volume = volumeSlider.parent, top = volume.mapToItem(scope, 0, 0).y
     let picker = Array.from(card.children).find(item => item.visible && item.flow !== undefined && item.move !== undefined)
     let is = { picker: picker ? picker.mapToItem(scope, 0, 0).y : 0, height: height, width: width, least: minimumSize.height, most: maximumSize.height, heights: testHeights,
-               top: top, bottom: top + volume.height, wide: volume.width, keys: helpShown ? helpCard.implicitHeight + 2 * helpCard.anchors.margins : 0 }
+               top: top, bottom: top + volume.height, wide: volume.width, keys: helpShown ? help.needs : 0 }
     testHeights = []
     return JSON.stringify(is)
   }

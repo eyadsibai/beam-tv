@@ -53,8 +53,24 @@ check(radio.live, true, "a radio station: it's live")
 check(radio.line, "Playing · Live", "and says so")
 check(refused.live, false, "a video isn't")
 
+// In a remote: which TV has it, when it's another than the remote's
+check(refused.tv, "tv1", "playing: its TV")
+check(refused.elsewhere("tv1"), "", "a cast on the remote's TV")
+check(refused.elsewhere("den"), "tv1", "a cast on another TV")
+check(refused.elsewhere(""), "", "a remote that doesn't know its TV yet")
+check(oneOfTwo.elsewhere("den"), "", "a broadcast has no TV of its own")
+check(refused.line(on: "tv1"), refused.line, "on the remote's TV: how it is")
+check(refused.line(on: "den"), "Casting on Tv1 · The TV didn't take the jump to 3:20", "playing on another TV")
+check(preparing.line(on: "den"), "Casting on Tv1 · Getting ready…", "on its way to another TV")
+check(failed.line(on: "den"), "Tv1 · can't read broken.mp4: broken: Invalid data found", "failed on another TV")
+check(radio.line(on: "den"), "Casting on Tv1 · Live", "a radio station on another TV")
+
 // What the file hasn't
 func read(_ line: String) -> CastState? { CastState(line: line) }
+let second = #"{"state": "paused", "tv": "living_room", "index": 1, "subtitles": true, "queue": [{"title": "a"}, {"title": "b"}, {"title": "c"}]}"#
+check(read(second)?.line(on: "living_room"), "Paused · 2 of 3 · subtitles", "in a remote: its place in the queue, and subtitles")
+check(read(second)?.line(on: "den"), "Casting on Living Room · Paused · 2 of 3 · subtitles", "and on another TV")
+check(read(#"{"state": "playing"}"#)?.elsewhere("den"), "", "an older service doesn't say which TV")
 check(read(#"{"state": "paused", "message": "The TV didn't take the jump to 3:20", "waiting": true}"#)?.line,
       "Paused · The TV didn't take the jump to 3:20", "paused: the message is beside the state")
 check(read(#"{"state": "paused", "waiting": true}"#)?.waiting, true, "a queue that only waits, paused")

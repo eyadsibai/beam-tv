@@ -111,6 +111,8 @@ Item {
   readonly property int castDuration: cs.duration || 0
   readonly property bool castSubtitles: cs.subtitles === true
   readonly property int queueLength: cs.queue ? cs.queue.length : 0
+  // The TV that has the cast, when it's not the one controlled here. An older caster doesn't say.
+  readonly property string castElsewhere: cs.tv && target && cs.tv !== target ? String(cs.tv) : ""
   readonly property bool hasNext: cs.index + 1 < queueLength
 
   readonly property int refreshIntervalSec: {
@@ -286,6 +288,7 @@ Item {
     }
     statusProcess.forTarget = target
     statusProcess.forSpeaker = pickedSpeaker
+    statusProcess.asked = changes
     statusProcess.command = beam(askedSpeaker().concat(["status", "--json", "--remote-controls"]))   // an older Rimokon ignores the last
     statusProcess.running = true
   }
@@ -319,22 +322,33 @@ Item {
     appsProcess.running = true
   }
 
-  // The TV's inputs, offered while one of them is on it: `status --remote-controls` says when
-  // (contextual), and an older Rimokon never does. The list is asked for by a press, and gone once
-  // the TV or what's on it is another.
+  // What fits what's on the TV, from `status --remote-controls` (contextual): YouTube's search, or the
+  // TV's inputs while one of them is on it. An older Rimokon never says. The inputs' list is asked for
+  // by a press, and gone once the TV or what's on it is another.
   property var contextual: ({})
-  readonly property bool offersInputs: canControlTV && !speakerMode && target !== "" && contextual.target === target
-    && (contextual.controls || []).some(function(c) { return c.action === "inputs" && c.enabled === true })
+  function offers(action) {
+    return canControlTV && !speakerMode && target !== "" && contextual.target === target
+      && (contextual.controls || []).some(function(c) { return c.action === action && c.enabled === true })
+  }
+  readonly property bool offersInputs: offers("inputs")
+  // What's on, as one word: another app, input or TV is another source, and what was asked of the one
+  // before is dropped (the phone page's rule, core/internal/web/strip.go)
+  readonly property string source: JSON.stringify([target, tv.backend, tv.id, tv.app, contextual.route, contextual.target, contextual.controls])
+  onSourceChanged: closeInputs()
+  // While something here changes what's on, its keys are gone, and a status asked for before or during
+  // that doesn't bring them back. The next one says what's on.
+  property bool videoStarting: false   // the remote's own YouTube (RemoteYouTube)
+  readonly property bool opening: actionAccepted && ["power", "app", "scene"].indexOf(actionKind) >= 0 || youtubeAccepted || videoStarting
+  property int changes: 0
+  onOpeningChanged: { changes++; contextual = {} }
   property var inputs: []
-  onOffersInputsChanged: closeInputs()
-  onTargetChanged: closeInputs()
   function closeInputs() { inputs = []; inputsProcess.wanted = false }
   function toggleInputs() {
     if (inputs.length || inputsProcess.wanted) { closeInputs(); return }
     if (!offersInputs) return
     inputsProcess.wanted = true
     if (inputsProcess.running) return   // the answer to an earlier press, let go since
-    inputsProcess.forTarget = target
+    inputsProcess.forSource = source
     inputsProcess.command = beam(["tv", "input", "--json"])
     inputsProcess.running = true
   }
@@ -371,7 +385,7 @@ Item {
       return
     }
     tv = parsed.tv || {}
-    contextual = parsed.contextual || {}
+    contextual = statusProcess.asked === changes && !opening ? parsed.contextual || {} : {}
     setup = parsed.setup || {}
     tvs = parsed.tvs || []
     // No TV was named when the app started (none was set up): stay on the first one named
@@ -544,13 +558,14 @@ Item {
 
   // The process inherited the TV named when the app first opened. A later
   // accepted switch must retarget every cast command, including queue control.
-  function castCmd(args) {
+  function castCmd(args, on) {
     if (!canControlTV) return
+    let command = on ? ["beam", "-t", "=" + on, "cast"].concat(args) : beam(["cast"].concat(args))
     // The TV may refuse a jump, and then the window says so
-    if (args[0] !== "seek" && args[0] !== "prev") { Quickshell.execDetached(beam(["cast"].concat(args))); return }
+    if (args[0] !== "seek" && args[0] !== "prev") { Quickshell.execDetached(command); return }
     lastError = ""   // the next action clears an earlier one's failure
     errorHold.stop()
-    var job = jumpJob.createObject(root, { command: beam(["cast"].concat(args)) })
+    var job = jumpJob.createObject(root, { command: command })
     if (job) job.running = true
   }
   // `cast play|add` with files, folders or links. They go on its stdin, one a line, never in
@@ -587,7 +602,7 @@ Item {
     "audio", "cast", "clear", "close", "daemon", "demo", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
-    "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
+    "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mqtt", "mute", "next", "notify", "off",
     "on", "open", "pair", "palette", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
@@ -726,10 +741,11 @@ Item {
     youtubeProcess.running = true
     return true
   }
-  function stopCast() { castCmd(["stop"]) }
-  function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))]) }
-  function toggleCast() { castCmd(["toggle"]) }
-  function nextCast() { castCmd(["next"]) }
+  // The remote's: for a cast on another TV they name that one, not the remote's
+  function stopCast() { castCmd(["stop"], castElsewhere) }
+  function seekCast(secs) { castCmd(["seek", String(Math.max(0, Math.round(secs)))], castElsewhere) }
+  function toggleCast() { castCmd(["toggle"], castElsewhere) }
+  function nextCast() { castCmd(["next"], castElsewhere) }
 
   function browseVideo() {
     filePicker.open()
@@ -881,6 +897,7 @@ Item {
     property bool exited: false
     property string forTarget: ""   // the TV it asked about: a reply for another is dropped
     property string forSpeaker: ""
+    property int asked: 0           // the changes until then
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
     stderr: StdioCollector { id: statusErr; waitForEnd: true }
@@ -939,7 +956,7 @@ Item {
 
   Process {
     id: inputsProcess
-    property string forTarget: ""
+    property string forSource: ""
     property bool wanted: false   // false once the list is closed: a late answer isn't shown
     stdout: StdioCollector { id: inputsOut; waitForEnd: true }
     stderr: StdioCollector { id: inputsErr; waitForEnd: true }
@@ -947,7 +964,7 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       if (!wanted) return
       wanted = false
-      if (forTarget !== root.target) { Qt.callLater(root.toggleInputs); return }   // asked of the TV before
+      if (forSource !== root.source) { Qt.callLater(root.toggleInputs); return }   // asked of what was on before
       let rows = null
       try { rows = JSON.parse(inputsOut.text) } catch (e) {}
       root.inputs = code === 0 && Array.isArray(rows) ? rows.filter(function(i) { return i && typeof i.id === "string" && i.id !== "" }) : []

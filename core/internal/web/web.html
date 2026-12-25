@@ -402,12 +402,14 @@ function rebuild(id, items, key, make) {
 // A cast that failed stays, with why, until the next one starts. What the caster says can hold a
 // service's own words: it goes in as text only, and only when it changes, or a screen reader would
 // say it again at every poll.
-function showCast(c) {
+// here is the TV that the page is for: a cast on another one says which.
+function showCast(c, here) {
   const failed = c.state === "error", paused = c.state === "paused", casting = c.state === "playing" || paused;
   $("now").hidden = !casting && !failed;
   if ($("now").hidden) return;
   $("now").classList.toggle("failed", failed);
-  $("now-state").textContent = failed ? "Couldn't play" : paused ? "Paused" : "Casting";
+  $("now-state").textContent = (failed ? "Couldn't play" : paused ? "Paused" : "Casting") +
+    (c.tv && here && c.tv !== here ? " on " + c.tv.replace(/_/g, " ") : "");
   $("now-title").textContent = c.title || "";
   const why = c.message || "";
   $("now-why").hidden = !why;
@@ -592,10 +594,7 @@ function render(s) {
   rebuild("playback", items, c => [c.action, c.enabled, c.source], playbackButton);
 
   if (s.present) showPages(s.present);
-  else {
-    for (const b of $("now").querySelectorAll("[data-cast]")) b.disabled = false;
-    showCast(s.cast || {});
-  }
+  else showCast(s.cast || {}, tv.id);
   showAbilities(s, speaker, apps);
   if (demo) showDemo(s);
 }

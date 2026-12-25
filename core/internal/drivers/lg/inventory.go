@@ -58,8 +58,8 @@ func (d *Driver) quietly(ctx context.Context) (tv *TV, key string, wait time.Dur
 	return &TV{conf: d.conf, host: d.conf.host, port: d.port, say: io.Discard}, key, wait
 }
 
-// OnNow says the TV is Active and not on its way to another state, which it names in
-// "processing" while it still says Active (device.OnReader).
+// OnNow says the TV is on with its picture, a screen saver included, and not on its way to another state,
+// which it names in "processing" while it still says Active (device.OnReader).
 func (d *Driver) OnNow(ctx context.Context) bool {
 	tv, key, wait := d.quietly(ctx)
 	if tv == nil || d.conf.elsewhere() {
@@ -71,7 +71,8 @@ func (d *Driver) OnNow(ctx context.Context) bool {
 			return err
 		}
 		p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil)
-		on.Store(err == nil && py.Str(p.Get("state")) == "Active" && !py.Truthy(p.Get("processing")))
+		state := py.Str(p.Get("state"))
+		on.Store(err == nil && powerOn(state) && state != "Screen Off" && !py.Truthy(p.Get("processing")))
 		return err
 	})
 	return on.Load()

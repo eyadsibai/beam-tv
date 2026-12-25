@@ -154,6 +154,7 @@ While the desktop remote is connected to an LG TV, its own remote's volume and m
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `rimokon shot` saves a screenshot of the TV, and `rimokon peek` opens a window that follows its screen.
 - **A remote for a guest**. [A link](docs/using-beam.md#a-link-for-a-guest) for one TV that ends by itself, with the arrows, playback and the volume up to a limit you set.
 - **A sleep timer**. `rimokon tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
+- **[Home Assistant](docs/using-beam.md#home-assistant)**. Choose saved TVs, speakers and scenes to share through your own MQTT broker. `rimokon mqtt review` checks the list offline.
 - **Recurring schedules**. `rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off` turns a named TV off on weekdays, skipping missed occurrences and reporting queued misses. It can also show a message: `message "Bedtime in 10 minutes"`. [Schedules](docs/using-beam.md#recurring-schedules).
 - **Quiet hours**. Set the loudest volume for the night, for each TV or speaker. [How to set them](docs/configuration.md#volume-limits).
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
@@ -178,7 +179,7 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
 - **A [DLNA media server](docs/using-beam.md#from-a-dlna-media-server)** such as a NAS. Choose a folder in Cast or find a video with `rimokon library search`. Tested with a simulator.
-- **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `rimokon cast --transcode movie.mkv` converts it anyway.
+- **Plays almost any video.** Rimokon converts video as it streams, up to 4K on a graphics card that can encode HEVC. HDR [stays HDR where it can](docs/using-beam.md#hdr-when-casting), and is mapped to ordinary colours where it can't. Try `rimokon cast --transcode movie.mkv` if a file won't play.
 - Use `rimokon seek 0:30` to jump to thirty seconds. After an LG TV wakes, Rimokon allows time for its casting renderer and audio controls to become ready.
 
 <p align="center">

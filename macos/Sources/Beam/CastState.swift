@@ -18,6 +18,9 @@ struct CastState {
     var index = -1
     var queue: [String] = []
     var group: [GroupTV] = []
+    var subtitles = false
+    /// The TV that has it; none for a broadcast, and from an older service
+    var tv = ""
 
     var failed: Bool { state == "error" }
     var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
@@ -30,6 +33,23 @@ struct CastState {
         let name = state.prefix(1).uppercased() + state.dropFirst()
         guard ["playing", "paused"].contains(state) else { return message.isEmpty ? name : message }
         return [name, live ? "Live" : "", message].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The TV that has it, when that's another than the remote's
+    func elsewhere(_ remote: String) -> String { remote.isEmpty || tv == remote ? "" : tv }
+
+    /// How it is, in the remote of one TV: "Casting on Den · Paused · 2 of 3 · subtitles"
+    func line(on remote: String) -> String {
+        let other = elsewhere(remote).replacingOccurrences(of: "_", with: " ").capitalized
+        var parts = [line]
+        if !other.isEmpty {
+            parts = failed ? [other, line]
+                : state == "playing" ? ["Casting on " + other, live ? "Live" : "", message]
+                : ["Casting on " + other, line]
+        }
+        if queue.count > 1 { parts.append("\(index + 1) of \(queue.count)") }
+        if subtitles { parts.append("subtitles") }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -51,7 +71,7 @@ struct GroupTV: Hashable {
 
 extension CastState: Decodable {
     enum Fields: String, CodingKey {
-        case state, message, waiting, live, title, src, position, duration, index, queue, group, name
+        case state, message, waiting, live, title, src, position, duration, index, queue, group, name, subtitles, tv
     }
 
     /// Nil for a line that isn't the caster's
@@ -74,6 +94,8 @@ extension CastState: Decodable {
         index = o.read(.index, index)
         queue = o.read(.queue, [Queued]()).map(\.title)
         group = o.read(.group, group)
+        subtitles = o.read(.subtitles, subtitles)
+        tv = o.read(.tv, tv)
     }
 
     private struct Queued: Decodable {

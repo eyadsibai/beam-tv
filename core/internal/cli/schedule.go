@@ -618,10 +618,10 @@ func onlyScheduledEnv(d *config.Dict, typ string) (func(), error) {
 }
 
 func runSchedulePlan(ctx context.Context, plan schedule.Plan) error {
-	return runSchedulePlanWithClock(ctx, plan, time.Now)
+	return runSchedulePlanWithClock(ctx, plan, time.Now, runScheduleAction)
 }
 
-func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func() time.Time) error {
+func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func() time.Time, run func(context.Context, *config.Dict, schedule.Action) error) error {
 	// Drop the monotonic component: the wall clock includes time asleep.
 	deadline := now().Round(0).Add(2 * time.Minute)
 	s, err := config.Settings()
@@ -649,7 +649,7 @@ func runSchedulePlanWithClock(ctx context.Context, plan schedule.Plan, now func(
 		if off {
 			cancellation, captureErr = sleeptimer.CaptureCancellation(a.Target.Name, sleeptimer.TVOf(d))
 		}
-		if err := runScheduleAction(ctx, d, a); errors.Is(err, schedule.ErrTVOff) {
+		if err := run(ctx, d, a); errors.Is(err, schedule.ErrTVOff) {
 			return schedule.ErrTVOff
 		} else if err != nil {
 			return errors.New("scheduled action failed")
@@ -667,9 +667,16 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 		return err
 	}
 	defer restore()
+	return runBoundAction(ctx, d, a)
+}
+
+// runBoundAction leaves the environment as it is, for a program that does other things
+// meanwhile. Nothing is looked for: discovery has to be off, and the TV stays at its address.
+func runBoundAction(ctx context.Context, d *config.Dict, a schedule.Action) error {
 	if a.Target.Type == "speaker" {
 		cfg, _ := speakerOf(d)
-		if cfg, err = follow.Speaker(ctx, cfg, true); err != nil { // nothing is looked for here (onlyScheduledEnv)
+		cfg, err := follow.Speaker(ctx, cfg, true)
+		if err != nil {
 			return err
 		}
 		sp, err := device.OpenSpeaker(cfg)
@@ -685,7 +692,7 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 			return errors.New("unsupported scheduled speaker action")
 		}
 	}
-	cfg := device.Config{Name: d.Value("name"), Kind: d.Value("kind"), Host: d.Value("host"), Fields: map[string]string{}}
+	cfg := device.Config{Name: d.Value("name"), Kind: d.Value("kind"), Host: d.Value("host"), Fields: map[string]string{}, Pinned: true}
 	for _, k := range d.Keys() {
 		cfg.Fields[k] = d.Value(k)
 	}

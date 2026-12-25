@@ -80,7 +80,9 @@ source is, and leaves no place behind. Nothing is recorded to disk.
 
 Video files the TV plays as they are go to it directly, so it can seek in them. Others are
 converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264
-(up to 4K 10-bit with HEVC, 1080p with H.264), or software libx264 (1080p) otherwise. Links go
+(up to 4K 10-bit with HEVC, 1080p with H.264), or software libx264 (1080p) otherwise.
+An HDR video keeps its HDR where it can; with --transcode, on a Cast device or on the CPU, its
+colours are mapped to SDR (1080p at most), which needs an ffmpeg with zscale and tonemap. Links go
 through yt-dlp, handed to it on stdin, and ffmpeg reads them through this service (a
 loopback address with a random key), so a link never sits on a command line. A subtitle
 file next to a video (movie.srt, movie.en.srt, .ass, .vtt), or a text subtitle track

@@ -194,12 +194,8 @@ exit "$GO_STATUS"`, 0700)
 	}
 }
 
-func TestRimokonLinuxDesktopEntryIsPackagedWhenPresent(t *testing.T) {
-	root := packagingRoot(t)
-	install := packagingRead(t, filepath.Join(root, "packaging/aur/install-files.sh"))
-	packagingRequireContains(t, install, "desktop=.local/share/applications/rimokon.desktop", `[[ -f "$desktop" ]]`, `install -Dm644 "$desktop" "$pkgdir/usr/share/applications/rimokon.desktop"`)
-	nix := packagingRead(t, filepath.Join(root, "flake.nix"))
-	packagingRequireContains(t, nix, "desktop=.local/share/applications/rimokon.desktop", `[ -f "$desktop" ]`, `install -Dm644 "$desktop" $out/share/applications/rimokon.desktop`)
-	brew := packagingRead(t, filepath.Join(root, "packaging/homebrew/Formula/rimokon.rb"))
+// (The other packages' entry is in shared_files_test.go.)
+func TestHomebrewPackagesTheLinuxDesktopEntryWhenPresent(t *testing.T) {
+	brew := packagingRead(t, filepath.Join(packagingRoot(t), "packaging/homebrew/Formula/rimokon.rb"))
 	packagingRequireContains(t, brew, `desktop = completions/"applications/rimokon.desktop"`, `(share/"applications").install desktop if desktop.file?`)
 }

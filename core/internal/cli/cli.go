@@ -34,7 +34,7 @@ var commandWords = []string{"", "-h", "--help", "help", "version", "--version", 
 	"use", "link", "forget", "status", "explain", "tv", "on", "off", "apps", "sonos", "speaker", "vol", "volume", "mute", "unmute",
 	"pipe", "remote", "app", "close", "input", "key", "notify", "alert", "open", "type", "gridtype", "shot", "peek",
 	"play", "pause", "stop", "ff", "rew", "pair", "cast", "seek", "videos", "library", "palette", "gui", "screen", "headless", "devmode", "wait-tv", "firewall",
-	"mpris", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message", "present", "move"}
+	"mpris", "mqtt", "menu", "web", "doctor", "agents", "mcp", "youtube", "logs", "log", "adapters", "test-screen", "demo", "message", "present", "move"}
 
 func isCommand(word string) bool {
 	for _, c := range commandWords {
@@ -326,6 +326,9 @@ func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, d
 	}
 	if len(words) > 0 && words[0] == sleeptimer.Hidden {
 		return b.sleepHidden(ctx, words[1:]), true
+	}
+	if len(words) > 0 && words[0] == "mqtt" {
+		return b.mqttCommand(ctx, words[1:]), true
 	}
 	if len(words) > 0 && words[0] == "mpris" {
 		return b.mpris(words[1:]), true

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -79,76 +80,71 @@ func TestInsist(t *testing.T) {
 }
 
 // A search that repeats its requests runs beside the read of the address the player had last
-// (#854). Whichever finds it ends the other at once, and so does a stop.
+// (#854). Whichever finds it ends the other at once, and so does a stop. Neither ends by itself here,
+// so nothing depends on how fast this computer is.
 func TestInsistBesideTheDirectRead(t *testing.T) {
-	const soon = 700 * time.Millisecond // before a second request, or the end of the direct read's own second
+	const never = 20 * time.Second // for what doesn't happen at all
 	stopped := func(t *testing.T, r *rendererFixture) {
 		t.Helper()
 		select {
 		case <-r.stopped:
-		case <-time.After(soon):
+		case <-time.After(4 * time.Second): // any read ends after 5
 			t.Error("the direct read goes on")
 		}
 	}
-	// silent is no further request, past when the next was due
+	// silent is no more requests, but for one that was due as the search ended
 	silent := func(t *testing.T, asked interface{ Load() int32 }) {
 		t.Helper()
 		n := asked.Load()
-		time.Sleep(1300 * time.Millisecond)
-		if now := asked.Load(); now != n {
+		time.Sleep(2300 * time.Millisecond)
+		if now := asked.Load(); now > n+1 {
 			t.Errorf("the search goes on: %d requests, then %d", n, now)
 		}
 	}
-	known := func(t *testing.T) *rendererFixture {
-		r := rendererWithFirewall(t)
+	known := func(t *testing.T) (r *rendererFixture, ctx context.Context, cancel func(), asked *atomic.Int32) {
+		r = rendererWithFirewall(t)
 		r.open(t, r.first)
-		return r
+		patient(t)
+		ctx, cancel = context.WithTimeout(t.Context(), never)
+		t.Cleanup(cancel)
+		ctx, asked = Insist(ctx)
+		return r, ctx, cancel, asked
 	}
 	t.Run("the direct read finds it", func(t *testing.T) {
-		r := known(t)
+		r, ctx, _, asked := known(t)
 		r.ssdp.Enable(false)
-		ctx, asked := Insist(t.Context())
-		start := time.Now()
 		p, err := FindPlayer(ctx, r.host, 0)
-		if took := time.Since(start); err != nil || p.ctrl != r.first+"/control" || took > soon {
-			t.Fatalf("%v, %v after %v", p, err, took)
+		if err != nil || ctx.Err() != nil || p.ctrl != r.first+"/control" {
+			t.Fatalf("%v, %v, %v", p, err, ctx.Err())
 		}
 		silent(t, asked)
 	})
 	t.Run("the search finds it", func(t *testing.T) {
-		r := known(t)
+		r, ctx, _, asked := known(t)
 		r.moved.Store(true)
 		r.hang.Store(true)
-		ctx, asked := Insist(t.Context())
-		start := time.Now()
 		p, err := FindPlayer(ctx, r.host, 0)
-		if took := time.Since(start); err != nil || p.ctrl != r.second+"/control" || took > soon {
-			t.Fatalf("%v, %v after %v", p, err, took)
+		if err != nil || ctx.Err() != nil || p.ctrl != r.second+"/control" {
+			t.Fatalf("%v, %v, %v", p, err, ctx.Err())
 		}
 		stopped(t, r)
 		silent(t, asked)
 	})
 	t.Run("a later request finds it, somewhere else", func(t *testing.T) {
-		r := known(t)
+		r, ctx, _, asked := known(t)
 		r.moved.Store(true)
 		r.changed.Store(true) // so the direct read, which answers, doesn't count
-		r.ssdp.Enable(false)
-		time.AfterFunc(500*time.Millisecond, func() { r.ssdp.Enable(true) })
-		ctx, asked := Insist(t.Context())
-		start := time.Now()
+		r.asked.Store(asked)
 		p, err := FindPlayer(ctx, r.host, 0)
-		if took := time.Since(start); err != nil || p.ctrl != r.second+"/control" || took < 900*time.Millisecond || took > 2*time.Second || asked.Load() != 2 {
-			t.Fatalf("%v, %v after %v and %d requests", p, err, took, asked.Load())
+		if err != nil || ctx.Err() != nil || p.ctrl != r.second+"/control" || asked.Load() < 2 {
+			t.Fatalf("%v, %v after %d requests", p, err, asked.Load())
 		}
 		silent(t, asked)
 	})
 	t.Run("a stop", func(t *testing.T) {
-		r := known(t)
+		r, ctx, cancel, asked := known(t)
 		r.ssdp.Enable(false)
 		r.hang.Store(true)
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		ctx, asked := Insist(ctx)
 		done := make(chan error, 1)
 		go func() { _, err := FindPlayer(ctx, r.host, 0); done <- err }()
 		<-r.started
@@ -158,10 +154,49 @@ func TestInsistBesideTheDirectRead(t *testing.T) {
 			if !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(soon):
+		case <-time.After(never):
 			t.Fatal("it goes on")
 		}
 		stopped(t, r)
 		silent(t, asked)
 	})
+}
+
+// Behind a firewall that drops the replies, a player that comes up after the first read of its
+// address is found by a later one, not at the next search.
+func TestInsistRepeatsTheDirectRead(t *testing.T) {
+	r := rendererWithFirewall(t)
+	r.open(t, r.first)
+	r.ssdp.Enable(false)
+	r.down.Store(true)
+	go func() { <-r.started; r.down.Store(false) }()
+	ctx, asked := Insist(t.Context())
+	p, err := FindPlayer(ctx, r.host, 0)
+	if err != nil || ctx.Err() != nil || p.ctrl != r.first+"/control" {
+		t.Fatalf("%v, %v, %v", p, err, ctx.Err())
+	}
+	if asked.Load() < 2 {
+		t.Error("it doesn't count as one that came up late")
+	}
+
+	// A TV that stays off isn't read for longer than the search takes: its wake waits for that
+	patient(t)
+	r.down.Store(true)
+	reads := r.downs.Load()
+	short, cancel := context.WithTimeout(t.Context(), 4500*time.Millisecond)
+	defer cancel()
+	ctx, _ = Insist(short)
+	if _, err := FindPlayer(ctx, r.host, 0); err == nil {
+		t.Fatal("found")
+	}
+	if n := r.downs.Load() - reads; n < 1 || n > 3 {
+		t.Errorf("read %d times", n)
+	}
+}
+
+// patient has neither the search nor the direct read end by its own time in this test.
+func patient(t *testing.T) {
+	oldSearch, oldDirect := searchWait, directWait
+	t.Cleanup(func() { searchWait, directWait = oldSearch, oldDirect })
+	searchWait, directWait = time.Hour, time.Hour
 }

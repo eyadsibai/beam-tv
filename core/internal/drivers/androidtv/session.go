@@ -27,6 +27,14 @@ type session struct {
 	audioSettings *device.AudioPolicySettings
 }
 
+// ConnectedEndpoint is the address of the TV that answered, which can be another than the saved one.
+func (s *session) ConnectedEndpoint() string {
+	if addr := s.r.RemoteAddr(); addr != nil {
+		return addr.String()
+	}
+	return ""
+}
+
 // event takes in what the TV says as it says it (the connection's reader goroutine).
 func (s *session) event(e remotev2.Event) {
 	if e.Kind == remotev2.EventPower || e.Kind == remotev2.EventApp {
