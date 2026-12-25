@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -100,7 +101,7 @@ func TestInsistBesideTheDirectRead(t *testing.T) {
 			t.Errorf("the search goes on: %d requests, then %d", n, now)
 		}
 	}
-	known := func(t *testing.T) (r *rendererFixture, ctx context.Context, cancel func(), asked interface{ Load() int32 }) {
+	known := func(t *testing.T) (r *rendererFixture, ctx context.Context, cancel func(), asked *atomic.Int32) {
 		r = rendererWithFirewall(t)
 		r.open(t, r.first)
 		patient(t)
@@ -113,8 +114,8 @@ func TestInsistBesideTheDirectRead(t *testing.T) {
 		r, ctx, _, asked := known(t)
 		r.ssdp.Enable(false)
 		p, err := FindPlayer(ctx, r.host, 0)
-		if err != nil || p.ctrl != r.first+"/control" {
-			t.Fatalf("%v, %v", p, err)
+		if err != nil || ctx.Err() != nil || p.ctrl != r.first+"/control" {
+			t.Fatalf("%v, %v, %v", p, err, ctx.Err())
 		}
 		silent(t, asked)
 	})
@@ -123,8 +124,8 @@ func TestInsistBesideTheDirectRead(t *testing.T) {
 		r.moved.Store(true)
 		r.hang.Store(true)
 		p, err := FindPlayer(ctx, r.host, 0)
-		if err != nil || p.ctrl != r.second+"/control" {
-			t.Fatalf("%v, %v", p, err)
+		if err != nil || ctx.Err() != nil || p.ctrl != r.second+"/control" {
+			t.Fatalf("%v, %v, %v", p, err, ctx.Err())
 		}
 		stopped(t, r)
 		silent(t, asked)
@@ -133,9 +134,9 @@ func TestInsistBesideTheDirectRead(t *testing.T) {
 		r, ctx, _, asked := known(t)
 		r.moved.Store(true)
 		r.changed.Store(true) // so the direct read, which answers, doesn't count
-		r.deaf.Store(1)
+		r.asked.Store(asked)
 		p, err := FindPlayer(ctx, r.host, 0)
-		if err != nil || p.ctrl != r.second+"/control" || asked.Load() < 2 {
+		if err != nil || ctx.Err() != nil || p.ctrl != r.second+"/control" || asked.Load() < 2 {
 			t.Fatalf("%v, %v after %d requests", p, err, asked.Load())
 		}
 		silent(t, asked)
@@ -171,8 +172,8 @@ func TestInsistRepeatsTheDirectRead(t *testing.T) {
 	go func() { <-r.started; r.down.Store(false) }()
 	ctx, asked := Insist(t.Context())
 	p, err := FindPlayer(ctx, r.host, 0)
-	if err != nil || p.ctrl != r.first+"/control" {
-		t.Fatalf("%v, %v", p, err)
+	if err != nil || ctx.Err() != nil || p.ctrl != r.first+"/control" {
+		t.Fatalf("%v, %v, %v", p, err, ctx.Err())
 	}
 	if asked.Load() < 2 {
 		t.Error("it doesn't count as one that came up late")
