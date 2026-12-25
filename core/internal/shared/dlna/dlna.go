@@ -211,6 +211,9 @@ func search(ctx context.Context, host, st string, port int, addrs map[string]boo
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if dst.IP.IsMulticast() || dst.IP.Equal(net.IPv4bcast) {
+		return nil, fmt.Errorf("%s is the address of a group of devices, not one TV's address", host)
+	}
 	a := &asking{addrs: addrs, st: st, got: make(chan []byte, 1)}
 	conn, done, err := share(port, a)
 	if err != nil {
