@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/mpris"
 	"github.com/eyadsibai/rimokon/core/internal/screen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -15,8 +16,12 @@ import (
 //go:embed help.txt
 var helpText string
 
+// helpCatalog names the commands too, for the completions (commandlist).
+//
 //go:embed help-all.txt
-var allHelpText string
+var helpCatalog string
+
+var allHelpText = commandlist.Text(helpCatalog)
 
 const devmodeUsage = "usage: rimokon devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]"
 
@@ -129,7 +134,7 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 	case "setup":
 		fmt.Fprint(b.stdout, setupHelp)
 	case "library":
-		fmt.Fprint(b.stdout, libraryHelp)
+		fmt.Fprint(b.stdout, commandlist.Text(libraryHelp))
 	case "web":
 		fmt.Fprint(b.stdout, webHelp)
 	case "mcp":

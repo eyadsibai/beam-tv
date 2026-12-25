@@ -367,7 +367,7 @@ func (b *beam) beforeMigration(ctx context.Context, words []string) (code int, d
 	if slices.Contains([]string{"-h", "--help", "help"}, words[1]) {
 		switch words[0] {
 		case "tv":
-			fmt.Fprint(b.stdout, tvHelpText)
+			fmt.Fprint(b.stdout, lgHelp())
 			return 0, true
 		case "cast":
 			return b.casterWords(ctx, words), true

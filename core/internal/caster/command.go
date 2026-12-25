@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -37,7 +38,7 @@ import (
 var usage string
 
 // Help returns the same usage text as cast --help.
-func Help() string { return usage }
+func Help() string { return commandlist.Text(usage) }
 
 // command is one run of cast.
 type command struct {
@@ -113,7 +114,7 @@ func port() (int, error) {
 
 func (c *command) run(args []string, play func(*Service, string) player) error {
 	if len(args) == 0 || slices.Contains([]string{"-h", "--help", "help"}, args[0]) {
-		fmt.Fprint(c.stdout, usage)
+		fmt.Fprint(c.stdout, Help())
 		return nil
 	}
 	cmd, args := args[0], args[1:]
