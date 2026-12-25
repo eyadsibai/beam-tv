@@ -28,7 +28,7 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	field := block(source, "            id: typeBox", "\n          }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
-	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv", "rebind"} {
+	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv", "rebind", "endHold"} {
 		start := "  function " + name + "("
 		if strings.Contains(source, start) {
 			functions.WriteString(block(source, start, "\n  }") + "\n")
@@ -49,7 +49,7 @@ var tvKeyboard = false, tvGrid = "", tvInfo = true, gridLeft = 0, gridError = ""
 var error = "", keyError = "", pipeErrors = "", playing = null, restarting = false;
 var backspaceDeletes = false, sentText = "", typingUncertain = false, typingSent = false;
 var pendingX = 0, pendingY = 0, padOn = false, pad = {primed: false, travelled: 0}, lit = "", paused = false, seekPreview = -1, waking = false, wakeDecided = false;
-var wakeGiveUp = {stop() {}};
+var wakeGiveUp = {stop() {}}, pressing = null; // no key held
 var power = "", tvOff = false, screenOff = false, lines = [], draft = "", played = [];
 var Qt = {Key_Escape: 1};
 var pipe = {running: false, forTarget:"den", write(line) { lines.push(line.trimEnd()); }};
@@ -129,14 +129,14 @@ check(typingUncertain && draft === "a", "invalidate immediately when process sto
 edit("ab"); writes("text a"); exited(1); start(); ready(); edit("abc"); writes("text a");`},
 		{"disconnect during a replacement", `
 start(); ready(); edit("abc");
-const write = pipe.write;
-pipe.write = line => { write(line); if (line.startsWith("del ")) { stop(); start(); ready(); } };
+const pipeWrite = pipe.write;
+pipe.write = line => { pipeWrite(line); if (line.startsWith("del ")) { stop(); start(); ready(); } };
 edit("ax");
 writes("text abc", "del 2"); check(typingUncertain && sentText === "" && draft === "ax", "replacement must not cross pipe sessions");`},
 		{"disconnect during the only write", `
 start(); ready();
-const write = pipe.write;
-pipe.write = line => { write(line); stop(); start(); ready(); };
+const pipeWrite = pipe.write;
+pipe.write = line => { pipeWrite(line); stop(); start(); ready(); };
 edit("a"); writes("text a");
 check(typingUncertain && sentText === "" && draft === "a", "write must not restore a baseline after disconnect");`},
 		{"link paste with uncertain baseline", `

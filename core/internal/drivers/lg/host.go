@@ -47,6 +47,9 @@ func (c tvConf) elsewhere() bool { return override() != "" && override() != c.ho
 
 var notAddrChars = regexp.MustCompile(`[^A-Za-z0-9.-]`)
 
+// clientKey is what the file of a TV's key is called.
+const clientKey = "client-key"
+
 // keyFile is the client key to pair with. An LGTV_HOST at another address than the
 // configured TV's is another TV, with a key file of its own named from the address.
 func (c tvConf) keyFile() (string, error) {
@@ -56,7 +59,7 @@ func (c tvConf) keyFile() (string, error) {
 // keyFileWithMove can reuse a same-address override pairing without moving
 // any files. For alert, retain the saved key and refuse another address.
 func (c tvConf) keyFileWithMove(move bool) (string, error) {
-	keyfile := pair.Path("lg", c.name, "client-key")
+	keyfile := pair.Path("lg", c.name, clientKey)
 	own := func(addr string) string {
 		addr = strings.Trim(notAddrChars.ReplaceAllString(addr, "_"), ".")
 		if addr == "" {

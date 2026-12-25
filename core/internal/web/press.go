@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -186,7 +185,7 @@ func (b *Beam) sendPipe(text string, t turn) (how outcome, why string) {
 		b.mu.Unlock()
 		return notSent, switched
 	}
-	if !slices.Contains(pipeKinds, b.kind) {
+	if b.kind == "" || !b.About(b.kind).Pipe { // "": the status hasn't said which TV it is
 		b.mu.Unlock()
 		return noPipe, ""
 	}

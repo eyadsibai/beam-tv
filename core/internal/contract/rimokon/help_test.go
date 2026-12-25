@@ -98,7 +98,7 @@ func TestHelpTopics(t *testing.T) {
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
 		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"}, {"devmode", "install moonlight"},
 		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"schedule", "--zone"}, {"mpris", "MPRIS"},
-		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
+		{"menu", "print"}, {"web", "--new-token"}, {"agents", "agents install"}, {"mcp", "MCP"}, {"settings", "--print"},
 		{"help", "rimokon help all"}, {"message", "--save"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {

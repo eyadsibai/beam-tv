@@ -283,11 +283,20 @@ Panel {
     active: (root.deviceOn && media.playing) || media.screenActive
     tooltipText: root.opened ? "" : media.summary
     onPressed: function(b) {
-      if (b === Qt.MiddleButton) media.toggleMute()
+      if (b === Qt.MiddleButton) { if (media.volumeReachable) media.toggleMute() }
       else if (b === Qt.RightButton) media.recheck()
       else root.toggle()
     }
-    onWheelMoved: function(delta) { media.nudgeVolume(delta > 0 ? 2 : -2) }
+    // A notch of a wheel is 120, or more on some. A touchpad sends many small ones, which add up to
+    // one, and 0 for sideways. Off, like the panel's slider, while the device isn't there
+    property real wheelLeft: 0
+    onWheelMoved: function(delta) {
+      if (!media.volumeReachable || delta === 0) return
+      let turned = Math.max(-120, Math.min(120, delta)) + (wheelLeft * delta > 0 ? wheelLeft : 0)
+      let notch = turned >= 120 ? 1 : turned <= -120 ? -1 : 0
+      wheelLeft = turned - 120 * notch
+      if (notch !== 0) media.nudgeVolume(2 * notch, true)
+    }
   }
 
   KeyboardPanel {

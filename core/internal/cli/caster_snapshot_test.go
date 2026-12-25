@@ -192,16 +192,16 @@ func TestMprisUsesOneSettingsSnapshot(t *testing.T) {
 	done := replaceTOMLOnRead(t, "[tv.living]\nkind = 'cec'\nhost = 'auto'\n", "[tv.living]\nkind = 'dlna'\nhost = '127.0.0.9'\n")
 	previous := runMpris
 	t.Cleanup(func() { runMpris = previous })
-	var chosen string
-	runMpris = func(_ []string, o mpris.Options) int { chosen = o.Kind; return 0 }
+	var chosen mpris.Options
+	runMpris = func(_ []string, o mpris.Options) int { chosen = o; return 0 }
 	var out, errs bytes.Buffer
 	b := &beam{stdout: &out, stderr: &errs}
 	code := b.mpris(nil)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if code != 0 || errs.Len() != 0 || chosen != "cec" {
-		t.Errorf("MPRIS selected %q, exit %d, stderr %q", chosen, code, errs.String())
+	if code != 0 || errs.Len() != 0 || !chosen.Remote || chosen.Asked { // as for HDMI-CEC, and not DLNA
+		t.Errorf("MPRIS was told %+v, exit %d, stderr %q", chosen, code, errs.String())
 	}
 }
 
