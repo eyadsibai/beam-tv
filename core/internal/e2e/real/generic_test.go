@@ -128,9 +128,9 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	if err := RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag); err != nil {
 		t.Fatalf("generic acceptance: %v\n%s\n%s", err, out.String(), diag.String())
 	}
-	passed, skipped := 20, 20
+	passed, skipped := 20, 21
 	if runtime.GOOS == "linux" { // without wake, no real sleep timer
-		passed, skipped = 19, 21
+		passed, skipped = 19, 22
 	}
 	same(t, strings.Count(out.String(), "PASS "), passed+1)
 	same(t, strings.Count(out.String(), "SKIP "), skipped)
@@ -146,6 +146,7 @@ func TestGenericAllAlreadyOnJourneysOnFakeDevices(t *testing.T) {
 	includes(t, out.String(), "SKIP starts_after_on: set RIMOKON_E2E_RUN=starts_after_on")
 	includes(t, out.String(), "SKIP power_off_then_status_and_pipe_say_off: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
 	includes(t, out.String(), "SKIP power_on_with_wake_on_lan: real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV")
+	includes(t, out.String(), "SKIP netflix_movie:")
 	includes(t, out.String(), "PASS screenshot")
 	includes(t, out.String(), "SKIP youtube: set RIMOKON_E2E_PUBLIC_YOUTUBE=1")
 	includes(t, out.String(), "SKIP devmode_status_is_read_only: set RIMOKON_E2E_DEVMODE=1")
@@ -695,5 +696,50 @@ func TestProfileReadBeforeAJourney(t *testing.T) {
 			includes(t, out.String(), "summary: 0 passed, 0 failed, 0 skipped, 1 not run: stopped, as "+tc.why+" after saving the TV's state\n")
 			f.verify(t, before)
 		})
+	}
+}
+
+func TestSavedMovieIsOptInAndUsesTheScratchLauncher(t *testing.T) {
+	f := setupFake(t)
+	vars := genericIntentEnv(f.tv.Host(), f.intent.artifact)
+	vars["RIMOKON_E2E_NETFLIX_MOVIE"] = "814111000001"
+	if _, err := ParseIntent(lookup(vars)); err == nil {
+		t.Fatal("movie opt-in should require a dedicated run")
+	}
+	vars["RIMOKON_E2E_RUN"] = "^netflix_movie$"
+	for _, bad := range []string{"--help", "81234567?private=hidden", "https://www.netflix.com/title/81411100", "12\nshow another"} {
+		vars["RIMOKON_E2E_NETFLIX_MOVIE"] = bad
+		if _, err := ParseIntent(lookup(vars)); err == nil || strings.Contains(err.Error(), bad) {
+			t.Fatal("accepted or printed non-numeric input")
+		}
+	}
+	vars["RIMOKON_E2E_NETFLIX_MOVIE"] = "814111000001"
+	intent, err := ParseIntent(lookup(vars))
+	check(t, err)
+	var out, diag bytes.Buffer
+	check(t, RunDirected(context.Background(), intent, f.sources, f.parent, &out, &diag))
+	includes(t, out.String(), "PASS netflix_movie")
+	includes(t, diag.String(), "Check the title on screen")
+	if strings.Contains(out.String()+diag.String(), "814111000001") {
+		t.Fatal("the journey logged the owner's movie")
+	}
+	var sent []string
+	for _, app := range f.tv.State().Launches {
+		if app.ID == "netflix" {
+			sent = append(sent, app.ContentID)
+		}
+	}
+	if len(sent) != 1 || !strings.Contains(sent[0], "814111000001") {
+		t.Fatalf("wrong title, or launched twice: %v", sent)
+	}
+}
+
+func TestSavedMovieCheckIsNotPartOfOrdinaryTVPermission(t *testing.T) {
+	r := &runner{}
+	r.intent.generic = true
+	for _, args := range [][]string{{"shows", "add", "checkfilm", "--kind", "movie"}, {"show", "checkfilm"}} {
+		if allowedArgs(r, args) {
+			t.Fatal("a generic run may not launch personal titles")
+		}
 	}
 }

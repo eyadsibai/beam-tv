@@ -37,6 +37,7 @@ type Intent struct {
 }
 
 type genericOptions struct {
+	netflixMovie  string // public numeric movie ID for the owner-only check
 	screenshot    bool
 	publicYouTube bool
 	devmode       bool
@@ -96,6 +97,12 @@ func ParseIntent(get Lookup) (Intent, error) {
 		default:
 			return Intent{}, errors.New(flag.name + " must be 1 to opt in, or left unset")
 		}
+	}
+	if id := get("RIMOKON_E2E_NETFLIX_MOVIE"); id != "" {
+		if generic != "1" || get("RIMOKON_E2E_RUN") != "^netflix_movie$" || !regexp.MustCompile(`^[0-9]{1,18}$`).MatchString(id) {
+			return Intent{}, errors.New("RIMOKON_E2E_NETFLIX_MOVIE needs just a numeric movie ID, generic mode and RIMOKON_E2E_RUN=^netflix_movie$")
+		}
+		optional.netflixMovie = id
 	}
 	if get("RIMOKON_E2E_SKIP_DEVMODE") == "1" {
 		optional.devmode = false

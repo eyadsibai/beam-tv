@@ -67,6 +67,9 @@ func allowedArgs(r *runner, args []string) bool {
 				return false
 			}
 		}
+		if r.intent.optional.netflixMovie != "" && (slices.Equal(args, []string{"shows", "add", "checkfilm", "--kind", "movie"}) || slices.Equal(args, []string{"show", "checkfilm"})) {
+			return true
+		}
 		if r.intent.optional.screenshot && (slices.Equal(args, []string{"tv", "shot"}) ||
 			slices.Equal(args, []string{"tv", "shot", filepath.Join(r.root, "shot.png")}) ||
 			len(args) == 3 && slices.Equal(args[:2], []string{"tv", "shot"}) && allowedShot(r, args[2]) ||

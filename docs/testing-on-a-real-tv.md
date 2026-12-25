@@ -53,6 +53,7 @@ What you can add:
 | `RIMOKON_E2E_HOST=<address>` | The TV to test, by its IP address as saved in your config. Without it, the first LG in your config. |
 | `RIMOKON_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN), and set a real sleep timer. Needs the TV's MAC saved and an IPv4 address. |
 | `RIMOKON_E2E_SCREENSHOT=1` | Lets it take screenshots of the TV, and run `rimokon peek`. They stay in its scratch folder, which it removes at the end. |
+| `RIMOKON_E2E_NETFLIX_MOVIE` | Only with `RIMOKON_E2E_GENERIC=1` and `RIMOKON_E2E_RUN='^netflix_movie$'`. Give the public numeric ID from the chosen film's title page. It opens Netflix, may start playback and affect viewing history. Check the title **by eye** as described [below](#saved-shows-on-lg). |
 | `RIMOKON_E2E_PUBLIC_YOUTUBE=1` | Lets it play a public YouTube video on the TV, and cast one. These reach YouTube over the internet, and play with sound. |
 | `RIMOKON_E2E_4K=1` | Also casts a 4K60 YouTube video, which Rimokon converts. It is heavy on this computer. Needs `RIMOKON_E2E_PUBLIC_YOUTUBE=1`. |
 | `RIMOKON_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. Needs the TV's Developer Mode token saved (`rimokon devmode fetch` or `rimokon devmode set`). |
@@ -139,6 +140,17 @@ With the TV in standby, check that it stays asleep. Restore the initial state.
 | Play something in Netflix, then `rimokon shot` | The picture is black: the TV hides protected video | Delete the picture; `rimokon tv close netflix` |
 | `rimokon peek 2; echo went-on` | A window with the TV's screen, a new picture every 2 seconds. Ctrl-C closes it, and `went-on` isn't printed | Nothing |
 | Open a search box on the TV (YouTube's, say), then `echo hello \| rimokon type --stdin` | `hello` in the box; `rimokon logs -n 5` doesn't show it | `rimokon key back` |
+
+### Saved shows on LG
+
+Owner approval first. This is **not tried on a real TV yet**. The launcher can confirm the app, never the title.
+
+| Step | Check |
+|---|---|
+| A | Use a paired, already-on LG with a consenting profile. Pick two available Netflix films A and B. Note the model, webOS and app versions. With permission, take a private photo of B's detail page showing just its title. Save A with `rimokon shows add testfilm --kind movie` and paste its public title link. |
+| B | From Home or another app run the generic command above with the two extra settings in the table, using A's numeric ID. It saves a temporary button in its scratch home and opens it once. Photograph the screen within 15 seconds, before restoration. A's detail page or A playing counts. Home, B, search or a profile chooser alone counts as app only. If a profile is required, record what appears after selecting the same one. A runner PASS means only that Netflix came to the front. |
+| C | Leave B's page open, select the same room on the owner phone page, tap **testfilm** once and check the visible title again. Keep account details out of the pictures. If either trial misses A, report the mismatch so LG can fall back to the app. |
+| D | Repeat from Home and from another clip with two distinct public YouTube videos. Save one with `rimokon shows add testclip`. Use `rimokon show testclip` and then the phone. Check the title after ads. Record the command's reply, without links or account details. Remove both buttons with `rimokon shows remove testfilm` and `rimokon shows remove testclip` and return to the original screen. |
 
 ### Power, apps and inputs
 
