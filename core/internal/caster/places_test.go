@@ -176,6 +176,14 @@ func TestPlayFromTheStart(t *testing.T) {
 	if h := k.tvs["192.0.2.2"].last; h.app == "" || h.start != 0 {
 		t.Errorf("%s: %+v", link, h)
 	}
+	s := &oneVideo{same: true, video: &LibraryVideo{Title: "A film", Duration: 600, Position: 120, MIME: "video/mp4",
+		TVURL: "http://192.0.2.9/video?token=secret", Media: Media{URL: "http://192.0.2.9/video"}, Info: &Info{Duration: 600, Streams: []Stream{}}}}
+	k.library, k.prep.library = s, s
+	k.do("play", on("192.0.2.1").Set("from_start", true), LibraryPrefix+"films/1")
+	k.settle()
+	if k.state != "starting" || k.on.resumed != 0 {
+		t.Errorf("a library's: %s from %d", k.state, k.on.resumed)
+	}
 }
 
 func TestSeveralTVsFromTheStart(t *testing.T) {
