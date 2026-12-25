@@ -95,8 +95,12 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               playback; with soco-cli installed, any of its commands too
                               state, play, pause, stop and track also work without it, on the
                               whole group through its coordinator
+  rimokon speaker power on|off   turn a Denon/Marantz IP Control receiver on or off
+  rimokon speaker input <name>   select a receiver input (TV, CD, GAME, BD, DVD, ...)
+  rimokon speaker mode <name>    select sound mode (DIRECT, PURE DIRECT, STEREO, ...)
   rimokon vol [N|up|down]     volume: the TV's own, or the speaker linked to it
                               (Sonos, Denon/Marantz HEOS or Yamaha MusicCast)
+                              Denon/Marantz IP Control: vol -35.5dB, min, up or down
   rimokon mute | unmute       mute or unmute the TV or linked speaker
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
@@ -201,6 +205,8 @@ Pairing keys are in ~/.config/rimokon/keys/, readable only by you.
 If you had Beam, these folders are called beam until you run rimokon settings move.
 
 Other settings (see the documentation for all fields and defaults):
+  tv.<name>.speaker_power, tv.<name>.speaker_input
+                              opt-in Denon/Marantz IP Control receiver power and input
   video_dirs                  array of video directories
   [library.<name>]            Jellyfin or Plex server (kind, url, user, server)
   cast.hwenc, cast.dlna_port, cast.proxy_dns, cast.debug

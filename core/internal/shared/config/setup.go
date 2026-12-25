@@ -41,6 +41,9 @@ func (p TVSetup) NewTV(s *Dict, name, kind, host string, replaceIdentity ...bool
 				link.Set(k, v)
 			}
 		}
+		if old.Has("speaker_power") {
+			link.Set("speaker_power", "0")
+		}
 		old = link
 	}
 	if port := p.EndpointPort(kind); old != nil && port != 0 && (!DefaultAPIPort(old, port) || len(replaceIdentity) != 0 && replaceIdentity[0]) {
@@ -49,6 +52,11 @@ func (p TVSetup) NewTV(s *Dict, name, kind, host string, replaceIdentity ...bool
 		old = old.Copy()
 		old.Delete("api_port")
 		old.Delete("mac")
+		// A same-address replacement may have no saved port or MAC to
+		// distinguish it. Keep the link, not permission to wake the receiver.
+		if old.Has("speaker_power") {
+			old.Set("speaker_power", "0")
+		}
 	}
 	return newTV(old, kind, host)
 }
@@ -70,6 +78,18 @@ func (p TVSetup) AddTV(name, kind, host string, replaceIdentity ...bool) error {
 		s, err := c.settings()
 		if err != nil {
 			return err
+		}
+		// A managed power opt-in cannot be masked by a learned false value.
+		// Refuse an address change until the owner updates the managed link.
+		_, tvs := TVs(s)
+		if old := tvs[name]; old != nil && (old.Value("host") != host || p.OtherTV(old, kind)) && old.Value("speaker_power") == "1" && !ConfigWritable() {
+			conf, err := ReadSettings(ConfigFile())
+			if err != nil {
+				return err
+			}
+			if conf.Record(TVPrefix+name).Value("speaker_power") == "1" {
+				return readOnly(fmt.Sprintf("enables receiver power for %s", name))
+			}
 		}
 		if err := c.saveTV(name, p.NewTV(s, name, kind, host, replaceIdentity...)); err != nil {
 			return err
@@ -103,8 +123,84 @@ func AddSpeaker(name, kind, host string) error {
 		if err != nil {
 			return err
 		}
-		return c.save(SpeakerSetting(s, name, kind, host))
+		_, before := Speakers(s)
+		file, err := c.file(target())
+		if err != nil {
+			return err
+		}
+		saved, err := file.dict()
+		if err != nil {
+			return err
+		}
+		_, savedBefore := Speakers(saved)
+		if err := c.save(SpeakerSetting(s, name, kind, host)); err != nil {
+			return err
+		}
+		// Compare the effective records after the staged edit. A managed
+		// table may still override a learned value. Keep a saved opt-in
+		// only when the same receiver endpoint is actually retained.
+		next, err := c.settings()
+		if err != nil {
+			return err
+		}
+		_, after := Speakers(next)
+		saved, err = file.dict()
+		if err != nil {
+			return err
+		}
+		_, savedAfter := Speakers(saved)
+		sameEffective := sameReceiverEndpoint(before[name], after[name])
+		sameSaved := sameReceiverEndpoint(savedBefore[name], savedAfter[name])
+		// A managed speaker may mask a learned replacement until its
+		// configuration is removed. A newly saved copy of the same
+		// effective endpoint is the only harmless addition under a mask.
+		if sameEffective && (sameSaved || savedBefore[name] == nil && sameReceiverEndpoint(after[name], savedAfter[name])) {
+			return nil
+		}
+		names, tvs := TVs(next)
+		for _, tvName := range names {
+			tv := tvs[tvName]
+			if LinkedSpeaker(tv) != name {
+				continue
+			}
+			if tv.Value("speaker_power") == "1" {
+				tv.Set("speaker_power", "0")
+				if err := c.saveTV(tvName, tv); err != nil {
+					return err
+				}
+			} else if err := c.clearLearnedReceiverConsent(tvName); err != nil {
+				return err
+			}
+		}
+		// A TV's learned link can also be masked by a different explicit
+		// link. Do not let the former consent reappear after replacement.
+		learned, err := c.file(LearnedFile())
+		if err != nil {
+			return err
+		}
+		learnedNames, learnedTVs := TVs(ParseSettings(learned.text()))
+		for _, tvName := range learnedNames {
+			if LinkedSpeaker(learnedTVs[tvName]) == name {
+				if err := c.clearLearnedReceiverConsent(tvName); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
+}
+
+func sameReceiverEndpoint(a, b *Dict) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Value("kind") != b.Value("kind") || a.Value("host") != b.Value("host") {
+		return false
+	}
+	port := func(sp *Dict) string {
+		return cmp.Or(sp.Value("port"), defaultSpeakerPorts[sp.Value("kind")])
+	}
+	return port(a) == port(b)
 }
 
 var castID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)

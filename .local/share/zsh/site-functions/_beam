@@ -194,7 +194,7 @@ _beam_main() {
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Rimokon did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
-    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
+    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'speaker:control a receiver' 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV' 'alert:a message with an OK button'
     "open:open a link in the TV's browser" "type:type into the TV's keyboard"
@@ -254,6 +254,7 @@ _beam_main() {
 
   local sub=$words[i] n=$(( CURRENT - i ))
   case $sub in
+    speaker) (( n == 1 )) && compadd -- power input mode ;;
     help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
     schedule)
       if (( n == 1 )); then compadd add list disable remove

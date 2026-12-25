@@ -177,7 +177,7 @@ kind = 'sonos'
 		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, roku, chromecast, dlna or cec"},
 		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port = 0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
-		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos or musiccast"},
+		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos, musiccast or denon-avr"},
 		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 	}
 	cfg := doctorGroup(rows, "config")

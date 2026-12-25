@@ -4,7 +4,7 @@ import "testing"
 
 func TestOneOf(t *testing.T) {
 	for want, names := range map[string][]string{"": nil, "a": {"a"}, "a or b": {"a", "b"}, "a, b or c": {"a", "b", "c"},
-		"lg, samsung, androidtv, roku, chromecast, dlna or cec": OwnKinds, "sonos, heos or musiccast": OwnSpeakerKinds} {
+		"lg, samsung, androidtv, roku, chromecast, dlna or cec": OwnKinds, "sonos, heos, musiccast or denon-avr": OwnSpeakerKinds} {
 		if got := OneOf(names); got != want {
 			t.Errorf("OneOf(%q) = %q, want %q", names, got, want)
 		}

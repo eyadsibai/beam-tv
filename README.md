@@ -191,7 +191,7 @@ It runs on any Linux and on macOS. Find your TV here:
 | **Any other TV that takes DLNA** | Casting on most models, and volume on most while casting | Power, apps, typing |
 | **A TV plugged into your Linux computer** by HDMI, with [a CEC adapter](docs/install.md#a-tv-over-hdmi-cec) | Power, volume up and down, keys. It needs no network | Apps, YouTube, casting |
 
-It also sets the volume of **Sonos**, **Denon and Marantz (HEOS)** and **Yamaha MusicCast** speakers. A second screen needs [Linux with Hyprland](docs/wireless-screen.md).
+It also sets the volume of **Sonos**, **Denon and Marantz (HEOS or IP Control)** and **Yamaha MusicCast** speakers. A second screen needs [Linux with Hyprland](docs/wireless-screen.md).
 
 We test on a real LG TV. The other kinds are tested with emulators and simulators, so a report from a real one helps a lot. [Tell us about yours](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml), working or not.
 
@@ -224,6 +224,9 @@ And the speakers a TV's sound can play through, for `rimokon vol`, `rimokon mute
 | Sonos | ✅ | ✅ | Nothing extra (Rimokon speaks to it itself; `soco-cli` only for other `rimokon sonos` commands) |
 | Denon / Marantz (HEOS) | ✅ | ✅ | Nothing extra (the HEOS CLI, TCP port 1255) |
 | Yamaha MusicCast | ✅ | ✅ | Nothing extra (Yamaha Extended Control, HTTP) |
+| Denon / Marantz AV receivers (IP Control) | ✅ or explicit address | Native dB, mute, manual power, input, sound mode and opt-in linked wake ([setup](docs/using-beam.md#denon-and-marantz-av-receivers)) | Network/IP Control set to Always On, TCP port 23 |
+
+The IP Control receiver driver has been tested only with a simulator.
 
 Tested on an LG webOS TV with an Intel Arc laptop on Omarchy. The Android TV support is tested on every change against Google's own Google TV emulator (pairing, status, keys, apps, typing, volume and mute, standby and back, and the bar remote), but not yet on a real Android TV set; the Google Cast support is new, and HDMI-CEC and the HEOS and MusicCast speakers haven't been tried on real hardware yet. Every change is also tested in CI against a real DLNA renderer (casting, the queue, volume), against simulators of LG's and Samsung's control APIs, which check Rimokon's side of those protocols but not the TVs' own software, and, when the CI machine allows it, against a virtual HDMI-CEC bus ([how](CONTRIBUTING.md#testing-against-emulators-and-simulators)).
 

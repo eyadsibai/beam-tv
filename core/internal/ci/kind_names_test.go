@@ -110,6 +110,7 @@ var kindNames = []struct {
 	{"the names that the settings and the environment have for the kinds", []string{
 		"shared/config/kinds.go OwnKinds: lg samsung androidtv roku chromecast dlna cec",
 		"shared/config/kinds.go OwnSpeakerKinds: sonos heos musiccast",
+		"shared/config/kinds.go ReceiverKind: denon-avr",
 		"shared/config/kinds.go DefaultKind: lg",
 		"shared/config/kinds.go DefaultSpeakerKind: sonos",
 		"shared/config/kinds.go notCast: dlna",

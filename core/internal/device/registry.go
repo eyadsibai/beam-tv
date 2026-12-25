@@ -64,8 +64,12 @@ func (r *registry[F]) forget(kind string) {
 // Kind is what Rimokon knows of a kind of TV without opening one. They're facts, the same for each TV
 // of the kind: what takes the open TV, or its settings, is an interface that its driver has.
 type Kind struct {
-	New       Factory
-	PairWords PairWords // why pairing failed, for the causes it can tell
+	// GenericRenderer is inferred solely from generic playback support. A confirmed speaker identity takes priority.
+	GenericRenderer bool
+	// ExplicitTarget resolves a local adapter and logical address for coordinated power.
+	ExplicitTarget func(host, addr string) (string, int, error)
+	New            Factory
+	PairWords      PairWords // why pairing failed, for the causes it can tell
 
 	// ControlOnly means this endpoint accepts control requests but not cast media.
 	ControlOnly bool

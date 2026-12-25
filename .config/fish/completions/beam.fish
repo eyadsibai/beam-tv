@@ -352,6 +352,8 @@ complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
+complete -c beam -n __beam_needs_command -a speaker -d 'Denon/Marantz IP Control receiver'
+complete -c beam -n '__beam_at speaker 0' -a 'power input mode'
 complete -c beam -n __beam_needs_command -a volume -d 'Alias for vol'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute

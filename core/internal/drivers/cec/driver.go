@@ -19,7 +19,7 @@ import (
 )
 
 func init() {
-	device.Register("cec", device.Kind{New: New, NoNetwork: true,
+	device.Register("cec", device.Kind{New: New, NoNetwork: true, ExplicitTarget: ExplicitTarget,
 		Name: "HDMI-CEC", SetupWords: "the TV this computer is plugged into: power, input, volume, keys",
 		Remote: true, MediaKeys: true, QuickPipe: true})
 }
@@ -83,6 +83,22 @@ func (d *Driver) tvAddress() (int, error) {
 		return 0, device.Errorf(device.ErrCantDo, fmt.Sprintf("addr=%s isn't a CEC logical address (0-14; the TV is 0)", a))
 	}
 	return n, nil
+}
+
+// ExplicitTarget returns the same adapter and logical address used by the
+// CEC power command. Coordinated receiver power requires an explicit adapter:
+// auto can resolve to a different device between a wake and a standby.
+func ExplicitTarget(host, addr string) (string, int, error) {
+	d := Driver{info: device.Info{Host: host}, addr: addr}
+	adapter, err := d.adapter()
+	if err != nil {
+		return "", 0, err
+	}
+	if strings.EqualFold(adapter, "auto") {
+		return "", 0, device.Errorf(device.ErrCantDo, "linked AVR power needs an explicit CEC adapter")
+	}
+	logical, err := d.tvAddress()
+	return adapter, logical, err
 }
 
 // pyIntBase0 is Python's int(s, 0): white space around, a sign, a 0x, 0o or 0b prefix (or

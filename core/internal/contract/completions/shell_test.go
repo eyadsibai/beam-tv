@@ -205,6 +205,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	exact(t, "beam --tv=of", office, words("office"))
 	noneOf(t, "beam tv type -t", c("beam tv type -t "), tvs)
 	subset(t, "beam mo", c("beam mo"), words("morning"))
+	matches(t, c, "beam speaker ", "power input mode")
 
 	for _, tc := range []struct{ line, kind string }{
 		{"beam tv ", "androidtv"}, {"beam -t living_room tv ", "lg"}, {"beam -t liv tv ", "lg"},

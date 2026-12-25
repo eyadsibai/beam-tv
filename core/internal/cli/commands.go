@@ -221,7 +221,10 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 // ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
 	said, _, _ := c.askSpeaker(ctx)
-	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
+	var err error
+	if c.spk == nil || !device.AboutSpeaker(c.spk.Value("kind")).NativeDB || c.tv != "" || config.OtherAddress(config.DefaultKind) != "" {
+		_, err = c.tvStatusResult(ctx, c.stdout, c.stderr)
+	}
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {
 			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))

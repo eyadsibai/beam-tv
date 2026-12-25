@@ -169,6 +169,11 @@ func search(ctx context.Context, want string, stderr io.Writer) (devices []disco
 			return nil, false, errors.New("another network search is running; try again when it finishes")
 		}
 		devices, short, err = discover.Find(ctx, nets)
+		if bad == nil && ctx.Err() == nil {
+			if receiver, ok := explicitReceiver(ctx, addr, devices); ok {
+				devices, err = []discover.Device{receiver}, nil
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, false, nil
@@ -261,4 +266,33 @@ func width(s string) int {
 		}
 	}
 	return n
+}
+
+var probeReceiver = func(ctx context.Context, addr netip.Addr, profile device.SpeakerKind) bool {
+	return profile.Probe(ctx, addr, profile.Port)
+}
+
+func explicitReceiver(ctx context.Context, addr netip.Addr, devices []discover.Device) (discover.Device, bool) {
+	found := discover.Device{IP: addr.String()}
+	for _, d := range devices {
+		if d.IP != found.IP {
+			continue
+		}
+		// A generic DLNA renderer might be a legacy AVR. Preserve any
+		// discovered identity, but never replace a recognized TV or HEOS.
+		if !device.About(d.Kind).GenericRenderer {
+			return discover.Device{}, false
+		}
+		found.Name, found.Maker, found.Model = or(d.Name, found.Name), d.Maker, d.Model
+	}
+	if discover.Allowed(addr.String()) {
+		for _, kind := range device.SpeakerKinds() {
+			k := device.AboutSpeaker(kind)
+			if k.Probe != nil && probeReceiver(ctx, addr, k) {
+				found.Kind, found.Name = kind, or(found.Name, k.ProbeName)
+				return found, true
+			}
+		}
+	}
+	return discover.Device{}, false
 }

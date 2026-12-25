@@ -64,3 +64,23 @@ func TestSetupConfirmedRokuReplacementDropsStaleIdentity(t *testing.T) {
 		t.Fatal("confirmed replacement kept stale identity or discarded its link")
 	}
 }
+
+// Replacing a player can keep the same host and kind, even its default API
+// port. The explicit replacement still revokes authority over the linked AVR.
+func TestReplacementAtSameEndpointRevokesReceiverPower(t *testing.T) {
+	tomlHome(t)
+	write(t, ConfigFile(), "[tv.box]\nkind='roku'\nhost='127.0.0.1'\nspeaker='avr'\nspeaker_power=true\nspeaker_input='TV'\n[speaker.avr]\nkind='denon-avr'\nhost='127.0.0.1'\n")
+	profile := testSetup
+	profile.EndpointPort = func(string) int { return 8060 }
+	if err := profile.AddTV("box", "roku", "127.0.0.1", true); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, all := TVs(settings)
+	if tv := all["box"]; tv.Value("speaker_power") == "1" || LinkedSpeaker(tv) != "avr" {
+		t.Fatal("replacement must keep the audio link but revoke the previous TV's power permission")
+	}
+}

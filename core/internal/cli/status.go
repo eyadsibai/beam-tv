@@ -126,12 +126,28 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	spk, hasSpeaker := speakerOf(c.spk)
 	st := <-said
 	var level100 any // the speaker's level; null when it didn't say one
-	if hasSpeaker && st.Answered.Volume {
+	if hasSpeaker && st.Answered.Volume && !device.AboutSpeaker(spk.Kind).NativeDB {
 		level100 = py.Number(strconv.Itoa(st.Volume.Level))
 	}
 	speaker := py.NewObject().Set("id", speakerID).Set("kind", spk.Kind).Set("host", spk.Host).
 		Set("reachable", level100 != nil).Set("volume", level100).Set("muted", st.Volume.Muted).
 		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
+	if device.AboutSpeaker(spk.Kind).NativeDB {
+		var db any
+		var minimum bool
+		var power, input, mode string
+		if st.Receiver != nil {
+			power, input, mode = st.Receiver.Power, st.Receiver.Input, st.Receiver.SoundMode
+			if v := st.Receiver.Volume; v != nil {
+				minimum = v.Minimum
+				if !minimum {
+					db = py.Number(strconv.FormatFloat(float64(v.HalfDB)/2, 'f', -1, 64))
+				}
+			}
+		}
+		speaker.Set("volume_db", db).Set("volume_minimum", minimum).Set("reachable", power != "").
+			Set("power", power).Set("input", input).Set("sound_mode", mode)
+	}
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):

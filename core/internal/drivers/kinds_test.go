@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/denonavr"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
@@ -88,6 +89,9 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 func TestWhatAKindOfSpeakerSaysOfItself(t *testing.T) {
 	for _, kind := range config.OwnSpeakerKinds {
 		about := device.AboutSpeaker(kind)
+		if about.Probe != nil && (about.ProbeMaker == nil || about.ProbeName == "" || about.Port <= 0) {
+			t.Errorf("%s registers an incomplete discovery probe", kind)
+		}
 		sp, err := about.New(device.SpeakerConfig{Name: "box", Kind: kind, Host: "127.0.0.9"})
 		must(t, err)
 		if _, commands := sp.(device.SonosCommander); about.Transport != commands {

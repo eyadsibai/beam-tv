@@ -171,14 +171,14 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	_, hasSpeaker := speakerOf(sp)
 	if standalone && o == opStatusJSON && !hasSpeaker {
 		kind := or(sp.Value("kind"), config.DefaultSpeakerKind)
-		if _, ok := speakerVoices[kind]; !ok {
+		if _, ok := voiceForSpeaker(kind); !ok {
 			kind = "unknown"
 		}
 		plan.Targets = append(plan.Targets, planning.SpeakerTarget(sp, s, spWhy, kind))
 		plan.Incomplete("the selected speaker has no address")
 		return plan, 0
 	}
-	if speakerOperation(o, hasSpeaker) || standalone && o == opStatusJSON {
+	if o == opReceiver || speakerOperation(o, hasSpeaker) || standalone && (o == opStatusJSON || o == opStatus) {
 		if o == opSonos && len(rest) > 0 && sonosOwn[rest[0]] {
 			plan.Verb = rest[0]
 		}
@@ -307,7 +307,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if (o == opStatus || o == opStatusJSON) && hasSpeaker {
 		cfg, _ := speakerOf(sp)
 		speaker := planning.SpeakerTarget(sp, s, spWhy, cfg.Kind)
-		if _, ok := speakerVoices[cfg.Kind]; ok {
+		if _, ok := voiceForSpeaker(cfg.Kind); ok {
 			speaker.Capability = "supported"
 		} else {
 			plan.Incomplete("the speaker kind is unknown")
@@ -362,14 +362,22 @@ func explainSpeaker(plan planning.Plan, o op, args []string, sp *config.Dict, re
 		return plan, 1
 	}
 	target := planning.SpeakerTarget(sp, s, reason, cfg.Kind)
-	if _, ok := speakerVoices[cfg.Kind]; !ok {
+	if _, ok := voiceForSpeaker(cfg.Kind); !ok {
 		target.Kind = "unknown"
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("the selected speaker has an unknown kind")
 		return plan, 1
 	}
-	if o == opSonos {
+	if o == opReceiver {
+		if !device.AboutSpeaker(cfg.Kind).NativeDB || !validReceiverAction(cfg.Kind, args) {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse("the selected receiver or command is invalid")
+			return plan, 1
+		}
+		target.Capability = "supported"
+	} else if o == opSonos {
 		if cfg.Kind != "sonos" || len(args) == 0 {
 			target.Capability = "unsupported"
 			plan.Targets = append(plan.Targets, target)

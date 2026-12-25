@@ -61,7 +61,10 @@ func OtherAddress(kind string) string {
 
 // SpeakerKinds maps the kinds a speaker may be written as to Beam's own.
 var SpeakerKinds = map[string]string{"sonos": "sonos", "heos": "heos", "denon": "heos", "marantz": "heos",
-	"musiccast": "musiccast", "yamaha": "musiccast"}
+	"musiccast": "musiccast", "yamaha": "musiccast", ReceiverKind: ReceiverKind}
+
+// Omission and an explicit default must preserve the same endpoint during setup.
+var defaultSpeakerPorts = map[string]string{ReceiverKind: "23"}
 
 func home() string {
 	if h := os.Getenv("HOME"); h != "" {
