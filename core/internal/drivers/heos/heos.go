@@ -116,7 +116,7 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	for i, p := range players {
 		name := ""
 		if v := p.Get("name"); jsonv.Truthy(v) {
-			name = speaker.Printable(jsonv.Str(v))
+			name = textfmt.Printable(jsonv.Str(v))
 		}
 		names[i] = fmt.Sprintf("%s (pid=%s)", name, jsonv.Str(p.Get("pid")))
 	}

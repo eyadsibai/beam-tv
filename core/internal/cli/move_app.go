@@ -14,10 +14,10 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // Waits of a move (vars for the tests).
@@ -193,13 +193,13 @@ func (b *beam) moveApp(ctx context.Context, from, to string, off bool) (string, 
 	if err != nil {
 		err = printable{err}
 	}
-	return speaker.Printable(said), err
+	return textfmt.Printable(said), err
 }
 
 // printable is an error whose words may be a TV's, for a terminal.
 type printable struct{ error }
 
-func (p printable) Error() string { return speaker.Printable(p.error.Error()) }
+func (p printable) Error() string { return textfmt.Printable(p.error.Error()) }
 func (p printable) Unwrap() error { return p.error }
 
 func (b *beam) movingApp(ctx context.Context, from, to string, off bool) (string, error) {

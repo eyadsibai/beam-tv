@@ -12,7 +12,6 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
@@ -468,7 +467,7 @@ func (s *session) Quit(ctx context.Context, a device.App) error {
 func (s *session) Foreground(ctx context.Context) (device.App, error) {
 	s.settle(ctx, func(st remotev2.State) bool { return st.App != "" })
 	app := s.r.State().App
-	return device.App{ID: app, Name: speaker.Printable(app)}, nil
+	return device.App{ID: app, Name: textfmt.Printable(app)}, nil
 }
 
 // Inputs: the remote can't list them; input alone opens the TV's own menu (InputMenu).

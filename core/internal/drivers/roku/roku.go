@@ -25,6 +25,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rokuecp"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
@@ -268,11 +269,11 @@ func (d *Driver) Pair(ctx context.Context, _ io.Writer) (string, error) {
 
 func (s *session) Status(ctx context.Context) (device.Status, error) {
 	r := s.info
-	name := speaker.Printable(r.Name)
+	name := textfmt.Printable(r.Name)
 	if name == "" {
-		name = speaker.Printable(r.Friendly)
+		name = textfmt.Printable(r.Friendly)
 	}
-	model := speaker.Printable(r.Model)
+	model := textfmt.Printable(r.Model)
 	if name == "" {
 		name = model
 	} else if model != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(model)) {

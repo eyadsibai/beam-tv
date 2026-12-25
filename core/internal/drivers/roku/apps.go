@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -38,7 +38,7 @@ func (s *session) Apps(ctx context.Context) ([]device.App, error) {
 	out := []device.App{}
 	for _, a := range list {
 		if a.Type != "tvin" && !strings.HasPrefix(a.ID, "tvinput.") && channelID.MatchString(a.ID) {
-			out = append(out, device.App{ID: a.ID, Name: speaker.Printable(a.Name)})
+			out = append(out, device.App{ID: a.ID, Name: textfmt.Printable(a.Name)})
 		}
 	}
 	return out, nil
@@ -106,7 +106,7 @@ func (s *session) Foreground(ctx context.Context) (device.App, error) {
 	if a.ID != "" && !channelID.MatchString(a.ID) {
 		return device.App{}, device.Errorf(device.ErrBadReply, "the Roku sent an invalid app ID")
 	}
-	return device.App{ID: a.ID, Name: speaker.Printable(a.Name)}, nil
+	return device.App{ID: a.ID, Name: textfmt.Printable(a.Name)}, nil
 }
 func (d *Driver) PlayYouTube(ctx context.Context, link string, _ func(string)) error {
 	video, err := youtube.ParseID(link)

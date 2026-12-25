@@ -111,7 +111,7 @@ func broken(err error, seen *speaker.FirstLine) (string, bool) {
 	case strings.HasPrefix(line, "HTTP/") && !strings.Contains(err.Error(), "malformed HTTP"):
 		return "", false
 	}
-	if why := textfmt.Head(speaker.Printable(line), 200); why != "" {
+	if why := textfmt.Head(textfmt.Printable(line), 200); why != "" {
 		return why, true
 	}
 	return "BadStatusLine", true
