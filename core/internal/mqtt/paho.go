@@ -33,6 +33,8 @@ type connection struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	in        atomic.Pointer[incoming]
+	will      Will
+	settled   atomic.Bool // the broker has confirmed that the will's topic doesn't say "online"
 }
 
 func isTLSFailure(err error) bool {
@@ -76,7 +78,7 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 		return nil, errConnect
 	}
 	live, cancel := context.WithCancel(context.Background())
-	s := &connection{messages: make(chan Message, 8), ctx: live, cancel: cancel}
+	s := &connection{messages: make(chan Message, 8), ctx: live, cancel: cancel, will: will}
 	// The MQTT 3.1.1 connection has a stable client ID, no persistent
 	// subscription, no queued actions and no library background reconnect.
 	id := fmt.Sprintf("rk%x", sha256.Sum256([]byte(will.Topic)))[:23]
@@ -155,9 +157,14 @@ func wait(ctx context.Context, t paho.Token) error {
 func (c *connection) Messages() <-chan Message { return c.messages }
 func (c *connection) Lost() <-chan struct{}    { return c.ctx.Done() }
 
+// Close says goodbye only when the broker needn't publish the will: after a goodbye it doesn't,
+// and "online" would stay.
 func (c *connection) Close() {
 	if !c.dead.Swap(true) {
 		c.cancel()
+		if in := c.in.Load(); in != nil && !c.settled.Load() {
+			in.Close()
+		}
 		c.client.Disconnect(250)
 	}
 }
@@ -166,7 +173,14 @@ func (c *connection) Publish(ctx context.Context, k, v string, retain bool) erro
 	if ctx.Err() != nil || !c.client.IsConnectionOpen() {
 		return ErrLink
 	}
-	return wait(ctx, c.client.Publish(k, 1, retain, v))
+	if k == c.will.Topic {
+		c.settled.Store(false)
+	}
+	err := wait(ctx, c.client.Publish(k, 1, retain, v))
+	if k == c.will.Topic && v != "online" && err == nil {
+		c.settled.Store(true)
+	}
+	return err
 }
 func (c *connection) Subscribe(ctx context.Context, topics []string) error {
 	if len(topics) == 0 || ctx.Err() != nil {
