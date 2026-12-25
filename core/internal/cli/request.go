@@ -83,8 +83,14 @@ func (b *beam) speakerFor(l line, snapshot config.DispatchSettings, tv *config.D
 	if c.picked, c.why, err = planning.SpeakerChoice(c.want, tv, snapshot.Values); err != nil {
 		return c, err
 	}
-	if !l.tool && (l.op == opStatusJSON || l.audio) {
-		if first := planning.StandaloneSpeaker(snapshot, b.wantTV, c.want, tv, c.picked); first != nil {
+	if l.op == opReceiver && c.picked == nil && c.want == "" {
+		names, all := config.Speakers(snapshot.Values)
+		if len(names) == 1 {
+			c.picked, c.why = all[names[0]], "only_speaker"
+		}
+	}
+	if !l.tool && (l.op == opStatusJSON || l.op == opStatus || l.audio) {
+		if first := planning.StandaloneSpeaker(snapshot, b.wantTV, c.want, tv, c.picked); first != nil && (l.op != opStatus || device.AboutSpeaker(first.Value("kind")).NativeDB) {
 			c.picked, c.why, c.standalone = first, "first_speaker", true
 		}
 	}
@@ -116,6 +122,12 @@ func (b *beam) settle(ctx context.Context, words []string) (*request, int) {
 	}
 	s := snapshot.Values
 	b.settings = s
+	// The presentation owns an exact target and reads the address only from
+	// the saved record. Prefix matching and an environment default must not change it.
+	if len(words) > 0 && words[0] == "present" {
+		b.words = words
+		return nil, b.present(ctx, words[1:], s)
+	}
 	words = b.takeTVsName(words, s)
 	if code, done := b.withoutTV(ctx, words); done {
 		return nil, code

@@ -1,24 +1,24 @@
 a TV that's silent: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV that's silent: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV that's silent: tv box: paired
   lg samsung androidtv:
     ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
 a TV that's silent: tv box: answers
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   chromecast:
     ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV that's silent: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV that's silent: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV that's silent: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -36,26 +36,26 @@ a TV that's silent: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV that's silent, with a MAC address: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV that's silent, with a MAC address: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV that's silent, with a MAC address: tv box: paired
   lg samsung androidtv:
     ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
 a TV that's silent, with a MAC address: tv box: answers
-  lg samsung androidtv:
+  lg samsung androidtv roku:
     ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → if it's asleep, rimokon -t box tv on; if it's on, check its network and address; rimokon setup if it changed
   chromecast:
     ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV that's silent, with a MAC address: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV that's silent, with a MAC address: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV that's silent, with a MAC address: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -73,10 +73,10 @@ a TV that's silent, with a MAC address: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV that's on: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV that's on: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV that's on: tv box: paired
   lg samsung androidtv:
@@ -84,16 +84,18 @@ a TV that's on: tv box: paired
 a TV that's on: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV that's on: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV that's on: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV that's on: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV that's on: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -111,10 +113,10 @@ a TV that's on: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV that's on, paired: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV that's on, paired: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV that's on, paired: tv box: paired
   lg samsung androidtv:
@@ -122,16 +124,18 @@ a TV that's on, paired: tv box: paired
 a TV that's on, paired: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV that's on, paired: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV that's on, paired: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV that's on, paired: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV that's on, paired: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -149,18 +153,18 @@ a TV that's on, paired: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV with no address: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV with no address: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV with no address: config: box
-  lg samsung androidtv chromecast dlna cec:
+  lg samsung androidtv roku chromecast dlna cec:
     ✗ box: no address  → rimokon setup
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV with no address: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV with no address: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -178,32 +182,34 @@ a TV with no address: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV with a cast field: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV with a cast field: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV with a cast field: config: box
-  lg samsung chromecast dlna cec:
+  lg samsung roku chromecast dlna cec:
     ! box: the cast field is ignored on a <kind> TV (only androidtv takes it)  → remove cast from [tv.box] or set cast = "no" there
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV with a cast field: tv box: paired
   lg samsung androidtv:
     ✗ paired: no pairing key saved on this computer  → with the TV on, confirm its address, then: rimokon -t box pair   (accept the prompt on the TV)
 a TV with a cast field: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV with a cast field: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV with a cast field: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV with a cast field: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV with a cast field: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -221,10 +227,10 @@ a TV with a cast field: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV with its own port, the only one open: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV with its own port, the only one open: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV with its own port, the only one open: tv box: paired
   lg samsung androidtv:
@@ -232,17 +238,17 @@ a TV with its own port, the only one open: tv box: paired
 a TV with its own port, the only one open: tv box: answers
   lg samsung:
     ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
-  androidtv:
+  androidtv roku:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
   chromecast:
     ! answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall  → turn its TV on; check the TV's network and current address; rimokon setup if it changed
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV with its own port, the only one open: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV with its own port, the only one open: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV with its own port, the only one open: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -260,10 +266,10 @@ a TV with its own port, the only one open: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV with network debugging: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV with network debugging: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV with network debugging: tv box: paired
   lg samsung androidtv:
@@ -271,16 +277,18 @@ a TV with network debugging: tv box: paired
 a TV with network debugging: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV with network debugging: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV with network debugging: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV with network debugging: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV with network debugging: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -298,10 +306,10 @@ a TV with network debugging: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV, a firewall and a route: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV, a firewall and a route: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV, a firewall and a route: tv box: paired
   lg samsung androidtv:
@@ -309,16 +317,18 @@ a TV, a firewall and a route: tv box: paired
 a TV, a firewall and a route: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV, a firewall and a route: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV, a firewall and a route: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     ✓ route: through wlan0, in the TV's own network
 a TV, a firewall and a route: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV, a firewall and a route: casting: firewall lets box in
   lg samsung androidtv chromecast dlna toaster:
@@ -339,10 +349,10 @@ a TV, a firewall and a route: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 one of two TVs, and a firewall: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 2 TVs, 0 speakers
 one of two TVs, and a firewall: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 one of two TVs, and a firewall: tv box: paired
   lg samsung androidtv:
@@ -350,22 +360,24 @@ one of two TVs, and a firewall: tv box: paired
 one of two TVs, and a firewall: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 one of two TVs, and a firewall: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 one of two TVs, and a firewall: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 one of two TVs, and a firewall: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 one of two TVs, and a firewall: casting: firewall lets box in
   lg samsung androidtv chromecast dlna toaster:
     ✗ firewall lets box in: ufw blocks 192.0.2.10 from fetching what's cast (port 8765)  → rimokon -t box firewall
 one of two TVs, and a firewall: casting: firewall lets other in
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✗ firewall lets other in: ufw blocks 192.0.2.11 from fetching what's cast (port 8765)  → rimokon -t other firewall
 one of two TVs, and a firewall: screen: sunshine
   lg androidtv:
@@ -383,10 +395,10 @@ one of two TVs, and a firewall: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV whose port, as learned, isn't one: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV whose port, as learned, isn't one: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV whose port, as learned, isn't one: tv box: paired
   lg samsung androidtv:
@@ -394,7 +406,7 @@ a TV whose port, as learned, isn't one: tv box: paired
 a TV whose port, as learned, isn't one: tv box: answers
   lg samsung chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
-  androidtv:
+  androidtv roku:
     - answers: its api_port field isn't a port number (see config)
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
@@ -402,10 +414,10 @@ a TV whose port, as learned, isn't one: tv box: can be woken
   lg samsung:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV whose port, as learned, isn't one: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV whose port, as learned, isn't one: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV whose port, as learned, isn't one: casting: firewall
   lg samsung androidtv chromecast dlna cec toaster:
@@ -423,10 +435,10 @@ a TV whose port, as learned, isn't one: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV, and another firewall than ufw: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV, and another firewall than ufw: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV, and another firewall than ufw: tv box: paired
   lg samsung androidtv:
@@ -434,16 +446,18 @@ a TV, and another firewall than ufw: tv box: paired
 a TV, and another firewall than ufw: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV, and another firewall than ufw: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV, and another firewall than ufw: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV, and another firewall than ufw: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV, and another firewall than ufw: casting: firewall
   lg androidtv:
@@ -465,10 +479,10 @@ a TV, and another firewall than ufw: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV, a firewall and any port to cast from: config: config
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ config: 1 TV, 0 speakers
 a TV, a firewall and any port to cast from: config: commands go to
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ commands go to: box
 a TV, a firewall and any port to cast from: tv box: paired
   lg samsung androidtv:
@@ -476,16 +490,18 @@ a TV, a firewall and any port to cast from: tv box: paired
 a TV, a firewall and any port to cast from: tv box: answers
   lg samsung androidtv chromecast:
     ✓ answers: 192.0.2.10 accepts a TCP connection; device identity not checked
+  roku:
+    ✗ answers: 192.0.2.10 doesn't answer: can't tell whether it's off, asleep, at a new address, or blocked by the network or a firewall; no MAC address saved, so Rimokon can't wake it  → turn the TV on; check its network and current address, then rimokon setup
   dlna:
     - answers: 192.0.2.10: a casting-only TV is checked when you cast
 a TV, a firewall and any port to cast from: tv box: can be woken
   lg samsung androidtv:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV, a firewall and any port to cast from: tv box: route
-  lg samsung androidtv chromecast dlna toaster:
+  lg samsung androidtv roku chromecast dlna toaster:
     - route: not checked: ip isn't installed
 a TV, a firewall and any port to cast from: casting: cast service
-  lg samsung androidtv chromecast dlna cec toaster:
+  lg samsung androidtv roku chromecast dlna cec toaster:
     ✓ cast service: not running; it starts with the next cast
 a TV, a firewall and any port to cast from: casting: firewall
   lg samsung androidtv chromecast dlna toaster:
@@ -503,55 +519,55 @@ a TV, a firewall and any port to cast from: screen: moonlight on the TV
   lg androidtv:
     - moonlight on the TV: the doctor doesn't ask the TV  → rimokon screen setup   (checks Moonlight and the pairing, and pairs)
 a TV that's silent: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV that's silent, with a MAC address: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV that's on: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV that's on, paired: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV with no address: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV with a cast field: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV with its own port, the only one open: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV with network debugging: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV, a firewall and a route: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 one of two TVs, and a firewall: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV whose port, as learned, isn't one: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV, and another firewall than ufw: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV, a firewall and any port to cast from: screen: wireless screen
-  samsung chromecast dlna cec toaster:
+  samsung roku chromecast dlna cec toaster:
     - wireless screen: needs an LG or Android TV
 a TV with its own port, the only one open: tv box: can be woken
-  androidtv:
+  androidtv roku:
     ! can be woken: no MAC address saved, so `rimokon tv on` can't wake it from standby  → run rimokon setup while the TV is on
 a TV with network debugging: tv box: network debugging
   androidtv:
     ✓ network debugging: adb installed; rimokon -t box tv adb status checks the TV
 a TV whose port, as learned, isn't one: config: box
-  androidtv:
+  androidtv roku:
     ✗ box: api_port = 70000 isn't a port number, so rimokon won't connect  → set tv.box.api_port to a port from 1 to 65535 in <home>/config/beam/config.toml
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV that's silent: tv box: <kind>-client
   cec:
     ✓ <kind>-client
@@ -632,34 +648,34 @@ a TV, a firewall and any port to cast from: tv box: adapter
     - adapter: 192.0.2.10: checked when it's used
 a TV that's silent: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV that's silent, with a MAC address: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV that's on: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV that's on, paired: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV with its own port, the only one open: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV with network debugging: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV, a firewall and a route: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 one of two TVs, and a firewall: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV, and another firewall than ufw: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a TV, a firewall and any port to cast from: config: box
   toaster:
-    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, chromecast, dlna or cec
+    ✗ box: unknown kind '<kind>'  → use lg, samsung, androidtv, roku, chromecast, dlna or cec
 a speaker that's on: config: a TV
   sonos heos musiccast:
     ✗ a TV: no TV set up in <home>/config/beam/config.toml  → rimokon setup

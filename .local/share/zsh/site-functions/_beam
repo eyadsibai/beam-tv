@@ -35,6 +35,7 @@ _beam_tv_tool() {
     lg|'') print lgtv ;;
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
+    roku) print rokutv ;;
     dlna) print beam_dlna ;;
     chromecast) print beam_chromecast ;;
     cec) print cectv ;;
@@ -86,6 +87,15 @@ _beam_tool() {
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
+    rokutv)
+      cmds=('find:find Roku receivers' 'status:power and app or input' 'host:receiver address'
+        'on:turn the Roku TV on' 'off:standby' 'vol:step the volume' mute unmute play pause ff rew
+        'input:list or switch TV inputs' 'apps:list installed channels' 'app:launch a channel'
+        'youtube:play a YouTube video' 'key:press remote keys' 'type:type in a focused field'
+        'remote:terminal remote' 'pipe:control from stdin')
+      keys=(UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay
+        VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN
+        InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4) ;;
     cectv)
       cmds=('find:list the CEC adapters on this computer' 'status:power state and volume'
         'on:turn the TV on' 'off:standby' 'input:switch the TV to this computer'
@@ -141,8 +151,11 @@ _beam_tool() {
 
   local sub=$words[2] n=$(( CURRENT - 2 ))
   case $tool:$sub in
-    lgtv:key|samsungtv:key|androidtv:key|cectv:key) _describe -t keys 'remote key' keys ;;
-    lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol) (( n == 1 )) && compadd up down ;;
+    lgtv:key|samsungtv:key|androidtv:key|cectv:key|rokutv:key) _describe -t keys 'remote key' keys ;;
+    lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol|rokutv:vol) (( n == 1 )) && compadd up down ;;
+    rokutv:input) (( n == 1 )) && compadd 1 2 3 4 tuner av ;;
+    rokutv:type) compadd -- --enter --stdin ;;
+    rokutv:apps|rokutv:find) (( n == 1 )) && compadd -- --json ;;
     cectv:find) (( n == 1 )) && compadd -- --json ;;
     lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot|androidtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;
@@ -181,7 +194,7 @@ _beam_main() {
     'speakers:the speakers set up' 'use:make this the TV commands go to'
     "link:send the TV's volume and mute to this speaker" 'forget:remove a TV'
     'discover:list the TVs and speakers on the network' 'adapters:list the HDMI-CEC adapters on this computer' 'doctor:check the setup and say what to fix' 'log:write a log line' 'logs:what Rimokon did and why it failed' 'status:TV power, app and volume' 'explain:show the intended target without running a command'
-    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
+    'on:turn the TV on' 'off:turn the TV off' 'tv:control the TV' "apps:your favourite apps and which this TV can open" 'speaker:control a receiver' 'sonos:control the Sonos speaker' 'vol:volume: the TV, or its speaker' 'volume:alias for vol'
     mute unmute 'app:open an app (no name: list them)' 'close:close an app, back to what was on'
     "input:list the TV's inputs, or switch to one" 'key:press remote keys' 'notify:a message on the TV' 'alert:a message with an OK button'
     "open:open a link in the TV's browser" "type:type into the TV's keyboard"
@@ -192,12 +205,14 @@ _beam_main() {
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'settings:move the folders to their new name, or convert the former config'
-    'library:a Jellyfin or Plex library to cast from'
+    'library:a Jellyfin, Plex or DLNA library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
+    'present:show local photos on one exact TV'
     'demo:try a simulated TV and speaker'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
+    'palette:search saved rooms, apps and scenes on Linux'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
     'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
@@ -242,6 +257,7 @@ _beam_main() {
 
   local sub=$words[i] n=$(( CURRENT - i ))
   case $sub in
+    speaker) (( n == 1 )) && compadd -- power input mode ;;
     help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
     schedule)
       if (( n == 1 )); then compadd add list disable remove
@@ -255,6 +271,7 @@ _beam_main() {
     explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
+    present) if (( n == 1 )); then compadd -- ${(f)"$(_beam_tvs)"}; elif (( n == 2 )); then _files -/; fi ;;
     demo) compadd -- --help ;;
     test-screen) compadd -- --panel-care ;;
     message)
@@ -333,15 +350,18 @@ _beam_main() {
       fi ;;
     library)
       local -a lcmds
-      lcmds=('add:set up a Jellyfin or Plex server' 'list:the libraries set up' 'remove:forget a library'
-        'search:find movies and episodes' 'recent:what was added last')
+      lcmds=('add:set up a Jellyfin, Plex or DLNA server' 'list:the libraries set up' 'remove:forget a library'
+        'search:find movies and episodes' 'recent:what was added last' 'browse:open a DLNA folder' 'discover:look for media servers')
       if (( n == 1 )); then
         _describe -t commands 'library command' lcmds
       else
         case $words[i+1]:$words[CURRENT-1] in
           *:--library|remove:remove) compadd -- ${(f)"$(_beam_libraries)"} ;;
-          add:add) compadd jellyfin plex ;;
-          *:--name|*:--user|*:--limit) ;;
+          add:add) compadd jellyfin plex dlna ;;
+          discover:discover) compadd dlna ;;
+          discover:dlna) compadd -- --json ;;
+          *:--offset|*:--container|*:--name|*:--user|*:--limit) ;;
+          browse:*) [[ $PREFIX == -* ]] && compadd -- --library --json --container --offset --limit ;;
           add:*) if (( n > 3 )); then  # --user and --api-key are Jellyfin's
                    if [[ $words[i+2] == jellyfin ]]; then compadd -- --name --user --api-key; else compadd -- --name; fi
                  fi ;;

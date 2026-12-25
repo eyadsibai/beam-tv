@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/denonavr"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
@@ -38,7 +39,7 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 		if (about.InfoPort != 0) != says || says && !slices.Contains(about.Ports[1:], about.InfoPort) {
 			t.Errorf("%s: InfoPort %d of %v, and it says when it's in standby: %t", kind, about.InfoPort, about.Ports, says)
 		}
-		if err := config.AddTV("box", kind, "/dev/ttyACM0"); (err == nil) != about.NoNetwork {
+		if err := device.TVSetup().AddTV("box", kind, "/dev/ttyACM0"); (err == nil) != about.NoNetwork {
 			t.Errorf("%s: NoNetwork %t, and an adapter for its host: %v", kind, about.NoNetwork, err)
 		}
 		// One that's looked for says that it wasn't found, and not that no TV is set up
@@ -65,7 +66,7 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 				t.Errorf("%s: %s %t, and its driver: %t", kind, what, is[0], is[1])
 			}
 		}
-		if (len(about.Players) > 0) != about.SaysApp {
+		if (len(about.Players) > 0) != (about.SaysApp && !about.ControlOnly) {
 			t.Errorf("%s: SaysApp %t, and the apps that show a cast: %q", kind, about.SaysApp, about.Players)
 		}
 		if len(about.HDMIApps) > 0 && !about.SaysApp {
@@ -88,6 +89,9 @@ func TestWhatAKindSaysOfItself(t *testing.T) {
 func TestWhatAKindOfSpeakerSaysOfItself(t *testing.T) {
 	for _, kind := range config.OwnSpeakerKinds {
 		about := device.AboutSpeaker(kind)
+		if about.Probe != nil && (about.ProbeMaker == nil || about.ProbeName == "" || about.Port <= 0) {
+			t.Errorf("%s registers an incomplete discovery probe", kind)
+		}
 		sp, err := about.New(device.SpeakerConfig{Name: "box", Kind: kind, Host: "127.0.0.9"})
 		must(t, err)
 		if _, commands := sp.(device.SonosCommander); about.Transport != commands {
@@ -106,7 +110,7 @@ func TestWhatAKindSaysOfItsSession(t *testing.T) {
 	must(t, os.MkdirAll(home+"/run", 0o700))
 	must(t, os.MkdirAll(config.KeysDir(), 0o700))
 	starts := map[string]func(*testing.T, string) aTV{"lg": lgTV, "samsung": samsungTV, "androidtv": androidTV,
-		"chromecast": chromecastTV, "dlna": dlnaTV,
+		"chromecast": chromecastTV, "dlna": dlnaTV, "roku": rokuTV,
 		"cec": func(*testing.T, string) aTV { return aTV{Config: device.Config{Kind: "cec", Host: "auto"}} }}
 	for _, kind := range config.OwnKinds {
 		t.Run(kind, func(t *testing.T) {
@@ -166,22 +170,30 @@ func TestPaired(t *testing.T) {
 		{"samsung", []string{"den.samsung-token"}},
 		{"androidtv", []string{"androidtv-cert.pem", "androidtv-key.pem"}},
 	} {
-		for _, f := range c.files {
-			if is, known := device.Paired(c.kind, "den"); is || !known {
-				t.Errorf("%s without %s: %v %v", c.kind, f, is, known)
-			}
-			path := filepath.Join(filepath.Dir(pair.Path("lg", "den", "client-key")), f)
-			for _, data := range []string{"", "a key"} {
-				if is, _ := device.Paired(c.kind, "den"); is {
-					t.Errorf("%s: %s is empty or missing", c.kind, f)
-				}
-				if err := pair.Save(path, data); err != nil {
-					t.Fatal(err)
-				}
+		at := func(f string) string { return filepath.Join(filepath.Dir(pair.Path("lg", "den", "client-key")), f) }
+		says := func(want bool, when string) {
+			t.Helper()
+			if is, known := device.Paired(c.kind, "den"); is != want || !known {
+				t.Errorf("%s, %s: %v %v", c.kind, when, is, known)
 			}
 		}
-		if is, known := device.Paired(c.kind, "den"); !is || !known {
-			t.Errorf("%s with its keys: %v %v", c.kind, is, known)
+		says(false, "with no keys")
+		for _, f := range c.files {
+			must(t, pair.Save(at(f), "a key"))
+		}
+		says(true, "with its keys")
+		for _, f := range c.files { // each on its own is needed, with the others there
+			must(t, os.Remove(at(f)))
+			says(false, "without "+f)
+			must(t, os.Mkdir(at(f), 0o700))
+			must(t, os.WriteFile(filepath.Join(at(f), "x"), nil, 0o600))
+			says(false, "a folder for "+f)
+			must(t, os.Remove(filepath.Join(at(f), "x")))
+			must(t, os.Remove(at(f)))
+			must(t, pair.Save(at(f), ""))
+			says(false, "an empty "+f)
+			must(t, pair.Save(at(f), "a key"))
+			says(true, "with "+f+" again")
 		}
 		if is, _ := device.Paired(c.kind, "attic"); is != (c.kind == "androidtv") {
 			t.Errorf("%s: another TV is paired: %v", c.kind, is)
@@ -189,5 +201,24 @@ func TestPaired(t *testing.T) {
 	}
 	if is, known := device.Paired("chromecast", "den"); is || known {
 		t.Errorf("chromecast: %v %v", is, known)
+	}
+}
+
+// Which kinds can't be the TV that's saved as another: Beam controls both, each in its own way.
+func TestOtherTVByKind(t *testing.T) {
+	kinds := []string{"", "lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec", "toaster"}
+	controlled := map[string]bool{"lg": true, "samsung": true, "androidtv": true, "roku": true}
+	for _, was := range kinds {
+		for _, is := range kinds[1:] {
+			saved := was
+			if was == "" { // an LG, as everywhere
+				saved = "lg"
+			}
+			old := config.NewDict()
+			old.Set("kind", was)
+			if got, want := device.TVSetup().OtherTV(old, is), saved != is && controlled[saved] && controlled[is]; got != want {
+				t.Errorf("saved as %q, found as %s: another TV %v, want %v", was, is, got, want)
+			}
+		}
 	}
 }

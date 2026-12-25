@@ -42,7 +42,7 @@ func TestHouse_EveryKindAsJSON(t *testing.T) {
 	r.Want(0, asJQ(t, houseFound), searching)
 	all := map[[2]string]bool{}
 	for _, how := range []string{"multicast", "unicast"} {
-		for _, st := range []string{renderer, webos, samsung, heos} {
+		for _, st := range []string{renderer, webos, samsung, heos, "roku:ecp"} {
 			all[[2]string{how, st}] = true
 		}
 	}

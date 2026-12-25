@@ -80,7 +80,7 @@ func TestSleepTimerWords(t *testing.T) {
 		{"tv off --cancel now", `^$`, "rimokon: usage: rimokon tv off --cancel\n", 1},
 		{"-t box off --in 5", `^$`, "rimokon: box is set up for casting only, so rimokon can't turn it off\n", 1},
 		{"kit off --in 5", `^$`, "rimokon: kit is a Google Cast device, which rimokon can't turn off\n", 1},
-		{"odd off --in 5", `^$`, "rimokon: TV 'odd' has an unknown kind 'lgg' (lg, samsung, androidtv, chromecast, dlna or cec)\n", 1},
+		{"odd off --in 5", `^$`, "rimokon: TV 'odd' has an unknown kind 'lgg' (lg, samsung, androidtv, roku, chromecast, dlna or cec)\n", 1},
 		{"-t odd off --cancel", `^odd has no sleep timer\n$`, "", 0},
 		{"-t den off --in 5", `^$`, "rimokon: no TV called 'den' (known: living, desk, box, kit, odd)\n", 2},
 	} {

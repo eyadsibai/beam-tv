@@ -98,7 +98,7 @@ func TestTOMLRestoreKeepsConcurrentEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := AddTV("desk", "cec", "/dev/ttyACM0"); err != nil {
+	if err := testSetup.AddTV("desk", "cec", "/dev/ttyACM0"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := UseTV("other"); err != nil {
@@ -128,7 +128,7 @@ func TestTOMLDanglingLinkDoesNotTreatConfigAsAbsent(t *testing.T) {
 
 func TestTOMLFirstSetupCreatesPrivateConfig(t *testing.T) {
 	tomlHome(t)
-	if err := AddTV("desk", "cec", "auto"); err != nil {
+	if err := testSetup.AddTV("desk", "cec", "auto"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(ConfigFile())
@@ -254,7 +254,7 @@ func TestTOMLSetupKeepsAnExplicitUnlinkWhenTVChanges(t *testing.T) {
 	tomlHome(t)
 	write(t, ConfigFile(), "[tv.den]\nkind = 'lg'\nhost = '127.0.0.1'\nspeaker = '' # no linked speaker\n")
 	write(t, LearnedFile(), "BEAM_TV_den='lg 127.0.0.1 sonos=other'\n")
-	if err := AddTV("den", "androidtv", "127.0.0.2"); err != nil {
+	if err := testSetup.AddTV("den", "androidtv", "127.0.0.2"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Settings()
@@ -290,7 +290,7 @@ func TestTOMLNamedInlineEditUsesTablePath(t *testing.T) {
 		edit func() error
 	}{
 		{"generic setting", func() error { return saveSetting("BEAM_TV_den", "lg 127.0.0.2") }},
-		{"TV setup", func() error { return AddTV("den", "lg", "127.0.0.2") }},
+		{"TV setup", func() error { return testSetup.AddTV("den", "lg", "127.0.0.2") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tomlHome(t)

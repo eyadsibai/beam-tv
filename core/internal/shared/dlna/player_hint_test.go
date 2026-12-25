@@ -323,3 +323,17 @@ func TestRendererWithDiscoveryOff(t *testing.T) {
 		t.Fatalf("direct check with discovery off: %v, %v", p, err)
 	}
 }
+
+// A search asks one TV, so an address that stands for a group of devices gets no request.
+func TestSearchRefusesAGroupsAddress(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	for _, host := range []string{"239.255.255.250", "224.0.0.1", "255.255.255.255"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		ctx, asked := Insist(ctx)
+		_, err := FindPlayer(ctx, host, 0)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "not one TV's address") || asked.Load() != 0 {
+			t.Errorf("%s: %d requests, %v", host, asked.Load(), err)
+		}
+	}
+}

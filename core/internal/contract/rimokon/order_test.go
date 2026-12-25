@@ -57,7 +57,7 @@ func TestOrder_WhichMistakeIsSaid(t *testing.T) {
 	const (
 		noTV      = "beam: no TV called 'gone' (known: bedroom, odd, stick, wall)\n"
 		noSpeaker = "beam: no speaker called 'gone' (known: arc)\n"
-		oddKind   = "beam: TV 'odd' has an unknown kind 'toaster' (lg, samsung, androidtv, chromecast, dlna or cec)\n"
+		oddKind   = "beam: TV 'odd' has an unknown kind 'toaster' (lg, samsung, androidtv, roku, chromecast, dlna or cec)\n"
 	)
 	for _, tc := range []struct {
 		name string

@@ -19,7 +19,7 @@ import (
 func TestTheWindowsShowWhatEachKindOfTVCanDo(t *testing.T) {
 	needQuickshell(t) // or each kind is skipped, and the record is empty
 	type object = map[string]any
-	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
+	kinds := []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec"}
 	table, older := kindtable.New(kinds...), kindtable.New(kinds...)
 	for _, line := range strings.Split(strings.TrimSpace(readSource(t, "core", "internal", "cli", "testdata", "kinds", "abilities.jsonl")), "\n") {
 		var says struct{ TV, Row object }
@@ -32,12 +32,12 @@ func TestTheWindowsShowWhatEachKindOfTVCanDo(t *testing.T) {
 				tv := object{"id": "living_room", "reachable": true, "on": true, "volume": nil}
 				row := object{"host": "127.250.250.250"}
 				for name, v := range says.TV {
-					if version == "this" || name == "backend" {
+					if version == "this" || name == "backend" || kind == "roku" { // no older one knew a Roku
 						tv[name] = v
 					}
 				}
 				for name, v := range says.Row {
-					if version == "this" || name == "kind" {
+					if version == "this" || name == "kind" || kind == "roku" {
 						row[name] = v
 					}
 				}

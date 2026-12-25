@@ -58,6 +58,18 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command): %s\n", naming.Command(), window, installhint.QuickshellHint())
 		return 4
 	}
+	// The palette has its own root. Starting the remote's Service here
+	// would poll the default TV even if the user immediately hit Escape.
+	if window == "palette" {
+		cmd := exec.CommandContext(ctx, qs, "-p", filepath.Join(dir, "palette.qml"))
+		cmd.Env = append(slices.Clone(env), "PATH="+toolBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		if err := cmd.Run(); err != nil {
+			fmt.Fprintln(stderr, naming.Command()+": couldn't open the palette; check the Quickshell installation")
+			return 1
+		}
+		return 0
+	}
 	call := "open"
 	if len(args) == 1 {
 		if args[0] == "--check" {

@@ -149,6 +149,42 @@ func (c *change) saveTV(name string, tv *Dict) error {
 		return fmt.Errorf("a TV's name is lowercase letters, digits and _, not %s", py.Repr(name))
 	}
 	key := TVPrefix + name
+	effective, err := c.settings()
+	if err != nil {
+		return err
+	}
+	before := effective.Record(key)
+	identityChanged := receiverTVIdentityChanged(before, tv)
+	granted := before.Value("speaker_power") == "1"
+	requested := tv.Value("speaker_power") == "1"
+	// Ordinary settings saves may retain a grant already in the current
+	// config, or revoke it. They cannot grant power based on a stale TV
+	// snapshot obtained before the lock. Enabling it is an explicit edit.
+	revoke := granted && (!requested || identityChanged) || requested && !granted
+	if revoke {
+		if !ConfigWritable() {
+			conf, err := c.file(ConfigFile())
+			if err != nil {
+				return err
+			}
+			d, err := conf.dict()
+			if err != nil {
+				return err
+			}
+			if d.Record(key).Value("speaker_power") == "1" {
+				return readOnly(fmt.Sprintf("enables receiver power for %s", name))
+			}
+		}
+		// A learned or configured change of TV identity or speaker link
+		// must not transfer its previous wake opt-in to the new endpoint.
+		tv = tv.Copy()
+		tv.Set("speaker_power", "0")
+	}
+	if identityChanged || revoke {
+		if err := c.clearLearnedReceiverConsent(name); err != nil {
+			return err
+		}
+	}
 	f, err := c.file(target())
 	if err != nil {
 		return err
@@ -177,11 +213,6 @@ func (c *change) saveTV(name string, tv *Dict) error {
 		desired.Delete("sonos")
 	}
 	if configured.Has(key) {
-		effective, err := c.settings()
-		if err != nil {
-			return err
-		}
-		before := effective.Record(key)
 		// Existing learned fields stay learned unless this command actually
 		// changes them. Config-owned fields keep their original placement.
 		for _, k := range desired.Keys() {
@@ -197,6 +228,35 @@ func (c *change) saveTV(name string, tv *Dict) error {
 	}
 	f.tomlText = next
 	f.dirty = next != f.old
+	return nil
+}
+
+func receiverTVIdentityChanged(before, after *Dict) bool {
+	if LinkedSpeaker(before) != LinkedSpeaker(after) {
+		return true
+	}
+	for _, field := range []string{"kind", "host", "mac", "api_port", "pair_port", "adbport", "addr", "speaker_input"} {
+		if before.Value(field) != after.Value(field) {
+			return true
+		}
+	}
+	return false
+}
+
+// clearLearnedReceiverConsent drops the old learned permission, including one
+// hidden by an explicit false or a different configured speaker. Otherwise
+// removing the overriding TOML field could enable a replaced endpoint later.
+func (c *change) clearLearnedReceiverConsent(name string) error {
+	f, err := c.file(LearnedFile())
+	if err != nil {
+		return err
+	}
+	key := TVPrefix + name
+	tv := ParseTV(ParseSettings(f.text()).Value(key))
+	if tv.Has("speaker_power") {
+		tv.Delete("speaker_power")
+		f.set(key, FormatTV(tv))
+	}
 	return nil
 }
 

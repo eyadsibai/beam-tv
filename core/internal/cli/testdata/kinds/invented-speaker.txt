@@ -119,19 +119,19 @@ sonos volume
 linked to a TV: vol 20
   invented:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: vol up
   invented:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: mute
   invented:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: unmute
   invented:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 with a volume limit: soco-cli may be given a change
   invented:
     true

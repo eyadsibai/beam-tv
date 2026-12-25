@@ -70,7 +70,8 @@ func TestUndoingASetupUndoesWhatTheTVSaid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := config.AddTV("den", "lg", "10.0.0.1"); err != nil {
+		setup := config.TVSetup{NetworkRemote: func(string) bool { return true }, EndpointPort: func(string) int { return 0 }}
+		if err := setup.AddTV("den", "lg", "10.0.0.1"); err != nil {
 			t.Fatal(err)
 		}
 		if was { // setup paired it

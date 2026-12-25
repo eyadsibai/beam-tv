@@ -141,6 +141,11 @@ const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id
 const row=$("playback");
 render({tv:{id:"room",paired:false,reachable:false}});
 assert.equal($("tv-state").textContent,"Not paired: run rimokon pair");
+assert($("next").hidden,"a TV with no schedule says what's next");
+render({tv:{id:"room",schedule:{at:new Date().toISOString(),command:"off"}},speaker:{id:"arc",schedule:{at:new Date().toISOString(),command:"mute"}},tvs:[{id:"room"}]});
+assert($("next").textContent.startsWith("Next: turn off") && !$("next").hidden);
+render({speaker:{id:"arc",reachable:true,schedule:{at:new Date().toISOString(),command:"mute"}}});
+assert($("next").textContent.startsWith("Next: mute"),"the speaker's own");
 render({tv:{id:"room",paired:false},error:"try setup"});
 assert.equal($("tv-state").textContent,"try setup");
 render({speaker:{id:"room",volume:16,reachable:true}});
@@ -176,7 +181,7 @@ assert(row.children.some(k=>k.textContent==="Inputs"));
 const listed=(late,then)=>{let answer;reply=new Promise(r=>answer=r);row.children.find(k=>k.textContent==="Inputs").click();if(late)switches++;answer({data:[{id:"HDMI_1",label:"PC"}]});setImmediate(()=>then($("inputs").hidden))};
 listed(true,hidden=>{assert(hidden,"the menu of the TV before was shown");listed(false,hidden=>{assert(!hidden,"no input list");console.log("done")})});
 `
-	code := pageSection(t, html, "function el(", "async function poll")
+	code := pageSection(t, html, "function nextText(", "// ---- end of what's next") + pageSection(t, html, "function el(", "async function poll")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, node, "-e", journey[:strings.Index(journey, "const show=")]+code+journey[strings.Index(journey, "const show="):])

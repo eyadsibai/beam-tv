@@ -41,7 +41,22 @@ WantedBy=timers.target
 `
 
 // ErrForeignTimer indicates that the active timer belongs to a different store.
-var ErrForeignTimer = errors.New("won't stop a systemd timer belonging to another store")
+var ErrForeignTimer = errors.New("won't change a timer belonging to another store")
+
+// Timer starts the worker every minute while a schedule is on.
+type Timer interface {
+	Install(ctx context.Context) error
+	Stop(ctx context.Context) error
+	Remove(ctx context.Context) error
+}
+
+// UserTimer is this computer's: launchd's on a Mac, or systemd's. worker says that it's the worker that asks.
+func UserTimer(dir, launcher string, worker bool) Timer {
+	if goruntime.GOOS == "darwin" {
+		return Launchd{Dir: dir, Launcher: launcher, Worker: worker}
+	}
+	return Systemd{Dir: dir, Launcher: launcher}
+}
 
 type Systemd struct{ Dir, Launcher string }
 
@@ -76,20 +91,11 @@ func (s Systemd) serviceUnit() (string, error) {
 	} else {
 		fmt.Fprintf(&b, "ExecStart=:%s %s %s\n", launcher, sleeptimer.Hidden, WorkerVerb)
 	}
-	// Pin the paths of this user and store. Never pass arbitrary Rimokon
-	// environment settings, address overrides, tokens, or secret arguments.
-	vars := [][2]string{{"HOME", os.Getenv("HOME")}, {"XDG_CONFIG_HOME", filepath.Dir(config.ConfigDir())}, {"XDG_STATE_HOME", filepath.Dir(config.StateDir())}, {"XDG_RUNTIME_DIR", os.Getenv("XDG_RUNTIME_DIR")}, {"PATH", os.Getenv("PATH")}, {"BEAM_NO_DISCOVERY", "1"}}
+	vars, err := workerVars()
+	if err != nil {
+		return "", err
+	}
 	for _, kv := range vars {
-		if kv[1] == "" {
-			continue
-		}
-		if kv[0] == "HOME" || strings.HasPrefix(kv[0], "XDG_") {
-			absolute, err := filepath.Abs(kv[1])
-			if err != nil {
-				return "", err
-			}
-			kv[1] = absolute
-		}
 		quoted, err := quoteSystemd(kv[0] + "=" + kv[1])
 		if err != nil {
 			return "", err
@@ -97,6 +103,26 @@ func (s Systemd) serviceUnit() (string, error) {
 		fmt.Fprintf(&b, "Environment=%s\n", quoted)
 	}
 	return b.String(), nil
+}
+
+// workerVars pin the paths of this user and store. Never pass arbitrary Rimokon
+// environment settings, address overrides, tokens, or secret arguments.
+func workerVars() ([][2]string, error) {
+	var vars [][2]string
+	for _, kv := range [][2]string{{"HOME", os.Getenv("HOME")}, {"XDG_CONFIG_HOME", filepath.Dir(config.ConfigDir())}, {"XDG_STATE_HOME", filepath.Dir(config.StateDir())}, {"XDG_RUNTIME_DIR", os.Getenv("XDG_RUNTIME_DIR")}, {"PATH", os.Getenv("PATH")}, {"BEAM_NO_DISCOVERY", "1"}} {
+		if kv[1] == "" {
+			continue
+		}
+		if kv[0] == "HOME" || strings.HasPrefix(kv[0], "XDG_") {
+			absolute, err := filepath.Abs(kv[1])
+			if err != nil {
+				return nil, err
+			}
+			kv[1] = absolute
+		}
+		vars = append(vars, kv)
+	}
+	return vars, nil
 }
 
 // unquoteWorkerWord accepts only the quoting that quoteSystemd emits.
@@ -202,7 +228,7 @@ func callSystemctl(ctx context.Context, args ...string) error {
 
 func (s Systemd) Install(ctx context.Context) error {
 	if goruntime.GOOS != "linux" {
-		return errors.New("recurring schedules currently require Linux with a systemd user manager")
+		return errors.New("recurring schedules need Linux with a systemd user manager, or a Mac")
 	}
 	service, err := s.serviceUnit()
 	if err != nil {

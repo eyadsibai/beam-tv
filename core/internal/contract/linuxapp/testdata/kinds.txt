@@ -3,6 +3,10 @@ remote
     1 boxes, 2 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
     buttons ["" "" "" "living room" "den" "" "Remote" "Cast" "Netflix"]
+  roku:
+    1 boxes, 1 sliders, 0 switches, 16 keys
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "—" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "Netflix"]
   cec:
     0 boxes, 1 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0156" "living room" "den" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
@@ -12,7 +16,7 @@ cast
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "On" "\U000f0502" "This TV" "living room" "den" "\U000f046b" "All TVs" "Search 1 video, or paste a link" "\U000f0567" "Holiday" "Videos · 1 MB" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons ["This TV" "living room" "den" "All TVs"]
-  cec:
+  roku cec:
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "Search 1 video, or paste a link" "\U000f0567" "Holiday" "Videos · 1 MB" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons []
@@ -25,6 +29,10 @@ remote, with words typed
     1 boxes, 2 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
     buttons ["" "" "" "living room" "den" "" "Remote" "Cast" "Netflix"]
+  roku:
+    1 boxes, 1 sliders, 0 switches, 16 keys
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "—" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "Netflix"]
   cec:
     0 boxes, 1 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0156" "living room" "den" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
@@ -34,6 +42,10 @@ remote, with a link to a video
     1 boxes, 2 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
     buttons ["" "" "" "living room" "den" "" "Remote" "Cast" "Play on TV" "Netflix"]
+  roku:
+    1 boxes, 1 sliders, 0 switches, 16 keys
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "—" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "Play on TV" "Netflix"]
   dlna:
     1 boxes, 2 sliders, 0 switches, 16 keys
     says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0339  A link: play it on the TV (via yt-dlp)" "\U000f040a" "Play on TV" "\U000f0415" "Queue" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
@@ -47,7 +59,7 @@ cast, with words typed
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "On" "\U000f0502" "This TV" "living room" "den" "\U000f046b" "All TVs" "No video matches" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons ["This TV" "living room" "den" "All TVs"]
-  cec:
+  roku cec:
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "No video matches" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons []
@@ -56,11 +68,15 @@ cast, with a link to a video
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "On" "\U000f0502" "This TV" "living room" "den" "\U000f046b" "All TVs" "\U000f05c3  A YouTube video: Play opens it in the TV's YouTube app; Add to queue casts it" "\U000f040a" "Play" "\U000f0415" "Add to queue" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons ["This TV" "living room" "den" "All TVs" "Play" "Add to queue"]
+  roku:
+    1 boxes, 0 sliders, 0 switches, 0 keys
+    says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
+    buttons ["Play"]
   dlna:
     1 boxes, 0 sliders, 0 switches, 0 keys
     says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "On" "\U000f0502" "This TV" "living room" "den" "\U000f046b" "All TVs" "\U000f0339  Play this link on the TV (YouTube and most video sites, via yt-dlp)" "\U000f040a" "Play" "\U000f0415" "Add to queue" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
     buttons ["This TV" "living room" "den" "All TVs" "Play" "Add to queue"]
   cec:
     1 boxes, 0 sliders, 0 switches, 0 keys
-    says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "\U000f0339  Play this link on the TV (YouTube and most video sites, via yt-dlp)" "\U000f040a" "Play" "\U000f0415" "Add to queue" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
-    buttons ["Play" "Add to queue"]
+    says ["\U000f043e" "living room" "Living-room TV · Nothing playing" "/ search · ↑↓ ⏎ play · a queue · f folder · space pause · ←→ seek · n/p next/prev" "\U000f0339  Play this link on the TV (YouTube and most video sites, via yt-dlp)" "\U000f040a" "Play" "NOW PLAYING" "Nothing yet. Pick a video or paste a link." "QUEUE" "Queue videos with + or a, or play a whole folder with f."]
+    buttons ["Play"]

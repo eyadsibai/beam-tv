@@ -43,7 +43,7 @@ const show = (name, s, speaker, apps) => {
   out[name] = [words, shown(), foot, opensApp($("text").value) ? "the TV's app" : "a cast"];
 };
 for (const { tv, row } of kinds) {
-  const apps = ["lg", "samsung", "androidtv"].includes(tv.backend) ? [{ id: "netflix" }] : [];    // as the server gives them
+  const apps = ["lg", "samsung", "androidtv", "roku"].includes(tv.backend) ? [{ id: "netflix" }] : [];    // as the server gives them
   show(tv.backend, { tv, tvs: [row, row] }, false, apps);
 }
 const { tv, row } = kinds[0];
@@ -73,6 +73,7 @@ console.log(JSON.stringify(out));
 		"lg":         {"do-search do-type do-tvsearch apps-card type-card", "do-search do-link do-link-all apps-card type-card", "", app},
 		"samsung":    {"apps-card type-card", "do-link do-link-all apps-card type-card", "Typing and search aren't available on Samsung TVs.", app},
 		"androidtv":  {"do-search do-type apps-card type-card", "do-search do-link do-link-all apps-card type-card", "", app},
+		"roku":       {"do-search do-type apps-card type-card", "do-search do-link apps-card type-card", "Videos can't be cast to a Roku TV; a YouTube link opens in its own app.", app},
 		"chromecast": {"type-card", "do-link do-link-all type-card", "This TV takes casting only.", app},
 		"dlna":       {"type-card", "do-link do-link-all type-card", "This TV takes casting only.", cast},
 		"cec":        {"", "do-link", "This TV is controlled over HDMI-CEC: power, volume and the keys it accepts.", cast},

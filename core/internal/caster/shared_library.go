@@ -51,7 +51,7 @@ func (Libraries) Playable(ctx context.Context, src string) (*LibraryVideo, error
 }
 
 func libraryVideo(p *library.Playable) *LibraryVideo {
-	v := &LibraryVideo{Title: p.Title, Duration: float64(p.Duration), Position: float64(p.Position), MIME: p.MIME, TVURL: p.TVURL,
+	v := &LibraryVideo{Resource: p.Resource, Title: p.Title, Duration: float64(p.Duration), Position: float64(p.Position), MIME: p.MIME, TVURL: p.TVURL,
 		Media: Media{URL: p.URL, Headers: headersObject(p.Headers)}}
 	if p.Info != nil {
 		v.Info = &Info{Format: p.Info.Format, Duration: v.Duration}
@@ -61,7 +61,7 @@ func libraryVideo(p *library.Playable) *LibraryVideo {
 		}
 	}
 	if s := p.Subtitles; s != nil {
-		v.Subs = &LibrarySubs{Media: Media{URL: s.URL, Headers: headersObject(s.Headers)}, Format: s.Format}
+		v.Subs = &LibrarySubs{Media: Media{Resource: s.Resource, URL: s.URL, Headers: headersObject(s.Headers)}, Format: s.Format}
 	}
 	return v
 }
@@ -73,7 +73,7 @@ func (Libraries) FetchSubs(ctx context.Context, subs *LibrarySubs, dir string) s
 			headers[k] = []string{text(subs.Headers.Get(k))}
 		}
 	}
-	path, err := library.FetchSubtitles(ctx, &library.Subtitles{URL: subs.URL, Headers: headers, Format: subs.Format}, dir)
+	path, err := library.FetchSubtitles(ctx, &library.Subtitles{Resource: subs.Resource, URL: subs.URL, Headers: headers, Format: subs.Format}, dir)
 	if err != nil {
 		return "" // the video plays without
 	}

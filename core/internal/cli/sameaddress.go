@@ -63,6 +63,9 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device, moves []mov
 	names, all := config.TVs(s)
 	var at []string
 	for _, n := range names {
+		if port := device.TVSetup().EndpointPort(all[n].Value("kind")); port != 0 && !config.DefaultAPIPort(all[n], port) {
+			continue // discovery probes ECP at its standard port only
+		}
 		if all[n].Value("host") == d.IP {
 			at = append(at, n)
 		}

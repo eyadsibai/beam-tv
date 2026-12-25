@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"net/netip"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -63,8 +64,9 @@ type Speaker interface {
 // SpeakerStatus is what a speaker says about itself; a part it didn't answer is zero, and
 // false in Answered.
 type SpeakerStatus struct {
-	Volume   Volume // Level, Known and Muted
-	Playback string // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING, ... ("" when it won't say)
+	Receiver *ReceiverStatus // optional native dB, power, input and mode
+	Volume   Volume          // Level, Known and Muted
+	Playback string          // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING, ... ("" when it won't say)
 	Answered SpeakerAnswered
 }
 
@@ -93,8 +95,19 @@ type SpeakerFactory func(SpeakerConfig) (Speaker, error)
 
 // SpeakerKind is what Rimokon knows of a kind of speaker without opening one, as Kind is of a TV.
 type SpeakerKind struct {
-	New  SpeakerFactory
-	Port int // the one it's controlled on, unless its port field says another
+	// ControlOnly: a receiver's control socket does not make it a media
+	// destination even when another service advertises playback there.
+	ControlOnly bool
+	// Probe recognises a receiver by a read-only query. Only try an address
+	// named by the user or a sender whose description matches ProbeMaker.
+	ProbeMaker            func(lowercaseMaker string) bool
+	ProbeName             string // fallback label for explicit setup with no description
+	Probe                 func(context.Context, netip.Addr, int) bool
+	ValidInput, ValidMode func(string) bool
+	// NativeDB marks receivers whose master level is not a percentage.
+	NativeDB bool
+	New      SpeakerFactory
+	Port     int // the one it's controlled on, unless its port field says another
 	// ID asks the speaker at the config's Host for the id it keeps for good, "" when it has none: false when it
 	// doesn't answer. Nil is a kind that has nothing of the sort.
 	ID     func(ctx context.Context, c SpeakerConfig) (id string, said bool)

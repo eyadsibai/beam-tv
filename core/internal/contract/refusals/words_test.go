@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const unknownKind = "TV 'odd' has an unknown kind 'toaster' (lg, samsung, androidtv, chromecast, dlna or cec)"
+const unknownKind = "TV 'odd' has an unknown kind 'toaster' (lg, samsung, androidtv, roku, chromecast, dlna or cec)"
 
 // scene is a scene called night, whose one line turns the volume to 5.
 func (h *home) scene() {
@@ -63,7 +63,7 @@ func TestASpeakerThatIsntThere(t *testing.T) {
 func TestAKindThereIsnt(t *testing.T) {
 	h := newHome(t)
 	h.scene()
-	why := "TV '…' has an unknown kind '…' (lg, samsung, androidtv, chromecast, dlna or cec)"
+	why := "TV '…' has an unknown kind '…' (lg, samsung, androidtv, roku, chromecast, dlna or cec)"
 	for _, c := range []struct {
 		cmd  string
 		args []string

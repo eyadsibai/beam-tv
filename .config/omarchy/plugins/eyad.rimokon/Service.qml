@@ -88,10 +88,29 @@ Item {
   readonly property int sleepMinutes: sleeping ? Math.max(1, Math.ceil((sleepEnd - now) / 60000)) : 0
   readonly property string sleepSummary: sleepMinutes > 0
       ? strings.tn("service.sleep", sleepMinutes).arg(Commons.I18n.formatNumber(sleepMinutes)) : ""
-  readonly property string sleepClock: {
-    if (!sleeping) return ""
-    var d = new Date(sleepEnd), m = d.getMinutes()
+  readonly property string sleepClock: sleeping ? clockText(new Date(sleepEnd)) : ""
+  function clockText(d) {
+    var m = d.getMinutes()
     return Commons.I18n.formatNumber(d.getHours()) + ":" + (m < 10 ? Commons.I18n.formatNumber(0) : "") + Commons.I18n.formatNumber(m)
+  }
+  // What `rimokon schedule` does next to the TV or speaker the panel controls: "Next: turn off · tomorrow 23:00"
+  readonly property var nextSchedule: (speakerMode ? sonos : tv).schedule || null
+  readonly property string scheduleSummary: nextSchedule ? scheduleText(nextSchedule, new Date(now)) : ""
+  function scheduleText(next, today) {
+    var at = new Date(next.at)
+    if (isNaN(at)) return ""
+    var clock = clockText(at), dayKey = "service.schedule.day." + at.getDay()
+    // By the calendar: a day is 23 or 25 hours long when the clocks change
+    var days = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000)
+    var time = days < 1 ? clock : days === 1 ? strings.t("service.schedule.tomorrow").arg(clock)
+      : strings.t("service.schedule.onDay").arg(strings.t(dayKey)).arg(clock)
+    var known = ["on", "off", "mute", "unmute", "play", "pause", "stop", "vol", "app", "wait-tv", "message"]
+    var what = next.scene ? strings.t("service.schedule.scene").arg(next.scene)
+      : known.indexOf(next.command) < 0 ? String(next.command)
+      : strings.t("service.schedule." + next.command)
+    if (next.command === "vol") what = what.arg(Commons.I18n.formatNumber(next.level))
+    else if (next.command === "app") what = what.arg(next.app)
+    return strings.t("service.schedule").arg(what).arg(time)
   }
   Timer {
     interval: 15000
@@ -418,7 +437,7 @@ Item {
     if (!canControlAudio) return
     // From a level nobody said, 0 would be the start: a step then
     if (volumeLevel && (_volume >= 0 || _reportedVolume !== undefined && _reportedVolume !== null)) setVolume(volume + delta)
-    // No level to set (HDMI-CEC): a step for every press, one at a time. A wheel's don't wait for each
+    // No level to set (HDMI-CEC or Roku): a step for every press, one at a time. A wheel's don't wait for each
     // other: they'd go on after it stopped
     else if (volumeProcess.running) { if (!going) _steps.push({ up: delta > 0, at: Date.now() }) }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
@@ -489,11 +508,11 @@ Item {
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
     "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
-    "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
+    "on", "open", "pair", "palette", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
-    "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
-    "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
+    "speaker", "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
+    "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch", "browse"
   ]
   function commandWords(command) {
     var args = command || [], words = [String(args[0] || "").replace(/^.*\//, "")]

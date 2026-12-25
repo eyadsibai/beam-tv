@@ -21,7 +21,7 @@ func (b *beam) keepName(ctx context.Context, d discover.Device, as string) (stri
 		return "", err
 	}
 	_, all := config.TVs(s)
-	if old := all[as]; old != nil && config.OtherTV(old, d.Kind) {
+	if old := all[as]; old != nil && device.TVSetup().OtherTV(old, d.Kind) {
 		if yes, err := b.yes(ctx, nameTaken(as, old, d), false); !yes || err != nil {
 			return "", err
 		}

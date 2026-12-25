@@ -45,8 +45,8 @@ func TestHelp_ForATV(t *testing.T) {
 func TestHelp_SettingsThatStopIt(t *testing.T) {
 	t.Parallel()
 	h := contract.New(t)
-	h.ConfigTOML("default = 'x'\n[tv.x]\nkind = 'roku'\nhost = '127.0.0.12'\n")
-	h.Beam("help").Want(1, "", "beam: TV 'x' has an unknown kind 'roku' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
+	h.ConfigTOML("default = 'x'\n[tv.x]\nkind = 'toaster'\nhost = '127.0.0.12'\n")
+	h.Beam("help").Want(1, "", "beam: TV 'x' has an unknown kind 'toaster' (lg, samsung, androidtv, roku, chromecast, dlna or cec)\n")
 	h.ConfigTOML("default = 'y'\n[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")
 	h.Beam("help").Want(2, "", "beam: no TV called 'y' (known: x)\n")
 	h.ConfigTOML("[tv.x]\nkind = 'lg'\nhost = '127.0.0.12'\n")

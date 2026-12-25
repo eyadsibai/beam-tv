@@ -125,6 +125,10 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	// CAST_HOST is where a cast goes, whatever TV is picked. The wireless screen stays with the TV.
 	castTo := os.Getenv(config.CastAddressVariable)
 	about := device.About(tv.Value("kind"))
+	if about.ControlOnly && castTo == "" {
+		fmt.Fprintf(b.stdout, "%s uses outgoing requests only. No casting firewall rule is needed.\n", name)
+		return 0
+	}
 	if about.NoNetwork && castTo == "" {
 		fmt.Fprintf(b.stdout, "%s is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", name)
 		return 0

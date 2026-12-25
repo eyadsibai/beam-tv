@@ -40,7 +40,7 @@ func TestSelectedKindIsIndependentOfOtherProfiles(t *testing.T) {
 			t.Parallel()
 			h := contract.New(t)
 			h.ConfigTOML("default = 'den'\n[tv.den]\nkind = 'bose'\nhost = '127.250.250.250'\n" + tc.line)
-			const refused = "beam: TV 'den' has an unknown kind 'bose' (lg, samsung, androidtv, chromecast, dlna or cec)\n"
+			const refused = "beam: TV 'den' has an unknown kind 'bose' (lg, samsung, androidtv, roku, chromecast, dlna or cec)\n"
 			h.Beam("tv", "vol").Want(1, "", refused)
 
 			r := h.Beam("tvs", "--json")
