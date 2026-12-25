@@ -582,7 +582,9 @@ function render(s) {
     const label = a.name.replace(/_/g, " ") + " · " + a.service + (a.app_only ? " (app only)" : "");
     const b = el("button", { type: "button", dir: "auto" }, label);
     b.addEventListener("click", async () => {
+      b.disabled = true;   // it can take a while, and a second tap would start it again
       const result = await act("show", { tv: tv.id, name: a.name });
+      b.disabled = false;
       if (result && result.data) toast(result.data);
     });
     return b;

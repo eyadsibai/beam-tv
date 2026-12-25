@@ -185,6 +185,7 @@ for (const id of ["living","den"]){
  const btn=$("shows").children[0];
  assert(btn.textContent.includes("family") && btn.textContent.includes("app only"));
  btn.click();
+ assert(btn.disabled,"a second tap would open it again");
  assert.deepEqual(calls.pop(),["show",{tv:id,name:"family"}]);
 }
 render({tv:{id:"other"}});
