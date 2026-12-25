@@ -228,6 +228,12 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 	if err != nil {
 		return nil, err
 	}
+	if v.convert != nil && v.convert.ToneMap {
+		if err := checkToneMapping(ctx); err != nil {
+			return nil, err
+		}
+		note("Converting HDR to SDR (BT.709, up to 1080p)")
+	}
 	v.dir = dir
 	return v, nil
 }

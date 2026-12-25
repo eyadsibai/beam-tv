@@ -72,6 +72,9 @@ printf '%s\n' '`+tc.probe+`'`)
 			if len(p.Targets) != 2 || p.Targets[0].Name != "den" || p.Targets[0].Mode != tc.den || p.Targets[1].Name != "box" || p.Targets[1].Mode != tc.box || p.HDR != tc.hdr || p.Complete || p.Targets[0].Reason == "" || p.Targets[1].Reason == "" {
 				t.Fatalf("wrong plan: %+v", p)
 			}
+			if tc.hdr && (strings.Contains(p.Targets[0].Reason, "SDR") || !strings.Contains(p.Targets[1].Reason, "HDR to SDR")) {
+				t.Errorf("the plan lost which receiver needs tone mapping: %+v", p.Targets)
+			}
 			if tc.box == "convert" && !reflect.DeepEqual(p.Targets[1].ForcedBy, []string{"box"}) {
 				t.Errorf("missing forcing TV: %+v", p)
 			}
