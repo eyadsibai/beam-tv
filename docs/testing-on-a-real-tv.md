@@ -130,6 +130,7 @@ With the TV in standby, check that it stays asleep. Restore the initial state.
 | `rimokon present <the TV's full name> <a folder with an upright phone photo, a wide one and a PNG>`, then `next` and `prev` | Each photo upright, whole and in its right colours. The page stays for ten minutes without the TV's screensaver or a message over it | `stop`, then the app or input from before |
 | The same with a PDF of small text, turning pages with `rimokon present next` and on the phone's page | The text is sharp, and the next page comes within a few seconds | `rimokon present stop` |
 | During it, cast something to the TV from a phone, then `rimokon present next` | The phone's video stays, and the presentation says that it was replaced | Stop the phone's cast |
+| `rimokon cast --audio <a radio station's address>`, and on Linux `rimokon cast --audio desktop` with music playing on the computer | Sound only, without gaps for five minutes. Note what the TV shows meanwhile, and how many seconds it is behind the computer | `rimokon cast stop` |
 | `rimokon vol up`, then `rimokon vol down` | The TV's volume bar, and the sound one step louder, then back | `rimokon vol <what it was>` |
 | `rimokon notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |
 | `rimokon key right right`, on the Home screen | The focus moves two places right | `rimokon key left left` |
