@@ -368,7 +368,7 @@ func TestSeconds(t *testing.T) {
 	}
 }
 
-// Playback follows the clock from Play, stands still while paused, and at the end the video has stopped, as on a TV.
+// Playback follows the clock from Play, stands still while paused, and stops at the end.
 func TestPlayer_Clock(t *testing.T) {
 	p := NewPlayer("127.0.0.1")
 	defer p.Close()
@@ -382,7 +382,7 @@ func TestPlayer_Clock(t *testing.T) {
 		{"SetAVTransportURI", "<CurrentURI>x</CurrentURI><CurrentURIMetaData>duration=&quot;0:01:00&quot;</CurrentURIMetaData>", 5 * time.Second, 0},
 		{"Play", "", 0, 0}, {"", "", 900 * time.Millisecond, 0}, {"", "", 100 * time.Millisecond, 1}, {"Play", "", 4 * time.Second, 5},
 		{"Pause", "", time.Minute, 5}, {"Play", "", 2 * time.Second, 7}, {"Seek", "<Unit>REL_TIME</Unit><Target>0:00:50</Target>", 0, 50},
-		{"", "", 9 * time.Second, 59}, {"", "", time.Hour, 0}, {"Stop", "", time.Second, 0}, {"Play", "", time.Second, 1},
+		{"", "", 9 * time.Second, 59}, {"", "", time.Hour, 60}, {"Stop", "", time.Second, 0}, {"Play", "", time.Second, 1},
 		// It says whole seconds, but a pause keeps where in its second it was, as a real one's does (#666)
 		{"", "", 600 * time.Millisecond, 1}, {"Pause", "", time.Second, 1}, {"Play", "", 500 * time.Millisecond, 2},
 	} {

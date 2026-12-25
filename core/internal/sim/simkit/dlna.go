@@ -85,7 +85,7 @@ type Fetch struct {
 // Player is a MediaRenderer's AVTransport, as a TV's DLNA player answers it: SetAVTransportURI,
 // Play, Pause, Stop, Seek and the Get*Info actions. Playback follows a clock from Play, which
 // stands still while paused. Play fetches the whole video, as a TV does, from the TV's own
-// address, and reads an MP4's length from it. A video whose length is known stops by itself at its end.
+// address, and reads an MP4's length from it: that one stops by itself at its end.
 type Player struct {
 	// Get, set before it's used, fetches a video instead, in a way of the TV's own. It returns
 	// the HTTP status (0: no answer).
@@ -248,9 +248,10 @@ func (p *Player) total() time.Duration {
 	return time.Duration(s) * time.Second
 }
 
-// over stops a video that has come to its end (p.mu held).
+// over stops a video that has come to the end that's in it (p.mu held). A length that only the metadata
+// gives holds the clock, as in the recorded conversations.
 func (p *Player) over() {
-	if total := p.total(); total > 0 && p.transport == "PLAYING" && !p.clockStands && p.played() >= total {
+	if p.length > 0 && p.transport == "PLAYING" && !p.clockStands && p.played() >= p.length {
 		p.transport, p.base = "STOPPED", 0
 	}
 }
