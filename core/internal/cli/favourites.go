@@ -124,14 +124,7 @@ func strOf(v any) string {
 // installed is an LG or Samsung TV's list of its apps, and where it came from: "cache" (asked
 // within ten minutes), "tv", "stale" (an older list: the TV didn't say), or "" with no list.
 func (b *beam) installed(ctx context.Context, tv *config.Dict, refresh bool) ([]apps.Listed, string) {
-	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
-	if h := config.OtherAddress(saved.kind); h != "" {
-		saved.host = h // beam tv asks the TV there
-	}
-	if k := device.About(saved.kind); len(k.PortFields) > 0 && len(k.Ports) > 0 {
-		// Different ECP ports on the same host can be different receivers.
-		saved.host = net.JoinHostPort(saved.host, cmp.Or(tv.Value(k.PortFields[0]), strconv.Itoa(k.Ports[0])))
-	}
+	saved := cacheForTV(tv)
 	if !refresh {
 		if list, ok := saved.read(appsCacheFor); ok {
 			return list, "cache"
@@ -184,6 +177,18 @@ func (b *beam) askForApps(ctx context.Context, tv *config.Dict) ([]apps.Listed, 
 // appsCache is where a TV's list of its apps is kept: ~/.local/state/beam/apps/<tv>.json, with
 // the kind and address it was asked at, and when (as tvapps.py kept it, so an update keeps it).
 type appsCache struct{ name, kind, host string }
+
+func cacheForTV(tv *config.Dict) appsCache {
+	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
+	if h := config.OtherAddress(saved.kind); h != "" {
+		saved.host = h // beam tv asks the TV there
+	}
+	if k := device.About(saved.kind); len(k.PortFields) > 0 && len(k.Ports) > 0 {
+		// Different ECP ports on the same host can be different receivers.
+		saved.host = net.JoinHostPort(saved.host, cmp.Or(tv.Value(k.PortFields[0]), strconv.Itoa(k.Ports[0])))
+	}
+	return saved
+}
 
 func (a appsCache) file() string {
 	name := a.name

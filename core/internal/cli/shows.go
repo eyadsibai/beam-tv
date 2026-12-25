@@ -93,8 +93,8 @@ func (b *beam) namedShow(args []string) (shows.Title, error) {
 	return t, nil
 }
 
-// whyOnlyApp is empty for a title request. It is also the text a remote
-// displays when asked about the button for this particular TV.
+// whyOnlyApp describes a successful app-only request. Empty means this
+// TV has a route for a title, not that the TV will honour it.
 func whyOnlyApp(s shows.Title, kind string) string {
 	k := device.About(kind)
 	if (s.Service == "YouTube" && k.YouTube) || (k.TitleLink != nil && k.TitleLink(s)) {

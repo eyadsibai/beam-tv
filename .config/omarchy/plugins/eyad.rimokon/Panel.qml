@@ -652,6 +652,18 @@ Panel {
             }
           }
 
+          Repeater {
+            model: media.canControlTV && !media.speakerMode ? media.shows : []
+            delegate: ActionRow {
+              required property var modelData
+              width: parent.width
+              glyph: "󰎁"
+              label: media.tvLabel(modelData.name)
+              detail: modelData.app_only ? strings.t("panel.showAppOnly").arg(modelData.service) : modelData.service
+              onActivated: media.openShow(modelData.name)
+            }
+          }
+
           ActionRow {
             id: remoteRow
             visible: media.speakerMode ? media.canControlAudio : media.canControlTV

@@ -20,6 +20,7 @@ Item {
   property var sonos: ({})
   property var screen: ({})
   property var scenes: []
+  property var shows: []
   property string lastError: ""
   property string heldError: ""   // the failure holdError says, which its timer may clear
   property string actionStatus: ""
@@ -353,6 +354,7 @@ Item {
     takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
+    shows = parsed.shows || []
     now = Date.now()
     // sleep_at is the deadline itself; sleep_in was sampled before the TV answered
     var at = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN
@@ -414,6 +416,10 @@ Item {
     if (!run(["headless", on ? "on" : "off"], strings.t(on ? "service.action.headlessOn" : "service.action.headlessOff"), "screen")) return
     _screenActive = on ? 1 : 0
     screenSettle.restart()
+  }
+  function openShow(name) {
+    if (tv.id && canControlTV && !speakerMode)
+      run(targetedFor(tv.id, ["show", name]), tvLabel(name), "show", true)
   }
   function runScene(name) { run([name], strings.t("service.action.scene").arg(name), "scene") }
   // Screen Off: the picture back, the sound as it was (beam tv screen on, LG)
@@ -691,12 +697,13 @@ Item {
 
   Process {
     id: actionProcess
-    stdout: StdioCollector { waitForEnd: true }
+    stdout: StdioCollector { id: actionOut; waitForEnd: true }
     stderr: StdioCollector { id: actionErr; waitForEnd: true }
     onExited: function(code) {
       if (code !== 0) root.logFailure(command, code, actionErr.text)
       if (code === 0) {
-        root.actionStatus = ""
+        root.actionStatus = root.actionKind === "show" ? String(actionOut.text || "").trim() : ""
+        if (root.actionStatus) statusClear.restart()
       } else {
         let lines = String(actionErr.text || "").trim().split("\n")
         root.holdError(lines[lines.length - 1] || strings.t("service.failed").arg(root.runningLabel))

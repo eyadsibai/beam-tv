@@ -638,3 +638,38 @@ func TestTheKeyByEitherHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestShowActionOnlyUsesTheDisplayedNameAndExactTV(t *testing.T) {
+	f, b := newFake(t)
+	defer b.Close()
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false}]}`
+	f.apps = "[]"
+	shown(t, b)
+	launch := actions["show"]
+	if launch == nil {
+		t.Fatal("phone has no action for a saved show")
+	}
+	for _, body := range []object{{"tv": "den", "name": "movie"}, {"tv": "living", "name": "other"}, {"tv": "living", "name": "--help"}, {"tv": "living", "name": "https://netflix.com/title/123"}} {
+		if got, err := launch(b, body); err == nil || got.ok {
+			t.Fatalf("accepted %#v", body)
+		}
+	}
+	got, err := launch(b, object{"tv": "living", "name": "movie"})
+	if err != nil || !got.ok {
+		t.Fatalf("show button: %+v %v", got, err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var opened []string
+	for _, cmd := range f.ran {
+		if strings.Contains(cmd, " show ") {
+			opened = append(opened, cmd)
+		}
+	}
+	if !slices.Equal(opened, []string{"beam -t =living show movie"}) {
+		t.Fatalf("sent %q", opened)
+	}
+	if !strings.Contains(string(page), `act("show",`) || !strings.Contains(string(page), `s.shows`) || !strings.Contains(string(page), `a.app_only`) {
+		t.Error("phone is missing the named show or app-only indication")
+	}
+}

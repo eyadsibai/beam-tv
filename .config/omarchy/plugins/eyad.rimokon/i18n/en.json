@@ -1,4 +1,5 @@
 {
+  "panel.showAppOnly": "%1 · App only",
   "panel.makeDefault": "Make %1 the default",
   "panel.makeDefaultDetail": "Now the terminal and new remotes start on %1",
   "panel.install": "Install Rimokon (Enter)",

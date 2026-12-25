@@ -3,6 +3,8 @@
 package lg
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -47,4 +49,19 @@ func TestShowUsesTheAppsStartupVolume(t *testing.T) {
 	h.input("https://www.netflix.com/title/814111000001\n").Beam("shows", "add", "movie", "--kind", "movie").Want(0, "saved movie\n", "")
 	h.Beam("show", "movie").Want(0, "Asked Netflix to open it.\n", "")
 	h.wantVolume(20, false)
+}
+
+func TestShowButtonsContainOnlyTheSavedNameServiceAndAppFallback(t *testing.T) {
+	h := newTV(t)
+	h.input("https://www.netflix.com/title/814111000001?trackId=private\n").Beam("shows", "add", "family", "--kind", "movie").Want(0, "saved family\n", "")
+	h.input("https://watch.plex.tv/show/never_export_this_slug\n").Beam("shows", "add", "news").Want(0, "saved news\n", "")
+	for _, args := range [][]string{{"apps", "--json"}, {"status", "--json", "--remote-controls"}} {
+		r := h.Beam(args...)
+		var page struct {
+			Shows []map[string]any `json:"shows"`
+		}
+		if r.Code != 0 || json.Unmarshal([]byte(r.Out), &page) != nil || !reflect.DeepEqual(page.Shows, []map[string]any{{"name": "family", "service": "Netflix", "app_only": false}, {"name": "news", "service": "Plex", "app_only": true}}) || strings.Contains(r.Out, "814111000001") || strings.Contains(r.Out, "never_export_this_slug") || strings.Contains(r.Out, "private") {
+			t.Errorf("wrong show buttons for %v: %+v", args, page.Shows)
+		}
+	}
 }

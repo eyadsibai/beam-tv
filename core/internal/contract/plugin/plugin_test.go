@@ -323,3 +323,19 @@ func TestManifest_NoSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestShowButtonsArePinnedToTheBarsDisplayedTV(t *testing.T) {
+	bar := folders()[0]
+	svc := bar.qml(t, "Service")
+	panel := bar.qml(t, "Panel")
+	for _, need := range []string{"parsed.shows", `["show", name]`, `targetedFor(tv.id`, "actionOut.text"} {
+		if !strings.Contains(svc, need) {
+			t.Errorf("bar needs %q for a TV-specific saved show", need)
+		}
+	}
+	for _, need := range []string{"media.shows", "modelData.app_only", "media.openShow(modelData.name)"} {
+		if !strings.Contains(panel, need) {
+			t.Errorf("bar should display and open a saved show: missing %q", need)
+		}
+	}
+}
