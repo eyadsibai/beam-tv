@@ -139,7 +139,7 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 	case "message":
 		b.logAs = "-"
 		fmt.Fprint(b.stdout, messageHelp())
-	case "logs", "log", "settings", "devmode", "menu", "wait-tv":
+	case "logs", "log", "settings", "devmode", "palette", "menu", "wait-tv":
 		return b.helpWithUsage(topic), true
 	case "cast":
 		fmt.Fprint(b.stdout, caster.Help())
@@ -170,6 +170,8 @@ func (b *beam) helpWithUsage(topic string) int {
 		code = b.settingsMigration([]string{"--help"})
 	case "devmode":
 		fmt.Fprintln(b.stdout, devmodeUsage)
+	case "palette":
+		fmt.Fprintln(b.stdout, paletteUsage)
 	case "menu":
 		fmt.Fprintln(b.stdout, "usage: rimokon menu [install|remove|print]")
 	case "wait-tv":

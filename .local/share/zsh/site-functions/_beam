@@ -212,6 +212,7 @@ _beam_main() {
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
     'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
+    'palette:search saved rooms, apps and scenes on Linux'
     'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
     'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
     'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)')
