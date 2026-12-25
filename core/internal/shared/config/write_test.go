@@ -55,7 +55,7 @@ func TestSaveTVConfMatchesPython(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", filepath.Join(goRoot, "config"))
 			t.Setenv("XDG_STATE_HOME", filepath.Join(goRoot, "state"))
 			t.Setenv("BEAM_TV", "")
-			if err := SaveTVConf("lg", c.host, c.mac); err != nil {
+			if err := SaveTVConf("", "lg", c.host, c.mac); err != nil {
 				t.Fatal(err)
 			}
 			if g := files(goRoot); !sameNative(t, g[0], want[0]) || g[1] != want[1] {

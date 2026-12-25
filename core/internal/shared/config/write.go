@@ -277,15 +277,19 @@ func newTV(old *Dict, kind, host string) *Dict {
 	return nt
 }
 
-// SaveTVConf remembers what a tool learned about the current TV (a new address, its
-// MAC), as tvcommon.save_tv_conf. With no TV set up yet this one becomes the first; a TV
-// of another kind is left alone.
-func SaveTVConf(kind, host, mac string) error {
+// SaveTVConf remembers what a tool learned about the TV called name, or with "" the current one (a new
+// address, its MAC). With no TV set up yet this one becomes the first; a TV of another kind is left
+// alone. A name matters where one command talks to two TVs, as move does.
+func SaveTVConf(name, kind, host, mac string) error {
 	s, err := Settings()
 	if err != nil {
 		return err
 	}
-	tv, err := ResolveTV("", s)
+	want := ""
+	if names, _ := TVs(s); name != "" && len(names) > 0 {
+		want = "=" + name
+	}
+	tv, err := ResolveTV(want, s)
 	if err != nil {
 		var le LookupError
 		if errors.As(err, &le) {
@@ -297,7 +301,7 @@ func SaveTVConf(kind, host, mac string) error {
 		if host == "" {
 			return nil
 		}
-		name := kind // free: there's no TV at all
+		name = kind // free: there's no TV at all
 		nt := newTV(nil, kind, host)
 		if mac != "" {
 			nt.Set("mac", mac)

@@ -112,7 +112,7 @@ func (d *Driver) remember(dev *jsonv.Object) {
 		return
 	}
 	mac, _ := dev.Get("wifiMac").(string)
-	if err := config.SaveTVConf("samsung", d.host, mac); err != nil && !rimokonlog.NotSaved("samsung", err) {
+	if err := config.SaveTVConf(d.name, "samsung", d.host, mac); err != nil && !rimokonlog.NotSaved("samsung", err) {
 		rimokonlog.LogSafe("beam-core", "DEBUG", "samsung: couldn't save the TV's address and MAC", osText(err))
 	}
 }

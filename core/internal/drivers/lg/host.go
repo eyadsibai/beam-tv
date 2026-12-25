@@ -209,7 +209,7 @@ func (c tvConf) remember(host, mac string) {
 		}
 		mac = c.mac
 	}
-	if err := config.SaveTVConf("lg", host, mac); err != nil && !rimokonlog.NotSaved("lg", err) {
+	if err := config.SaveTVConf(c.name, "lg", host, mac); err != nil && !rimokonlog.NotSaved("lg", err) {
 		debug(fmt.Sprintf("couldn't save the TV's address: %v", err))
 	}
 }

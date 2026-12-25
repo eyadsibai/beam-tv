@@ -119,13 +119,15 @@ func videoInfo(url, title string, duration float64) *py.Object {
 		"duration", number(duration), "metadata", simkit.Dict("metadataType", 0, "title", title))
 }
 
-func (s *Sim) playingLocked(url, state string) {
-	if s.app == nil || s.app.id != castv2.MediaReceiver {
+// playingLocked has it play url from at, in its media receiver, or with inApp in the app that's on it
+// (YouTube's, with a video's ID for url).
+func (s *Sim) playingLocked(url, state string, at float64, inApp bool) {
+	if s.app == nil || s.app.id != castv2.MediaReceiver && !(inApp && supports(s.app, castv2.NSMedia)) {
 		s.launchLocked(castv2.MediaReceiver)
 		s.broadcastReceiverLocked(nil)
 	}
 	s.media = &media{id: s.nextLocked(), info: videoInfo(url, "A video", s.duration),
-		duration: s.duration, state: state, since: time.Now(), active: []any{}}
+		duration: s.duration, at: at, state: state, since: time.Now(), active: []any{}}
 	s.lastIdle = nil
 	s.broadcastMediaLocked(nil)
 }

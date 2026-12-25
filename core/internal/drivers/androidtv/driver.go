@@ -317,7 +317,7 @@ func (d *Driver) remember(h string) {
 	if override() != "" || d.followed(h) {
 		return
 	}
-	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {
+	if err := config.SaveTVConf(d.info.Name, "androidtv", h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {
 		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: couldn't save the TV's address", osText(err))
 	}
 }

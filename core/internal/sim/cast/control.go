@@ -98,7 +98,8 @@ type parsedControl struct {
 	duration, speed, slowPause, slowStop     float64
 	appID, playingURL, playingState, foreign string
 	refuseMedia, foreignControlReply         string
-	playing, refuse                          bool
+	playing, playingInApp, refuse            bool
+	playingAt                                float64
 }
 
 func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
@@ -170,6 +171,14 @@ func (s *Sim) parseControlLocked(p *py.Object) (parsedControl, error) {
 		if playing.Has("state") {
 			update.playingState = py.Str(playing.Get("state"))
 		}
+		if playing.Has("position") {
+			at, ok := asFloat(playing.Get("position"))
+			if !ok {
+				return update, errors.New("position is a number")
+			}
+			update.playingAt = at
+		}
+		update.playingInApp = py.Truthy(playing.Get("in_app"))
 		update.playing, hasMedia = true, true
 	}
 	if v := p.Get("foreign"); py.Truthy(v) {
@@ -283,7 +292,7 @@ func (s *Sim) applyLocked(p *py.Object) error {
 		s.refuseCastLocked()
 	}
 	if update.playing {
-		s.playingLocked(update.playingURL, update.playingState)
+		s.playingLocked(update.playingURL, update.playingState, update.playingAt, update.playingInApp)
 	}
 	switch update.foreign {
 	case "app":

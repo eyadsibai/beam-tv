@@ -484,6 +484,21 @@ type YouTubePlayer interface {
 	PlayYouTube(ctx context.Context, link string, say func(string)) error
 }
 
+// YouTubeFollower is a Driver of a TV whose YouTube app says which video it plays, and where: rimokon
+// move opens that video on another TV.
+type YouTubeFollower interface {
+	FollowYouTube(ctx context.Context) (YouTubeApp, error)
+}
+
+// YouTubeApp is a link to the YouTube app on a TV's screen.
+type YouTubeApp interface {
+	// Now is the video it's on, by its ID, and where it is by now. Its State is playing, paused,
+	// buffering or ad. Nil for none.
+	Now(ctx context.Context) (*Playing, error)
+	Pause(ctx context.Context) error
+	Close() error
+}
+
 // AwaitOner is a Driver that, before a session, turns on a TV that is off and waits for
 // it to wake (saying so with say first). Its errors are said as they are; ctx's end
 // stops the wait.

@@ -312,6 +312,7 @@ func youtubeTitle(vid string) (string, string) {
 // youtubeLink is a standing link to the TV's YouTube app that only watches and seeks. It
 // claims no capabilities: a remote that handles autoplay would take it over from the TV.
 type youtubeLink struct {
+	ctx     context.Context // its end ends a listen that's going on
 	host    string
 	onEvent func(l *youtubeLink, name string, data any)
 	device  string
@@ -325,7 +326,7 @@ type youtubeLink struct {
 func newYoutubeLink(host string, onEvent func(*youtubeLink, string, any)) *youtubeLink {
 	hostname, _ := os.Hostname()
 	// One id per machine, so linking again replaces the last link instead of adding a remote
-	return &youtubeLink{host: host, onEvent: onEvent, device: youtube.UUID5DNS(hostname + ".lgtv")}
+	return &youtubeLink{ctx: context.Background(), host: host, onEvent: onEvent, device: youtube.UUID5DNS(hostname + ".lgtv")}
 }
 
 func (l *youtubeLink) isGone() bool { return l.gone.Load() }
@@ -379,7 +380,7 @@ func (l *youtubeLink) follow() {
 		l.mu.Lock()
 		aid := l.aid
 		l.mu.Unlock()
-		timedOut, err := youtube.Stream(q, aid, 120*time.Second, take)
+		timedOut, err := youtube.Stream(l.ctx, q, aid, 120*time.Second, take)
 		if timedOut {
 			continue // nothing for two minutes (a paused video): listen again
 		}
