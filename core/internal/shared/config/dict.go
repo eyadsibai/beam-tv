@@ -132,7 +132,9 @@ func (d *Dict) List(key string) ([]string, bool) {
 // and an explicit empty speaker link. The old projection is for compatibility.
 func (d *Dict) SetRecord(key string, record *Dict) {
 	value := FormatTV(record)
-	if strings.HasPrefix(key, LibraryPrefix) {
+	if strings.HasPrefix(key, ShowPrefix) {
+		value = record.Value("service") + " " + record.Value("id")
+	} else if strings.HasPrefix(key, LibraryPrefix) {
 		words := []string{record.Value("kind"), record.Value("url")}
 		for _, k := range record.Keys() {
 			if k != "kind" && k != "url" && record.Value(k) != "" {

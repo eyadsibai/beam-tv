@@ -203,7 +203,7 @@ func editTOMLKey(text string, path []string, value any, remove bool) (string, er
 }
 
 func namedPath(key string) ([]string, bool) {
-	for _, table := range []string{"tv", "speaker", "library"} {
+	for _, table := range []string{"tv", "speaker", "library", "show"} {
 		if name, ok := strings.CutPrefix(key, tablePrefix(table)); ok && isName(name) {
 			return []string{table, name}, true
 		}
