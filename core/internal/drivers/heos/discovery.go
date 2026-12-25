@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/netip"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 )
 
 // DiscoveryPlayer is a player described by the HEOS CLI. A reply can list

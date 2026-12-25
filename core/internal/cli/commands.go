@@ -13,14 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/cec"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/lg"
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/sleeptimer"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/cec"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/lg"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
 // command is one command for one TV.

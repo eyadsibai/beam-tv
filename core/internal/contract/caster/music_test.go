@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 func musicProbe(format, codec string) object {

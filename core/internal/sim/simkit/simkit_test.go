@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simtest"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 func TestUUID(t *testing.T) {

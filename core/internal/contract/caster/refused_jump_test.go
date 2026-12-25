@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/dlna"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // A jump the TV refuses ends cast seek with 1 and says so, and cast status goes on by the TV (#782). One

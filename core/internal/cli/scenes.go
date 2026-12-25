@@ -12,9 +12,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // Scenes: ~/.config/beam/scenes/<name>, a beam command a line, run by beam <name>, and listed by
@@ -95,7 +95,7 @@ func (b *beam) sceneOrUnknown(ctx context.Context, name string, tv *config.Dict)
 		fmt.Fprintf(b.stdout, "> %s %s\n", naming.Command(), l.shown) // stdout: a script that runs beam reads what it always did
 		if code := b.sceneLine(name, l.words, ownRun(l.words[0]), tv); code != 0 {
 			if b.endBy == 0 {
-				verb, _ := beamlog.Name(pastOptions(l.words), isScene)
+				verb, _ := rimokonlog.Name(pastOptions(l.words), isScene)
 				b.logErr = fmt.Sprintf("its line %d (rimokon %s) ended with exit %d", l.n, verb, code)
 			}
 			return code
@@ -311,7 +311,7 @@ func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict
 	}
 	cmd.Env = append(cmd.Env, "BEAM_SCENES="+strings.Join(append(slices.Clone(b.scenes), scene), "\n"))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, b.stdout, b.stderr
-	if ll, ok := b.stderr.(*beamlog.LastLine); ok { // its own stderr, a terminal's, not a pipe
+	if ll, ok := b.stderr.(*rimokonlog.LastLine); ok { // its own stderr, a terminal's, not a pipe
 		cmd.Stderr = ll.W
 	}
 	sig, started, err := runStoppable(cmd)

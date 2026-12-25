@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/ws"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
 // maxPixels is the most pixels a screenshot may have (Pillow's own limit; a 4K screen is

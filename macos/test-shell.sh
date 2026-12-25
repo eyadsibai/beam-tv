@@ -3,9 +3,9 @@
 # macOS only: Shell.swift uses Darwin's process table.
 set -euo pipefail
 cd "$(dirname "$0")"
-repetitions=${BEAM_SHELLTEST_REPETITIONS:-1}
+repetitions=${RIMOKON_SHELLTEST_REPETITIONS:-1}
 if [[ ! $repetitions =~ ^([1-9]|10)$ ]]; then
-    echo "BEAM_SHELLTEST_REPETITIONS must be an integer from 1 to 10" >&2
+    echo "RIMOKON_SHELLTEST_REPETITIONS must be an integer from 1 to 10" >&2
     exit 2
 fi
 out=$(mktemp -d)
@@ -28,4 +28,4 @@ for ((attempt = 1; attempt <= repetitions; attempt++)); do
 done
 
 # The native Swift remote receives volume/mute updates from a sealed LG simulator.
-BEAM_MAC_SWIFT_VOLUME=1 BEAM_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend
+RIMOKON_MAC_SWIFT_VOLUME=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend

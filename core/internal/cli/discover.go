@@ -11,11 +11,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // wanted is what's given to beam setup, without the spaces around it: an address in numbers, or
@@ -162,7 +162,7 @@ func search(ctx context.Context, want string, stderr io.Writer) ([]discover.Devi
 		return nil, nil
 	}
 	if short.PortTaken {
-		beamlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
+		rimokonlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, naming.Command()+": couldn't search the network:", err)

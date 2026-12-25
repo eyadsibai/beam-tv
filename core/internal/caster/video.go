@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // Stream is one stream of a video: a picture, a sound track or subtitles.

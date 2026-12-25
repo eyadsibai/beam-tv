@@ -47,8 +47,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // DefaultPort is a Sonos's UPnP port. FreePort, in Options, is one nobody has.

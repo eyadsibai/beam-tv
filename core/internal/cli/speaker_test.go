@@ -18,8 +18,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // sonosFake is a Sonos on 127.0.0.1 (BEAM_SONOS_PORT points at it): what it was sent, as

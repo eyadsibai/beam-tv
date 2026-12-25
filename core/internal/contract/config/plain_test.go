@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }
@@ -267,7 +267,7 @@ func TestTOMLEmptyArraysAreNotDefaults(t *testing.T) {
 
 func TestTOMLRejectsReservedEnvironmentKeys(t *testing.T) {
 	h := contract.New(t)
-	for _, key := range []string{"BEAM_TEST_NO_WOL", "BEAM_E2E_REAL", "BEAM_CONTRACT_STRICT", "BEAM_EMU_FIXTURE"} {
+	for _, key := range []string{"BEAM_TEST_NO_WOL", "RIMOKON_E2E_REAL", "RIMOKON_CONTRACT_STRICT", "RIMOKON_EMU_FIXTURE"} {
 		h.ConfigTOML("[environment]\n" + key + " = '1'\n")
 		got := h.Beam("tvs")
 		if got.Code == 0 || !strings.Contains(got.Err, key) {

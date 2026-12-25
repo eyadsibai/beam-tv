@@ -23,9 +23,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	acceptance "github.com/eyadsibai/beam-tv/core/internal/e2e"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	acceptance "github.com/eyadsibai/rimokon/core/internal/e2e"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 const deadProxy = "http://127.0.0.1:9"
@@ -46,7 +46,7 @@ type runner struct {
 	// profile has no MAC, and savedMAC is the one the real profile had.
 	withholdMAC bool
 	savedMAC    string
-	// hostDefaulted: BEAM_E2E_HOST was unset, so this is the first saved LG.
+	// hostDefaulted: RIMOKON_E2E_HOST was unset, so this is the first saved LG.
 	hostDefaulted bool
 	// castQuit stands in for beam cast quit after each journey; the tests
 	// make it fail.
@@ -190,17 +190,17 @@ func openArtifact(path string) (*os.File, error) {
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm()&0o111 == 0 {
 		f.Close()
-		return nil, errors.New("BEAM_E2E_BEAM must be an executable file")
+		return nil, errors.New("RIMOKON_E2E_BEAM must be an executable file")
 	}
 	var header [4]byte
 	if n, err := f.ReadAt(header[:], 0); n != len(header) || err != nil || !nativeHeader(header[:]) {
 		f.Close()
-		return nil, errors.New("BEAM_E2E_BEAM must be the actual Go executable, not a wrapper")
+		return nil, errors.New("RIMOKON_E2E_BEAM must be the actual Go executable, not a wrapper")
 	}
 	info, err := buildinfo.Read(f)
-	if err != nil || info.Path != "github.com/eyadsibai/beam-tv/core/cmd/beam" {
+	if err != nil || info.Path != "github.com/eyadsibai/rimokon/core/cmd/rimokon" {
 		f.Close()
-		return nil, errors.New("BEAM_E2E_BEAM must contain the standalone Beam Go command")
+		return nil, errors.New("RIMOKON_E2E_BEAM must contain the standalone Beam Go command")
 	}
 	return f, nil
 }

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const checkFixture = "BEAM_SIMTEST_CHECK_FIXTURE"
+const checkFixture = "RIMOKON_SIMTEST_CHECK_FIXTURE"
 
 type checkProbe struct{}
 
@@ -68,7 +68,7 @@ func TestCheckRetiredSimulator(t *testing.T) {
 			if tc.withoutPython {
 				launcher = ""
 			}
-			cmd.Env = append(os.Environ(), checkFixture+"=1", "BEAM_PYTHON_SIM="+launcher)
+			cmd.Env = append(os.Environ(), checkFixture+"=1", "RIMOKON_PYTHON_SIM="+launcher)
 			out, err := cmd.CombinedOutput()
 			if tc.failure == "" {
 				if err != nil || !strings.Contains(string(out), "Go simulator started") {

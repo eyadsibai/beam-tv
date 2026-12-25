@@ -11,7 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/cast"
+	"github.com/eyadsibai/rimokon/core/internal/sim/cast"
 )
 
 func main() {

@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/dbus"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dbus"
 )
 
 func TestCast_AServiceHomeRunsThePackagedLauncher(t *testing.T) {

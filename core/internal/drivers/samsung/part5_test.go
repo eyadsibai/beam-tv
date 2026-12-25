@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
 // The driver beam opened is for another TV: living, at an address nothing answers on.
@@ -183,7 +183,7 @@ func TestPairAtTightensAndNotesTheTokens(t *testing.T) {
 			t.Errorf("%s: %v %v", f, st.Mode(), err)
 		}
 	}
-	if s := beamlog.HideSecrets("16180339 14142135"); s != "a key a key" {
+	if s := rimokonlog.HideSecrets("16180339 14142135"); s != "a key a key" {
 		t.Errorf("said %q", s)
 	}
 }
@@ -218,7 +218,7 @@ func TestARefusalNeverSaysAToken(t *testing.T) {
 			}
 		}
 	}
-	if s := beamlog.HideSecrets("31415926"); s != "a key" { // the fake's refusals carry it as "token"
+	if s := rimokonlog.HideSecrets("31415926"); s != "a key" { // the fake's refusals carry it as "token"
 		t.Errorf("said %q", s)
 	}
 }
@@ -234,7 +234,7 @@ func TestTokensAreNoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if got := beamlog.HideSecrets("22360679 17320508"); got != "a key a key" {
+	if got := rimokonlog.HideSecrets("22360679 17320508"); got != "a key a key" {
 		t.Errorf("said %q", got)
 	}
 }

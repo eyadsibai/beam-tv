@@ -18,8 +18,8 @@ import (
 
 // A viewer can end while the terminal's Ctrl-C is still being dispatched to Beam.
 func TestSignalCaughtAsCommandFinishes(t *testing.T) {
-	const child = "BEAM_TEST_FINISH_SIGNAL"
-	const gate = "BEAM_TEST_FINISH_GATE"
+	const child = "RIMOKON_TEST_FINISH_SIGNAL"
+	const gate = "RIMOKON_TEST_FINISH_GATE"
 	if os.Getenv(child) == "1" {
 		runtime.GOMAXPROCS(1)
 		c := &command{beam: &beam{stdout: io.Discard, stderr: io.Discard}}

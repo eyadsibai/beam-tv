@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // HTTP is what a simulator's own tests ask it with: each request on a new connection. Go's

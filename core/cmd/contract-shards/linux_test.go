@@ -25,18 +25,18 @@ func TestLinuxOtherContractShard(t *testing.T) {
 	script := "#!" + shell + "\n" +
 		"case $1 in\n" +
 		"list) printf '%s\\n' " + strings.Join([]string{rootPackage, rootPackage + "/apps", rootPackage + "/caster", rootPackage + "/castlauncher", rootPackage + "/new"}, " ") + " ;;\n" +
-		"test) printf '%s\\n' \"$@\" > \"$BEAM_TEST_SHARD_LOG\"; exit \"$BEAM_TEST_SHARD_EXIT\" ;;\n" +
+		"test) printf '%s\\n' \"$@\" > \"$RIMOKON_TEST_SHARD_LOG\"; exit \"$RIMOKON_TEST_SHARD_EXIT\" ;;\n" +
 		"*) exit 9 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("BEAM_TEST_SHARD_LOG", log)
-	t.Setenv("BEAM_TEST_SHARD_EXIT", "0")
-	t.Setenv("BEAM_BIN", filepath.Join(dir, "beam"))
-	t.Setenv("BEAM_CONTRACT_STRICT", "1")
-	t.Setenv("BEAM_TEST_OWN_NETWORK", "1")
-	t.Setenv("BEAM_TEST_ONE_LOOPBACK", "")
+	t.Setenv("RIMOKON_TEST_SHARD_LOG", log)
+	t.Setenv("RIMOKON_TEST_SHARD_EXIT", "0")
+	t.Setenv("RIMOKON_BIN", filepath.Join(dir, "beam"))
+	t.Setenv("RIMOKON_CONTRACT_STRICT", "1")
+	t.Setenv("RIMOKON_TEST_OWN_NETWORK", "1")
+	t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "")
 	if err := run([]string{"linux", "run", "normal", "other"}); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestLinuxOtherContractShard(t *testing.T) {
 		t.Fatalf("other runner Go invocation = %q (%v), want %v", got, err, want)
 	}
 
-	t.Setenv("BEAM_TEST_SHARD_EXIT", "7")
+	t.Setenv("RIMOKON_TEST_SHARD_EXIT", "7")
 	var failed *exec.ExitError
 	if err := run([]string{"linux", "run", "normal", "other"}); !errors.As(err, &failed) || failed.ExitCode() != 7 {
 		t.Fatalf("failed contract tests did not fail the shard: %v", err)
@@ -198,31 +198,31 @@ func TestLinuxCasterShardRunsEachDiscoveredTestExactlyOnce(t *testing.T) {
 	}
 	script := "#!" + shell + "\n" +
 		"if [ \"$3\" = '-list' ]; then\n" +
-		"  printf '%s\\n' \"$@\" > \"$BEAM_TEST_SHARD_DISCOVER_LOG\"\n" +
-		"  [ \"$BEAM_TEST_SHARD_LIST_EXIT\" = 0 ] || exit \"$BEAM_TEST_SHARD_LIST_EXIT\"\n" +
-		"  " + cat + " \"$BEAM_TEST_SHARD_INVENTORY\"\n" +
+		"  printf '%s\\n' \"$@\" > \"$RIMOKON_TEST_SHARD_DISCOVER_LOG\"\n" +
+		"  [ \"$RIMOKON_TEST_SHARD_LIST_EXIT\" = 0 ] || exit \"$RIMOKON_TEST_SHARD_LIST_EXIT\"\n" +
+		"  " + cat + " \"$RIMOKON_TEST_SHARD_INVENTORY\"\n" +
 		"else\n" +
-		"  printf '%s\\n' \"$@\" > \"$BEAM_TEST_SHARD_LOG\"\n" +
-		"  exit \"$BEAM_TEST_SHARD_EXIT\"\nfi\n"
+		"  printf '%s\\n' \"$@\" > \"$RIMOKON_TEST_SHARD_LOG\"\n" +
+		"  exit \"$RIMOKON_TEST_SHARD_EXIT\"\nfi\n"
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("BEAM_TEST_SHARD_DISCOVER_LOG", discoverLog)
-	t.Setenv("BEAM_TEST_SHARD_INVENTORY", filepath.Join(dir, "inventory"))
-	t.Setenv("BEAM_TEST_SHARD_LOG", runLog)
-	t.Setenv("BEAM_TEST_SHARD_LIST_EXIT", "0")
-	t.Setenv("BEAM_TEST_SHARD_EXIT", "0")
-	t.Setenv("BEAM_CONTRACT_STRICT", "1")
-	t.Setenv("BEAM_TEST_OWN_NETWORK", "1")
+	t.Setenv("RIMOKON_TEST_SHARD_DISCOVER_LOG", discoverLog)
+	t.Setenv("RIMOKON_TEST_SHARD_INVENTORY", filepath.Join(dir, "inventory"))
+	t.Setenv("RIMOKON_TEST_SHARD_LOG", runLog)
+	t.Setenv("RIMOKON_TEST_SHARD_LIST_EXIT", "0")
+	t.Setenv("RIMOKON_TEST_SHARD_EXIT", "0")
+	t.Setenv("RIMOKON_CONTRACT_STRICT", "1")
+	t.Setenv("RIMOKON_TEST_OWN_NETWORK", "1")
 	for _, mode := range []string{"normal", "loopback"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Setenv("BEAM_BIN", filepath.Join(dir, "rimokon"))
-			t.Setenv("BEAM_TEST_ONE_LOOPBACK", "")
+			t.Setenv("RIMOKON_BIN", filepath.Join(dir, "rimokon"))
+			t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "")
 			wantFlags := []string{"test", "-count=1", "-v"}
 			if mode == "loopback" {
-				t.Setenv("BEAM_BIN", "") // source-built mode remains available
-				t.Setenv("BEAM_TEST_ONE_LOOPBACK", "1")
+				t.Setenv("RIMOKON_BIN", "") // source-built mode remains available
+				t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "1")
 				wantFlags = append(wantFlags, "-timeout", "40m")
 			}
 			seen := make(map[string]int, len(names))
@@ -265,14 +265,14 @@ func TestLinuxCasterShardRunsEachDiscoveredTestExactlyOnce(t *testing.T) {
 			if err := os.Remove(runLog); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("BEAM_TEST_SHARD_LIST_EXIT", "9")
+			t.Setenv("RIMOKON_TEST_SHARD_LIST_EXIT", "9")
 			if err := run([]string{"linux", "run", mode, "caster-1"}); err == nil {
 				t.Fatal("failed Go test listing reported success")
 			}
 			if _, err := os.Stat(runLog); !os.IsNotExist(err) {
 				t.Error("failed discovery still executed tests")
 			}
-			t.Setenv("BEAM_TEST_SHARD_LIST_EXIT", "0")
+			t.Setenv("RIMOKON_TEST_SHARD_LIST_EXIT", "0")
 			inventory := filepath.Join(dir, "inventory")
 			if err := os.WriteFile(inventory, []byte(list+"TestMalformed name\n"), 0600); err != nil {
 				t.Fatal(err)
@@ -286,7 +286,7 @@ func TestLinuxCasterShardRunsEachDiscoveredTestExactlyOnce(t *testing.T) {
 			if err := os.WriteFile(inventory, []byte(list), 0600); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("BEAM_TEST_SHARD_EXIT", "7")
+			t.Setenv("RIMOKON_TEST_SHARD_EXIT", "7")
 			var failed *exec.ExitError
 			if err := run([]string{"linux", "run", mode, "caster-1"}); !errors.As(err, &failed) || failed.ExitCode() != 7 {
 				t.Fatalf("failed Go test lost its exit: %v", err)
@@ -297,18 +297,18 @@ func TestLinuxCasterShardRunsEachDiscoveredTestExactlyOnce(t *testing.T) {
 
 func TestLinuxContractShardRequiresCorrectModeAndSeal(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("BEAM_CONTRACT_STRICT", "1")
-	t.Setenv("BEAM_TEST_OWN_NETWORK", "1")
-	t.Setenv("BEAM_TEST_ONE_LOOPBACK", "")
-	t.Setenv("BEAM_BIN", "/fixture/rimokon")
+	t.Setenv("RIMOKON_CONTRACT_STRICT", "1")
+	t.Setenv("RIMOKON_TEST_OWN_NETWORK", "1")
+	t.Setenv("RIMOKON_TEST_ONE_LOOPBACK", "")
+	t.Setenv("RIMOKON_BIN", "/fixture/rimokon")
 	for _, tc := range []struct {
 		mode, variable, value, want string
 	}{
-		{"normal", "BEAM_CONTRACT_STRICT", "0", "BEAM_CONTRACT_STRICT"},
-		{"normal", "BEAM_TEST_OWN_NETWORK", "0", "BEAM_TEST_OWN_NETWORK"},
-		{"normal", "BEAM_BIN", "", "absolute path"},
-		{"normal", "BEAM_TEST_ONE_LOOPBACK", "1", "disagrees"},
-		{"loopback", "BEAM_TEST_ONE_LOOPBACK", "", "disagrees"},
+		{"normal", "RIMOKON_CONTRACT_STRICT", "0", "RIMOKON_CONTRACT_STRICT"},
+		{"normal", "RIMOKON_TEST_OWN_NETWORK", "0", "RIMOKON_TEST_OWN_NETWORK"},
+		{"normal", "RIMOKON_BIN", "", "absolute path"},
+		{"normal", "RIMOKON_TEST_ONE_LOOPBACK", "1", "disagrees"},
+		{"loopback", "RIMOKON_TEST_ONE_LOOPBACK", "", "disagrees"},
 	} {
 		t.Run(tc.mode+"/"+tc.variable, func(t *testing.T) {
 			t.Setenv(tc.variable, tc.value)

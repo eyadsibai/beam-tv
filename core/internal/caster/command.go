@@ -20,12 +20,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/naming"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/runtime"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
 
 //go:embed usage.txt
@@ -60,10 +60,10 @@ func Main(args []string, library Library, play func(s *Service, stateDir string)
 			word = args[0]
 		}
 	}
-	tool := beamlog.StartTool("cast", word)
+	tool := rimokonlog.StartTool("cast", word)
 	c := &command{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
 	if err := c.run(args, play); err != nil {
-		fmt.Fprintf(os.Stderr, "cast: %s\n", beamlog.HideSecrets(err.Error()))
+		fmt.Fprintf(os.Stderr, "cast: %s\n", rimokonlog.HideSecrets(err.Error()))
 		code := 1
 		var legacy config.LegacyConfig
 		if errors.As(err, &legacy) {

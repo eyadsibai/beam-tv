@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // An Android TV says which it is by the MAC address in its certificate, read at its pairing

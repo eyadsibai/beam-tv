@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // A TV on cable and Wi-Fi has two addresses on one network, and may answer a search from one

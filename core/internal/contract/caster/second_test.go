@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/sim/simkit"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Paused, cast status goes to the TV's second as soon as the TV says it's paused, if that's one

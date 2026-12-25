@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	castsim "github.com/eyadsibai/beam-tv/core/internal/sim/cast"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
 )
 
 // The guide uses the public beam command with an implicit play operation

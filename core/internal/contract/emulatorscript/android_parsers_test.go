@@ -20,7 +20,7 @@ func parserFixture(t *testing.T) *shellFixture {
 	t.Helper()
 	f := fixture(t, "android-tv-emulator")
 	parserEnvironment(f)
-	f.env["BEAM_ATV_CACHE"] = f.dir + "/cache"
+	f.env["RIMOKON_ATV_CACHE"] = f.dir + "/cache"
 	return f
 }
 
@@ -42,7 +42,7 @@ func parserEnvironment(f *shellFixture) {
 func parserCleanup(t *testing.T, f *shellFixture) {
 	t.Helper()
 	f.absent(f.dir + "/python-called")
-	cache := f.env["BEAM_ATV_CACHE"]
+	cache := f.env["RIMOKON_ATV_CACHE"]
 	if !filepath.IsAbs(cache) {
 		cache = filepath.Join(f.root, cache)
 	}
@@ -152,7 +152,7 @@ func TestAndroidNixToolsReadsPinnedFlakeWithoutPython(t *testing.T) {
 	contains(t, args, "https://github.com/NixOS/nixpkgs/archive/"+locked.Rev+".tar.gz")
 	contains(t, args, `sha256 = "`+locked.NarHash+`"`)
 	for _, kind := range []string{"emulator", "platform-tools"} {
-		got, err := os.Readlink(f.env["BEAM_ATV_CACHE"] + "/sdk/" + kind)
+		got, err := os.Readlink(f.env["RIMOKON_ATV_CACHE"] + "/sdk/" + kind)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +187,7 @@ func TestAndroidPairDumpPreservesOneViewPriorityAndCharacterRuns(t *testing.T) {
 
 func TestAndroidHelperBuildFailureDoesNotDownloadOrLeavePartialBinary(t *testing.T) {
 	f := parserFixture(t)
-	f.env["BEAM_ATV_NO_NIX"] = "1"
+	f.env["RIMOKON_ATV_NO_NIX"] = "1"
 	f.fake(f.bin+"/go", `while [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; echo partial > "$1"; exit 2; fi; shift; done; exit 2`)
 	f.fake(f.bin+"/curl", `echo called > "$HOME/curl-called"; exit 99`)
 	r := f.run("setup")
@@ -210,7 +210,7 @@ func TestAndroidInvalidNixPinFallsBackToMockGooglePackages(t *testing.T) {
 			archive := sdkArchive("fixture.zip", sha, "4", "", "")
 			f.write(f.dir+"/catalogue.xml", "<repository>"+sdkPackage("emulator", "<major>1</major>", "", archive)+sdkPackage("platform-tools", "<major>1</major>", "", archive)+"</repository>", 0o600)
 			f.fake(f.bin+"/curl", `for a; do [ "$prev" = -o ] && { echo zip >"$a"; exit 0; }; prev=$a; done; cat "$HOME/catalogue.xml"`)
-			f.fake(f.bin+"/unzip", `if [ -x "$BEAM_ATV_CACHE/sdk/emulator/emulator" ]; then
+			f.fake(f.bin+"/unzip", `if [ -x "$RIMOKON_ATV_CACHE/sdk/emulator/emulator" ]; then
 			 mkdir -p "$5/platform-tools"; printf '#!/bin/sh\nexit 91\n' > "$5/platform-tools/adb"; chmod +x "$5/platform-tools/adb"
 			else
 			 mkdir -p "$5/emulator"; printf '#!/bin/sh\nexit 91\n' > "$5/emulator/emulator"; chmod +x "$5/emulator/emulator"
@@ -234,11 +234,11 @@ func TestAndroidHelperReusesBuildWithinRunAndCleansRelativeCache(t *testing.T) {
 	}
 	f.env["REAL_GO"] = goPath
 	f.fake(f.bin+"/go", `printf '%s|%s|%s\n' "$GOPROXY" "$GOTOOLCHAIN" "$GOWORK" >> "$HOME/go-calls"; exec "$REAL_GO" "$@"`)
-	relative, err := filepath.Rel(f.root, f.env["BEAM_ATV_CACHE"])
+	relative, err := filepath.Rel(f.root, f.env["RIMOKON_ATV_CACHE"])
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.env["BEAM_ATV_CACHE"] = relative
+	f.env["RIMOKON_ATV_CACHE"] = relative
 	f.write(f.dir+"/dump", `<node text="AB12CD"/>`, 0o600)
 	r := f.source(`ensure_helper; code_in_dump < "$HOME/dump"; code_in_dump < "$HOME/dump"`)
 	r.success(t)

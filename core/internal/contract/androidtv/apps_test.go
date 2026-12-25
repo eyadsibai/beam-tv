@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 )
 
 // playStoreHint ends what beam says of an app the TV couldn't open by its package.

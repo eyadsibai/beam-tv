@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 var lgApps = []Listed{{"netflix", "Netflix"}, {"youtube.leanback.v4", "YouTube"}, {"net.mbc.shahid-lgapp", "Shahid"},

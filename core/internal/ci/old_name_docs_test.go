@@ -29,7 +29,7 @@ var oldNameDocuments = []struct{ file, why string }{
 	{"packaging/aur/README.md", "until the packages have the new name (#734)"},
 	{".github/pull_request_template.md", "until the repository has the new address (#737)"},
 	{"core/DRIVERS.md", "until the code has the new name (#737): it quotes the code"},
-	{"core/cmd/beam-e2e-real/README.md", "until the code has the new name (#737): it quotes the code"},
+	{"core/cmd/rimokon-e2e-real/README.md", "until the code has the new name (#737): it quotes the code"},
 	{"core/internal/dlna/testdata/mime-python314.md", "history: where a test's data came from"},
 	{"core/internal/sim/cast/testdata/provenance.md", "history: where a test's data came from"},
 	{"core/internal/shared/apps/ucdgen/README.md", "until the code has the new name (#737): the module's path"},
@@ -97,10 +97,10 @@ var oldNamePhrases = []struct{ file, words, why string }{
 	{"docs/using-beam.md", "(?m)^2026\\S+ beam (INFO|ERROR)|`beam`, `beam-core`", "what the log calls the program"},
 	{"docs/using-beam.md", `beam-sleep-\*`, "the sleep timer's units: a timer set before an update must still be found"},
 	{"extension/README.md", `'beam_send'`, "the bookmarklet's window, as people have it saved"},
-	{"CONTRIBUTING.md", `"beam-core"|beamlog|BeamLog`, "names in the code"},
-	{"CONTRIBUTING.md", "core/cmd/beam|\\./cmd/beam|cmd/beam-e2e-real|core/internal/contract/beam|`Beam/`", "folders in the code"},
-	{"docs/testing-on-a-real-tv.md", `cmd/beam\b`, "folders in the code"},
-	{"", `beam-e2e-real|beam_e2e_real`, "the real-TV checks' program and build tag"},
+	{"CONTRIBUTING.md", `"beam-core"|rimokonlog|BeamLog`, "names in the code"},
+	{"CONTRIBUTING.md", "core/cmd/rimokon|\\./cmd/rimokon|cmd/rimokon-e2e-real|core/internal/contract/rimokon|`Beam/`", "folders in the code"},
+	{"docs/testing-on-a-real-tv.md", `cmd/rimokon\b`, "folders in the code"},
+	{"", `rimokon-e2e-real|rimokon_e2e_real`, "the real-TV checks' program and build tag"},
 	{"CONTRIBUTING.md", "`\\.local/bin/beam`", "the file install.sh builds"},
 	{"docs/install.md", "`\\.local/bin/beam`", "the file install.sh builds, which people have linked to"},
 	{"CONTRIBUTING.md", `bash-completion/completions/beam`, "the completions' file name"},
@@ -108,7 +108,7 @@ var oldNamePhrases = []struct{ file, words, why string }{
 	{"CONTRIBUTING.md", `checks\.x86_64-linux\.beam-tv|beam-darwin-dlna`, "Nix checks keep their names"},
 	{"CONTRIBUTING.md", `beam-tv-emulator|beam-atv-emulator`, "the emulators' folders"},
 	{"CONTRIBUTING.md", `BEAM_NO_DISCOVERY`, "settings of the tests, which read only these names"},
-	{"", `BEAM_(BIN|CONTRACT_|TEST_|E2E_|EMU_|EMULATOR_|ATV_|ANDROID_)[A-Z_]*\*?`, "settings of the tests, which read only these names"},
+	{"", `RIMOKON_(BIN|CONTRACT_|TEST_|E2E_|EMU_|EMULATOR_|ATV_|ANDROID_)[A-Z_]*\*?`, "settings of the tests, which read only these names"},
 }
 
 // oldNameProblems is every line of the documents that says Beam without being allowed to, and

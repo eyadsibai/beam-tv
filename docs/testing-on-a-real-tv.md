@@ -1,6 +1,6 @@
 # Testing Rimokon on a real TV
 
-Most of Rimokon can be checked on your own TV by a program, `beam-e2e-real`. It saves the TV's state first, puts it back after each check, and says what passed. This page says how to run it, then lists what only a person can check: what you see and hear, the TV's own prompts, and the apps.
+Most of Rimokon can be checked on your own TV by a program, `rimokon-e2e-real`. It saves the TV's state first, puts it back after each check, and says what passed. This page says how to run it, then lists what only a person can check: what you see and hear, the TV's own prompts, and the apps.
 
 Run these only on a TV and speakers you may change. Other people in the room will see and hear the tests.
 
@@ -9,13 +9,13 @@ Run these only on a TV and speakers you may change. Other people in the room wil
 Build the runner from a source checkout. It is a test tool, not part of Rimokon:
 
 ```sh
-go -C core build -tags beam_e2e_real -o "$HOME/beam-e2e-real" ./cmd/beam-e2e-real
+go -C core build -tags rimokon_e2e_real -o "$HOME/rimokon-e2e-real" ./cmd/rimokon-e2e-real
 ```
 
 It tests a Rimokon program you name with its full path, and it must be the program itself, not a script that starts it. Either one you built:
 
 ```sh
-go -C core build -o "$HOME/rimokon-under-test" ./cmd/beam
+go -C core build -o "$HOME/rimokon-under-test" ./cmd/rimokon
 RIMOKON="$HOME/rimokon-under-test"
 ```
 
@@ -34,14 +34,14 @@ RIMOKON="$(readlink -f "$(dirname "$RIMOKON")/../lib/rimokon/bin/rimokon")"
 First, a dry run. It reads your config.toml, prints which TV it would test and which checks it would run, and contacts nothing:
 
 ```sh
-BEAM_E2E_GENERIC=1 "$HOME/beam-e2e-real" --dry-run-real-config
+RIMOKON_E2E_GENERIC=1 "$HOME/rimokon-e2e-real" --dry-run-real-config
 ```
 
 Then the real run, with the TV on:
 
 ```sh
-BEAM_E2E_REAL=1 BEAM_E2E_GENERIC=1 BEAM_E2E_BEAM="$RIMOKON" \
-"$HOME/beam-e2e-real"
+RIMOKON_E2E_REAL=1 RIMOKON_E2E_GENERIC=1 RIMOKON_E2E_BEAM="$RIMOKON" \
+"$HOME/rimokon-e2e-real"
 ```
 
 It prints `RUN`, then `PASS`, `FAIL` or `SKIP` (with the reason) for each check, and a summary at the end. After a failed check it puts the TV back and goes on with the next one. It stops early only when it can't put the TV back or the TV stops answering. It exits 1 if any check failed.
@@ -50,27 +50,27 @@ What you can add:
 
 | Setting | What it does |
 |---|---|
-| `BEAM_E2E_HOST=<address>` | The TV to test, by its IP address as saved in your config. Without it, the first LG in your config. |
-| `BEAM_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN), and set a real sleep timer. Needs the TV's MAC saved and an IPv4 address. |
-| `BEAM_E2E_SCREENSHOT=1` | Lets it take screenshots of the TV, and run `rimokon peek`. They stay in its scratch folder, which it removes at the end. |
-| `BEAM_E2E_PUBLIC_YOUTUBE=1` | Lets it play a public YouTube video on the TV, and cast one. These reach YouTube over the internet, and play with sound. |
-| `BEAM_E2E_4K=1` | Also casts a 4K60 YouTube video, which Rimokon converts. It is heavy on this computer. Needs `BEAM_E2E_PUBLIC_YOUTUBE=1`. |
-| `BEAM_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. Needs the TV's Developer Mode token saved (`rimokon devmode fetch` or `rimokon devmode set`). |
-| `BEAM_E2E_RUN=<pattern>` | Only the checks whose names match, as `go test -run` does: `BEAM_E2E_RUN='cast\|notify'`. The dry run lists the names. |
-| `BEAM_E2E_SPEAKER=<name>` | Instead of the TV checks, the Sonos checks, with that saved Sonos. Use it instead of `BEAM_E2E_GENERIC`. Ask whoever owns the speaker first. |
+| `RIMOKON_E2E_HOST=<address>` | The TV to test, by its IP address as saved in your config. Without it, the first LG in your config. |
+| `RIMOKON_E2E_WOL=1` | Lets it turn the TV off and wake it again (Wake-on-LAN), and set a real sleep timer. Needs the TV's MAC saved and an IPv4 address. |
+| `RIMOKON_E2E_SCREENSHOT=1` | Lets it take screenshots of the TV, and run `rimokon peek`. They stay in its scratch folder, which it removes at the end. |
+| `RIMOKON_E2E_PUBLIC_YOUTUBE=1` | Lets it play a public YouTube video on the TV, and cast one. These reach YouTube over the internet, and play with sound. |
+| `RIMOKON_E2E_4K=1` | Also casts a 4K60 YouTube video, which Rimokon converts. It is heavy on this computer. Needs `RIMOKON_E2E_PUBLIC_YOUTUBE=1`. |
+| `RIMOKON_E2E_DEVMODE=1` | Reads LG Developer Mode's time left, without changing it. Needs the TV's Developer Mode token saved (`rimokon devmode fetch` or `rimokon devmode set`). |
+| `RIMOKON_E2E_RUN=<pattern>` | Only the checks whose names match, as `go test -run` does: `RIMOKON_E2E_RUN='cast\|notify'`. The dry run lists the names. |
+| `RIMOKON_E2E_SPEAKER=<name>` | Instead of the TV checks, the Sonos checks, with that saved Sonos. Use it instead of `RIMOKON_E2E_GENERIC`. Ask whoever owns the speaker first. |
 
 The full run, everything allowed:
 
 ```sh
-BEAM_E2E_REAL=1 BEAM_E2E_GENERIC=1 BEAM_E2E_WOL=1 \
-BEAM_E2E_SCREENSHOT=1 BEAM_E2E_PUBLIC_YOUTUBE=1 BEAM_E2E_4K=1 BEAM_E2E_DEVMODE=1 \
-BEAM_E2E_BEAM="$RIMOKON" \
-"$HOME/beam-e2e-real"
+RIMOKON_E2E_REAL=1 RIMOKON_E2E_GENERIC=1 RIMOKON_E2E_WOL=1 \
+RIMOKON_E2E_SCREENSHOT=1 RIMOKON_E2E_PUBLIC_YOUTUBE=1 RIMOKON_E2E_4K=1 RIMOKON_E2E_DEVMODE=1 \
+RIMOKON_E2E_BEAM="$RIMOKON" \
+"$HOME/rimokon-e2e-real"
 ```
 
-Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled, only with `BEAM_E2E_WOL=1` and the TV's MAC saved: if the run stalled, it would turn the TV off), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `rimokon use`, `rimokon web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `rimokon status` and `rimokon tv vol` failing fast, and `rimokon pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`rimokon youtube` and `rimokon tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `rimokon peek` with Ctrl-C, and Developer Mode (with its token saved; without it, that check skips). [The runner's guide](../core/cmd/beam-e2e-real/README.md) has the details.
+Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled, only with `RIMOKON_E2E_WOL=1` and the TV's MAC saved: if the run stalled, it would turn the TV off), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `rimokon use`, `rimokon web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `rimokon status` and `rimokon tv vol` failing fast, and `rimokon pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`rimokon youtube` and `rimokon tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `rimokon peek` with Ctrl-C, and Developer Mode (with its token saved; without it, that check skips). [The runner's guide](../core/cmd/rimokon-e2e-real/README.md) has the details.
 
-To check `cast status` against the TV's own clock, through starts, pauses and seeks, add `BEAM_E2E_RUN=timing`. It casts a silent test video for about 8 minutes, and runs only when you ask for it like this. Name one part to run just that: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks` or `timing_of_seeks_then_pauses`. (`timing_of_seeks` alone runs that last one too.)
+To check `cast status` against the TV's own clock, through starts, pauses and seeks, add `RIMOKON_E2E_RUN=timing`. It casts a silent test video for about 8 minutes, and runs only when you ask for it like this. Name one part to run just that: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks` or `timing_of_seeks_then_pauses`. (`timing_of_seeks` alone runs that last one too.)
 
 The YouTube searches (`nature documentary`, and a made-up word such as `zqx123456789`) go into the TV's YouTube search history. The Arabic notice and the screenshot checks prove Rimokon sent them, not that they look right: see below.
 
@@ -124,7 +124,7 @@ Not tried yet. Record the model and webOS version with the result:
 
 | Do | You should see | Put back |
 |---|---|---|
-| Turn Quick Start+ on in the TV's settings (under General; where depends on the model). Run the automated power checks: `BEAM_E2E_RUN='power_\|after_wake'` with `BEAM_E2E_WOL=1`. Then turn Quick Start+ off and run them again | They pass both ways. With Quick Start+ on, the TV wakes in a few seconds; with it off, it takes longer | Set Quick Start+ back as it was |
+| Turn Quick Start+ on in the TV's settings (under General; where depends on the model). Run the automated power checks: `RIMOKON_E2E_RUN='power_\|after_wake'` with `RIMOKON_E2E_WOL=1`. Then turn Quick Start+ off and run them again | They pass both ways. With Quick Start+ on, the TV wakes in a few seconds; with it off, it takes longer | Set Quick Start+ back as it was |
 | `rimokon tv app netflix`, then `rimokon tv close netflix` | Netflix opens (it may play a trailer, with sound), then the app from before comes back | Nothing |
 | Rename an input on the TV (in its list of inputs) to a name with another input's id in it, such as `my hdmi_2 box` for HDMI 3. Then `rimokon tv input hdmi_2`, then `rimokon tv input box` | `hdmi_2` goes to HDMI 2, not to the renamed input: an exact id wins over a name that contains it. `box` goes to the renamed one | Rename it back; `rimokon tv input <the one before>` |
 | With `rimokon tv pipe` running in a terminal, press volume up, then mute, on the TV's own remote | The TV's volume bar. The pipe prints a line at once for each press, such as `{"volume": 13, "muted": false}` and then `{"volume": 13, "muted": true}`. With the bar's remote open, its volume follows at once, unless a speaker is linked: then the bar keeps showing the speaker's. `rimokon status` shows the new volume and muted | Unmute and set the volume back with the TV's remote; Ctrl-C ends the pipe |
@@ -185,7 +185,7 @@ Linux only, with an LG or Android TV. [The wireless screen guide](wireless-scree
 
 ### A soundbar or a Sonos with a TV
 
-Ask whoever owns the speaker first: these change its volume, and turning the TV off and on can switch a soundbar too. The automated Sonos checks are `BEAM_E2E_SPEAKER=<name>` above.
+Ask whoever owns the speaker first: these change its volume, and turning the TV off and on can switch a soundbar too. The automated Sonos checks are `RIMOKON_E2E_SPEAKER=<name>` above.
 
 | Do | You should hear | Put back |
 |---|---|---|

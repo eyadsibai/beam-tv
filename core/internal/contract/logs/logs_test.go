@@ -6,7 +6,7 @@
 // The Omarchy plugin and the Mac app write to Beam's log through `beam log <part> <level>
 // --stdin`, and people read it with `beam logs`; its line format is what doctor and the bundle
 // read. What is redacted, and how, is the corpus's (tests/redact_corpus.json), which the
-// CLI and beamlog unit tests run in full; here a few of each kind go the whole way.
+// CLI and rimokonlog unit tests run in full; here a few of each kind go the whole way.
 //
 // No command here reaches a TV or a speaker: their tools are tripwires.
 //
@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 func TestMain(m *testing.M) { contract.Main(m, nil) }

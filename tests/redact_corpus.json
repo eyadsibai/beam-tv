@@ -1,5 +1,5 @@
 {
-  "about": "The log's redactor, one table for both: beamlog.Redact (Go) and BeamLog.redact (Swift) must each turn every `in` into its `out`. Change the rules in both, and this, together.",
+  "about": "The log's redactor, one table for both: rimokonlog.Redact (Go) and BeamLog.redact (Swift) must each turn every `in` into its `out`. Change the rules in both, and this, together.",
   "cases": [
     {"in": "plain text stays", "out": "plain text stays"},
     {"in": "the TV at 192.168.1.20 doesn't answer; is it on?", "out": "the TV at 192.168.1.20 doesn't answer; is it on?"},

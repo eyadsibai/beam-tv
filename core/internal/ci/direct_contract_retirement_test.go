@@ -28,7 +28,7 @@ func TestDirectPythonContractStepsRetired(t *testing.T) {
 	}
 	for _, check := range []struct{ job, command string }{
 		{"contract-go", "go run ./cmd/contract-shards linux run normal"},
-		{"contract-one-loopback", "BEAM_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback"},
+		{"contract-one-loopback", "RIMOKON_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback"},
 		{"macos-contract-go", "go run ./cmd/contract-shards run job:${{ strategy.job-index }}/${{ strategy.job-total }}"},
 		{"e2e", "run: tests/e2e/run -v"},
 	} {
@@ -75,7 +75,7 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
         working-directory: core
         env:
           BEAM_NO_DISCOVERY: "1"
-          BEAM_CONTRACT_STRICT: "1"
+          RIMOKON_CONTRACT_STRICT: "1"
         run: |
 `
 	run, valid := strings.CutPrefix(step, header)
@@ -133,7 +133,7 @@ func TestMacRetiredPythonUnitCoverage(t *testing.T) {
 			"        working-directory: core\n" +
 			"        env:\n" +
 			"          BEAM_NO_DISCOVERY: \"1\"\n" +
-			"          BEAM_CONTRACT_STRICT: \"1\"\n" +
+			"          RIMOKON_CONTRACT_STRICT: \"1\"\n" +
 			"        run: |\n          " + strings.Join(commands, "\n          ")
 		wantMacStep(t, string(workflow), job, selected.name, want)
 	}

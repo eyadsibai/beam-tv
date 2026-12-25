@@ -17,7 +17,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // web is the servers a link's media comes from, by address, with what each was asked.

@@ -56,7 +56,7 @@ func (r *runner) need(ok bool, reason string) error {
 		return nil
 	}
 	if r.strict {
-		return errors.New(reason + " (BEAM_CONTRACT_STRICT is set)")
+		return errors.New(reason + " (RIMOKON_CONTRACT_STRICT is set)")
 	}
 	return skipped{reason}
 }
@@ -533,7 +533,7 @@ func sleepTimerAllowed(r *runner) error {
 // canPowerCycle: a generic run turns the TV off only when it may wake it again.
 func (r *runner) canPowerCycle() error {
 	if r.intent.generic && !r.intent.wake {
-		return skipped{"real LG power journeys require BEAM_E2E_WOL=1 to wake the exact saved TV"}
+		return skipped{"real LG power journeys require RIMOKON_E2E_WOL=1 to wake the exact saved TV"}
 	}
 	if r.intent.generic && r.selection.TV.MAC == "" {
 		return skipped{"the TV's MAC isn't saved, so it couldn't be woken again"}

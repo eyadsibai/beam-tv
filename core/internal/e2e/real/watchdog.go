@@ -13,13 +13,13 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
 const (
 	scratchPrefix = "beam-real-e2e-"
-	watchdogName  = "beam-e2e-real-watchdog"
-	watchdogToken = "BEAM_E2E_WATCHDOG_TOKEN"
+	watchdogName  = "rimokon-e2e-real-watchdog"
+	watchdogToken = "RIMOKON_E2E_WATCHDOG_TOKEN"
 	ownerMarker   = ".e2e-cleanup"
 )
 

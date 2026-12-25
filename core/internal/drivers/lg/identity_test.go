@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 )
 
 // An LG TV says which it is by the MAC address of its address in the neighbour table, the one

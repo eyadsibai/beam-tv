@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/eyadsibai/beam-tv/core/internal/contract"
-	"github.com/eyadsibai/beam-tv/core/internal/sim/sonos"
+	"github.com/eyadsibai/rimokon/core/internal/contract"
+	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
 // The expected response text was captured against pinned soco-cli 0.4.82

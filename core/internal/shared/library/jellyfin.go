@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/discover"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/urlopen"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
 
 type jellyfin struct{}
@@ -46,7 +46,7 @@ func (l Library) SignIn(ctx context.Context, user, password string) (*Server, er
 	var random [16]byte
 	rand.Read(random[:])
 	deviceID := hex.EncodeToString(random[:])
-	beamlog.NoteSecret(password)
+	rimokonlog.NoteSecret(password)
 	body := py.Dumps(py.NewObject().Set("Username", user).Set("Pw", password), true)
 	v, err := ask(ctx, l.URL+"/Users/AuthenticateByName", jellyfinAuth("", deviceID), []byte(body), timeout)
 	if err != nil {

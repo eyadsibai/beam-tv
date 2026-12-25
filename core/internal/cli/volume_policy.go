@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // appWithStartupVolume keeps setting and confirming the startup level and

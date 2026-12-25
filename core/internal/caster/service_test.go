@@ -23,7 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/testguard"
 )
 
 // The service and its client are tried as the programs they are: this test binary is cast when
@@ -82,7 +83,8 @@ func TestMain(m *testing.M) {
 			return &pretend{state: "idle", via: "dlna", index: -1}
 		}))
 	}
-	if os.Getenv("BEAM_TEST_PROXIED") == "" { // TestAProxyFromTheEnvironment's, which has one
+	testguard.RefuseOldName()
+	if os.Getenv("RIMOKON_TEST_PROXIED") == "" { // TestAProxyFromTheEnvironment's, which has one
 		proxyOf = func(*http.Request) (*url.URL, error) { return nil, nil } // not the developer's
 	}
 	os.Setenv("BEAM_NO_DISCOVERY", "1")

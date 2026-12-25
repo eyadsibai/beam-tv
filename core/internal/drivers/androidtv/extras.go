@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eyadsibai/beam-tv/core/internal/device"
-	"github.com/eyadsibai/beam-tv/core/internal/drivers/androidtv/remotev2"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/apps"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/beamlog"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/config"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/image"
-	"github.com/eyadsibai/beam-tv/core/internal/shared/textfmt"
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/image"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // What network debugging adds to the remote: the installed apps, opening any of them,
@@ -336,7 +336,7 @@ func (d *Driver) statusPlaying(ctx context.Context) *device.Playing {
 		}
 	}
 	if ctx.Err() == nil {
-		beamlog.LogSafe("beam-core", "DEBUG", "androidtv: status leaves out what plays: "+adbWhy(err), "")
+		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: status leaves out what plays: "+adbWhy(err), "")
 	}
 	return nil
 }
