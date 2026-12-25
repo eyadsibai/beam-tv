@@ -22,6 +22,10 @@ func TestMacPicturesStandIn(t *testing.T) {
 			WakeTarget   *string `json:"wake_target"`
 			Schedule     struct{ At, Command string }
 		}
+		Contextual struct {
+			Mode, Target string
+			Controls     []any
+		}
 	}
 	if err := json.Unmarshal([]byte(r.Out), &status); err != nil || r.Code != 0 {
 		t.Fatalf("status: exit %d, %v: %q", r.Code, err, r.Out)
@@ -31,6 +35,9 @@ func TestMacPicturesStandIn(t *testing.T) {
 	}
 	if status.TV.Schedule.Command == "" || !strings.HasSuffix(status.TV.Schedule.At, ":00Z") {
 		t.Errorf("nothing is coming up: %+v", status.TV.Schedule)
+	}
+	if c := status.Contextual; c.Mode != "basic" || c.Target != status.TV.ID || len(c.Controls) != 0 {
+		t.Errorf("Netflix has the remote's keys %+v", c)
 	}
 	r = h.Run("stand-in", "-t", "="+status.TV.ID, "tv", "pipe", "--target")
 	if !strings.Contains(r.Out, `"ready":true`) || !strings.Contains(r.Out, `"endpoint":"`+status.TV.Endpoint+`"`) {

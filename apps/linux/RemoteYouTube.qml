@@ -94,6 +94,10 @@ QtObject {
   // Outside the results the line is only news: let it go once it's old. Why something
   // failed stays a minute, to be read.
   readonly property Timer ytStatusClear: Timer { interval: youtube.ytFailed ? 60000 : 5000; onTriggered: if (!youtube.ytShown) youtube.ytStatus = "" }
+  // A video or a search on the TV changes what's on it
+  readonly property bool opening: ytPlay.running || ytTv.running
+  onOpeningChanged: svc.videoStarting = opening
+  Component.onDestruction: if (opening) svc.videoStarting = false
   function sayFailed(why) {
     ytFailed = true
     ytStatus = why

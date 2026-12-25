@@ -14,6 +14,7 @@ ColumnLayout {
   readonly property var youtube: remote.youtube
   property alias box: typeBox
   property alias pad: touchpad
+  readonly property bool playsShown: castOn.shown || playbar.shown
 
   visible: remote.tab === "remote" && !remote.speakerMode
   Layout.fillWidth: true
@@ -181,39 +182,69 @@ ColumnLayout {
     font.pixelSize: Style.font.caption
   }
 
-  RemoteResults { remote: tab.remote }
-
-  // ---- over HDMI-CEC, in the touchpad's place: what works, and the TV's input ----
-  ColumnLayout {
-    visible: remote.keysOnly
+  // ---- the touchpad, the results or the CEC note, and what plays under it. That takes its room from
+  // them alone: the keys below stay where they are ----
+  Item {
+    id: middle
     Layout.fillWidth: true
     Layout.fillHeight: true
-    spacing: Style.space(10)
-    Item { Layout.fillHeight: true }
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      wrapMode: Text.Wrap
-      horizontalAlignment: Text.AlignHCenter
-      text: strings.t("remote.cec.hint")   // no glyph in front: it would set the line left to right
-      color: remote.dim
-      font.family: remote.fontFamily
-      font.pixelSize: Style.font.caption
-    }
-    Button {
-      Layout.alignment: Qt.AlignHCenter
-      text: strings.t("remote.cec.input")
-      iconText: "\u{F0379}"
-      tooltipText: strings.t("remote.cec.inputTip")
-      bordered: true
-      foreground: remote.foreground
-      fontFamily: remote.fontFamily
-      onClicked: remote.run(remote.svc.beam(["tv", "input"]))
-    }
-    Item { Layout.fillHeight: true }
-  }
+    Layout.minimumHeight: remote.keysOnly ? cecNote.implicitHeight : Style.space(140)
+    implicitHeight: remote.keysOnly ? cecNote.implicitHeight : youtube.ytShown ? results.implicitHeight : 0
 
-  RemotePad { id: touchpad; remote: tab.remote }
+    Item {
+      id: rest
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: tab.playsShown ? plays.implicitHeight + tab.spacing : 0
+    }
+
+    RemoteResults { id: results; remote: tab.remote; anchors.fill: rest }
+
+    // ---- over HDMI-CEC, in the touchpad's place: what works, and the TV's input ----
+    ColumnLayout {
+      id: cecNote
+      visible: remote.keysOnly
+      anchors.fill: rest
+      spacing: Style.space(10)
+      Item { Layout.fillHeight: true }
+      Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        horizontalAlignment: Text.AlignHCenter
+        text: strings.t("remote.cec.hint")   // no glyph in front: it would set the line left to right
+        color: remote.dim
+        font.family: remote.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+      Button {
+        Layout.alignment: Qt.AlignHCenter
+        text: strings.t("remote.cec.input")
+        iconText: "\u{F0379}"
+        tooltipText: strings.t("remote.cec.inputTip")
+        bordered: true
+        foreground: remote.foreground
+        fontFamily: remote.fontFamily
+        onClicked: remote.run(remote.svc.beam(["tv", "input"]))
+      }
+      Item { Layout.fillHeight: true }
+    }
+
+    RemotePad { id: touchpad; remote: tab.remote; anchors.fill: rest }
+
+    ColumnLayout {
+      id: plays
+      visible: tab.playsShown
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      spacing: tab.spacing
+      RemoteCast { id: castOn; remote: tab.remote; brief: true; Layout.fillWidth: true }
+      RemotePlaybar { id: playbar; remote: tab.remote; Layout.fillWidth: true }
+    }
+  }
 
   // ---- apps: your favourites (apps in config.toml) this TV can open, equal widths, four a row ----
   GridLayout {
@@ -241,8 +272,6 @@ ColumnLayout {
   }
 
   RemoteDpad { remote: tab.remote }
-
-  RemotePlaybar { remote: tab.remote }
 
   RemotePills { remote: tab.remote }
 }

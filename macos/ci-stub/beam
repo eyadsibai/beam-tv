@@ -1,10 +1,18 @@
 #!/bin/sh
-# A stand-in beam for CI screenshots of the app: a living-room LG TV and a Sonos.
+# A stand-in beam for CI screenshots of the app: a living-room LG TV and a Sonos. What's on the TV is
+# the word in /tmp/beamshots/on: youtube, input, or Netflix without one.
 case "$*" in
-  "status --json"*) sed "s/TODAY/$(date -u +%Y-%m-%d)/" <<'JSON'
-{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","app":"netflix","app_name":"Netflix","app_builtin":"","on":true,"volume":18,"muted":false,"endpoint":"192.168.1.10:3001","wake_target":"",
+  "status --json"*)
+    app='"app":"netflix","app_name":"Netflix"' mode=basic controls=
+    case $(cat /tmp/beamshots/on 2>/dev/null) in
+      youtube) app='"app":"youtube.leanback.v4","app_name":"YouTube"' mode=youtube controls='{"action":"search_youtube","enabled":true}' ;;
+      input) app='"app":"com.webos.app.hdmi2","app_name":"HDMI 2"' mode=hdmi controls='{"action":"inputs","enabled":true}' ;;
+    esac
+    sed "s/TODAY/$(date -u +%Y-%m-%d)/; s/\"APP\":\"\"/$app/; s/MODE/$mode/; s/\"CONTROLS\"/$controls/" <<'JSON'
+{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","APP":"","app_builtin":"","on":true,"volume":18,"muted":false,"endpoint":"192.168.1.10:3001","wake_target":"",
        "schedule":{"id":"1","at":"TODAYT23:00:00Z","command":"off"}},
  "sonos":{"host":"192.168.1.20","reachable":true,"volume":34,"muted":false,"playback":"PLAYING"},
+ "contextual":{"mode":"MODE","target":"living_room","route":"tv","controls":["CONTROLS"]},
  "setup":{"configured":true},
  "tvs":[{"id":"living_room","kind":"lg","host":"192.168.1.10","current":true},{"id":"bedroom","kind":"androidtv","host":"192.168.1.11","current":false}],
  "scenes":[{"name":"movie","description":"Movie night"},{"name":"night","description":"Late night"},{"name":"off","description":"Everything off"}]}

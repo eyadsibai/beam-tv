@@ -49,6 +49,7 @@ struct RemoteView: View {
 /// The remote: the Linux remote's layout, keys and touchpad, in a Mac window.
 private struct TVRemoteView: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var caster: Caster
     let menuStore: Store
     @StateObject private var session = RemoteSession()
     @State private var typed = ""
@@ -68,23 +69,24 @@ private struct TVRemoteView: View {
                 DevicePicker(confirmSwitch: true)
                 volume
                 if !store.scenes.isEmpty { scenes }
-                if cec {
-                    cecPanel
-                } else {
-                    typeBox
-                    if !session.ytResults.isEmpty || !session.ytStatus.isEmpty {
+                if !cec { typeBox }
+                // The inputs and what plays take their room from the touchpad alone: the keys below
+                // stay where they are
+                VStack(spacing: 12) {
+                    if cec {
+                        cecPanel
+                    } else if !session.ytResults.isEmpty || !session.ytStatus.isEmpty {
                         youtube
                     } else {
+                        if !store.inputs.isEmpty { inputs }
                         Touchpad(session: session, padOn: $padOn) { typing = false }
-                            .frame(minHeight: 140)
                             .help(padOn ? "" : "Touchpad (c), pointer speed ([ / ])")
                     }
-                    if !store.apps.isEmpty { appsRow }
+                    RemotePlays(session: session)
                 }
+                .frame(minHeight: 140)
+                if !cec && !store.apps.isEmpty { appsRow }
                 dpad
-                if !session.playingTitle.isEmpty {
-                    Text(session.playingTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
                 transport
             }
             .padding(18)
@@ -106,11 +108,12 @@ private struct TVRemoteView: View {
             session.start()
             session.tvKind = store.tvKind
             store.watching += 1
+            caster.watch(true)
             store.refreshApps(force: true)   // picks up a changed BEAM_APPS
             // Keys work the remote until the box is clicked, not the box that macOS focuses first
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil); typing = false }
         }
-        .onDisappear { session.stop(); store.watching -= 1 }
+        .onDisappear { session.stop(); store.watching -= 1; caster.watch(false) }
         .onChange(of: store.tvKind) { kind in session.tvKind = kind }
         .onChange(of: store.audioSnapshotRevision) { _ in session.rebindAudio(to: store.tvAudioTarget) }
     }
@@ -271,7 +274,6 @@ private struct TVRemoteView: View {
             }
             .listStyle(.plain)
         }
-        .frame(minHeight: 140)
     }
 
     private var cecPanel: some View {
@@ -283,7 +285,19 @@ private struct TVRemoteView: View {
                 .help("Switch the TV to this computer's input")
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 140)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The TV's inputs, from the strip's key.
+    private var inputs: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+            ForEach(store.inputs) { input in
+                Button { store.chooseInput(input) } label: {
+                    Text(input.title).lineLimit(1).frame(maxWidth: .infinity)
+                }
+                .help(input.title)
+            }
+        }
     }
 
     /// Your favourites (BEAM_APPS) this TV can open, four a row.
@@ -346,6 +360,17 @@ private struct TVRemoteView: View {
         .frame(height: 184)
     }
 
+    /// The key for what's on the TV, where that's known: YouTube's search, or the TV's inputs.
+    @ViewBuilder
+    private var whatsOnKey: some View {
+        if store.offers("search_youtube") {
+            RoundKey(symbol: "magnifyingglass", help: "Search YouTube (/)", size: 36) { typing = true }
+        } else if store.offers("inputs") {
+            RoundKey(symbol: "cable.connector", help: "Show another of the TV's inputs", size: 36,
+                     emphasized: !store.inputs.isEmpty) { store.toggleInputs() }
+        }
+    }
+
     private var transport: some View {
         HStack {
             KeyPill {
@@ -355,7 +380,8 @@ private struct TVRemoteView: View {
                 RoundKey(symbol: "speaker.plus", help: "TV volume up", flat: true, lit: session.lit == "VOLUMEUP") { session.key("VOLUMEUP") }
                     .overlay { HoldSurface(session: session, key: "VOLUMEUP") }
             }
-            Spacer()
+            // An overlay takes no room: the pills stay where they are
+            Color.clear.frame(maxWidth: .infinity).frame(height: 40).overlay { whatsOnKey }
             KeyPill {
                 RoundKey(symbol: "backward.fill", help: "Rewind", flat: true) { store.tvKey("rew") }
                 RoundKey(symbol: session.paused ? "play.fill" : "pause.fill", help: session.paused ? "Play (Space)" : "Pause (Space)",
@@ -435,6 +461,49 @@ private struct TVRemoteView: View {
 }
 
 // MARK: pieces
+
+/// Under the touchpad: what's cast, and what plays on the TV by its own word. That one is hidden
+/// while an input shows, and while it's the cast itself.
+private struct RemotePlays: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var caster: Caster
+    @ObservedObject var session: RemoteSession
+
+    private var elsewhere: Bool { !caster.status.elsewhere(store.tvID).isEmpty }
+
+    var body: some View {
+        if caster.active || caster.status.failed { cast }
+        if !session.playingTitle.isEmpty && store.strip.mode != "hdmi" && (!caster.active || elsewhere || caster.status.waiting) {
+            Text(session.playingTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    /// A cast on another TV says which, and its buttons are for that TV. It has no bar here: it isn't
+    /// what's on this one.
+    private var cast: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(caster.title).lineLimit(1).truncationMode(.middle)
+                    Text(caster.error.isEmpty ? caster.status.line(on: store.tvID) : caster.error)
+                        .font(.caption).lineLimit(2)
+                        .foregroundStyle(caster.status.failed || !caster.error.isEmpty ? Color.red : Color.secondary)
+                }
+                Spacer(minLength: 0)
+                if caster.active {
+                    button(caster.playing ? "pause.fill" : "play.fill", caster.playing ? "Pause" : "Play", ["toggle"])
+                    if caster.index + 1 < caster.queue.count { button("forward.end.fill", "Next in the queue", ["next"]) }
+                    button("stop.fill", "Stop casting", ["stop"])
+                }
+            }
+            if !elsewhere { CastSeekBar(jump: { caster.control(["seek", String($0)]) }) }
+        }
+    }
+
+    private func button(_ symbol: String, _ help: String, _ args: [String]) -> some View {
+        Button { caster.control(args) } label: { Image(systemName: symbol) }.buttonStyle(.borderless).help(help)
+    }
+}
 
 /// The button underneath retains its normal accessibility action. AppKit
 /// tracks a pointer press through mouse-up even outside the original view.

@@ -292,6 +292,9 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 		}
 		name, host, err := tvTarget(context.Background())
 		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
+			if cmd != "play" && cmd != "add" && c.casting() {
+				return anys(args), opts, nil // it's for the cast that's on, wherever that is (queuePlayer.Do)
+			}
 			// With no address it would play on whichever TV the service has now
 			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
 		}
@@ -304,6 +307,22 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 		}
 	}
 	return anys(args), opts, nil
+}
+
+// casting is whether the service has something on, or a queue that waits. It starts none.
+func (c *command) casting() bool {
+	if c.client == nil {
+		return false
+	}
+	answer, err := c.client.send("status", nil, nil, nil)
+	if err != nil {
+		return false
+	}
+	st := savedQueue(c.client.stateDir)
+	if answer != nil {
+		st = py.AsObject(answer.Get("state"))
+	}
+	return active(text(st.Get("state")))
 }
 
 const wantsTVs = "--to takes the TVs' names, with commas between them: --to living,bedroom"

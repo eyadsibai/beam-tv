@@ -28,9 +28,6 @@ ColumnLayout {
   }
 
   visible: youtube.ytShown
-  Layout.fillWidth: true
-  Layout.fillHeight: true
-  Layout.minimumHeight: Style.space(140)
   spacing: Style.space(6)
 
   RowLayout {
@@ -40,7 +37,8 @@ ColumnLayout {
       textFormat: Text.PlainText
       Layout.fillWidth: true
       elide: Text.ElideRight
-      text: "󰗃  " + youtube.ytQuery
+      text: I18n.marked("󰗃", I18n.apart(youtube.ytQuery))
+      horizontalAlignment: Text.AlignLeft
       color: remote.foreground
       font.family: remote.fontFamily
       font.pixelSize: Style.font.body
@@ -116,6 +114,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             text: ytRow.modelData.title
+            horizontalAlignment: Text.AlignLeft
             color: remote.foreground
             font.family: remote.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -128,9 +127,10 @@ ColumnLayout {
             Layout.fillWidth: true
             text: {
               var v = ytRow.modelData
-              var bits = [v.channel, v.live ? strings.t("remote.yt.live") : results.formatDuration(v.duration), results.formatViews(v.views)]
+              var bits = [I18n.apart(v.channel), v.live ? strings.t("remote.yt.live") : results.formatDuration(v.duration), results.formatViews(v.views)]
               return bits.filter(function(b) { return b }).join(" · ")
             }
+            horizontalAlignment: Text.AlignLeft
             color: ytRow.modelData.live ? remote.urgent : remote.dim
             font.family: remote.fontFamily
             font.pixelSize: Style.font.caption

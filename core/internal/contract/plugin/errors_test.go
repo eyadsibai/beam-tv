@@ -171,7 +171,7 @@ func TestActionError_CastInputHoldsTheLineBreakError(t *testing.T) {
 // A jump the TV refuses (#782) shows in the caster's window. Any other command goes on by itself.
 func TestActionError_ARefusedJumpShows(t *testing.T) {
 	service := appQML(t, "Service")
-	start := indentedBlock(t, service, "  function castCmd(args) {")
+	start := indentedBlock(t, service, "  function castCmd(args, on) {")
 	contains(t, start, `args[0] !== "seek" && args[0] !== "prev"`, "errorHold.stop()", "jumpJob.createObject(")
 	matches(t, start, `\blastError = ""`)
 	job := indentedBlock(t, service, "  Component {\n    id: jumpJob\n")

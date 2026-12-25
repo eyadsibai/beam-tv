@@ -14,8 +14,8 @@ import qs.Rimokon
 // It holds one `beam tv pipe` connection open while shown, so pointer moves
 // don't start a process each (RemotePipe). What's been typed on the TV is RemoteTyping's, and
 // YouTube's searches RemoteYouTube's. What's shown is in RemoteHeader, TvMenu, RemoteTab (with
-// RemotePad, RemoteResults, RemoteDpad, RemotePlaybar and RemotePills), RemoteCastTab and
-// RemoteHelp. The window itself keeps its size, the keys, and which of these is shown.
+// RemotePad, RemoteResults, RemoteDpad, RemotePlaybar and RemotePills), RemoteCastTab, RemoteCast
+// (in both tabs) and RemoteHelp. The window itself keeps its size, the keys, and which of these is shown.
 FloatingWindow {
   id: win
   title: strings.t("remote.windowTitle")
