@@ -76,8 +76,10 @@ const say = () => [$("now").hidden, $("now-state").textContent, $("now-title").t
 showCast({ state: "error", title: "a.mp4", message: "no" });
 showPages({ page: 1, pages: 4, tvs: ["living"] }); console.log(say());
 showPages({ page: 4, pages: 4, tvs: ["living", "<b>"] }); console.log(say());
+showCast({ state: "playing", title: "a.mp4", duration: 60, position: 30 }); console.log(say());
 `).CombinedOutput()
-	want := "false|Presenting|Page 1 of 4|25%|prev- next stop|\nfalse|Presenting|Page 4 of 4|100%|prev next- stop|living · <b>\n"
+	want := "false|Presenting|Page 1 of 4|25%|prev- next stop|\nfalse|Presenting|Page 4 of 4|100%|prev next- stop|living · <b>\n" +
+		"false|Casting|a.mp4|50%|prev toggle next stop|\n"
 	if err != nil || string(out) != want {
 		t.Errorf("%v: the page shows\n%s, want\n%s", err, out, want)
 	}

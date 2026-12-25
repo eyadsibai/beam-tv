@@ -412,8 +412,9 @@ function showCast(c) {
   const why = c.message || "";
   $("now-why").hidden = !why;
   if ($("now-why").textContent !== why) $("now-why").textContent = why;
-  $("now-time").hidden = $("now-bar-box").hidden = failed;
-  $("now-time").textContent = c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
+  $("now-time").hidden = failed;
+  $("now-bar-box").hidden = failed || !!c.live;   // a radio station has no end, and no place to jump to
+  $("now-time").textContent = c.live ? "Live" : c.duration ? `${clock(c.position)} / ${clock(c.duration)}` : clock(c.position);
   $("now-bar").style.width = c.duration ? `${Math.min(100, 100 * c.position / c.duration)}%` : "0";
   $("now-toggle").setAttribute("aria-label", failed ? "Try again" : paused ? "Resume" : "Pause");
   $("now-toggle").querySelector("use").setAttribute("href", casting && !paused ? "#i-pause" : "#i-play");
@@ -423,6 +424,7 @@ function showCast(c) {
   // Nothing's left to stop or line up in a broadcast that failed, and it has one video only
   for (const b of $("now").querySelectorAll("[data-cast]")) {
     const how = b.dataset.cast;
+    b.disabled = false;   // showPages greys them
     b.hidden = how === "resync" ? failed || !group.length : how !== "toggle" && failed && group.length > 0;
   }
   const lines = group.some((t) => t.message) ? group.map((t) => [`${t.name} ${t.state}`, t.message || ""]) :
