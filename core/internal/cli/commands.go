@@ -15,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
@@ -223,6 +224,10 @@ func (c *command) status(ctx context.Context) int {
 		if s.TV == c.tv {
 			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))
 		}
+	}
+	now := time.Now()
+	if next, there := c.comingUp(c.settings, now)[schedule.Selection{Type: "tv", Name: c.tv}]; there {
+		fmt.Fprintf(c.stdout, "next:    %s\n", next.line(now))
 	}
 	if spk, ok := speakerOf(c.spk); ok {
 		fmt.Fprintln(c.stdout, speakerLine(spk.Kind, <-said))

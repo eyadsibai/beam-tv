@@ -160,33 +160,15 @@ type scheduleView struct {
 func (b *beam) showSchedules(rows []schedule.Record, asJSON bool) int {
 	views := make([]scheduleView, 0, len(rows))
 	now := time.Now()
-	settings, settingsErr := config.Settings()
+	settings, err := config.Settings()
+	if err != nil {
+		settings = nil
+	}
 	for _, r := range rows {
-		v := scheduleView{ID: r.ID, Days: r.Rule.Days, Time: r.Rule.Clock, Zone: r.Rule.Zone, State: "disabled", Scene: r.Plan.Scene, LastClaim: r.LastClaim, LastResult: r.LastResult}
-		if r.Enabled {
-			var validationErr error
-			if settingsErr == nil {
-				validationErr = validateSchedule(settings, r.Plan)
-			}
-			switch {
-			case settingsErr != nil:
-				v.State = "settings unavailable"
-			case errors.Is(validationErr, schedule.ErrUnavailable):
-				v.State = "inputs unavailable"
-			case validationErr != nil:
-				v.State = "needs review"
-			default:
-				v.State = "enabled"
-				after := now
-				if after.Before(r.Created) {
-					after = r.Created
-				}
-				if next := r.Rule.Next(after, r.LastClaim); !next.IsZero() {
-					v.Next = next.Format(time.RFC3339)
-				}
-			}
-		} else if r.LastResult == "needs review" {
-			v.State = "needs review"
+		state, next := scheduleState(settings, r, now)
+		v := scheduleView{ID: r.ID, Days: r.Rule.Days, Time: r.Rule.Clock, Zone: r.Rule.Zone, State: state, Scene: r.Plan.Scene, LastClaim: r.LastClaim, LastResult: r.LastResult}
+		if !next.IsZero() {
+			v.Next = next.Format(time.RFC3339)
 		}
 		for _, a := range r.Plan.Actions {
 			target := schedule.Selection{Type: a.Target.Type, Name: a.Target.Name}

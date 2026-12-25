@@ -21,6 +21,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -99,6 +100,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	if notPaired {
 		t.Set("paired", false)
 	}
+	coming := c.comingUp(c.settings, time.Now())
+	setNext := func(o *py.Object, kind, name string) *py.Object { // only when there's one, as most have none
+		if next, there := coming[schedule.Selection{Type: kind, Name: name}]; there {
+			o.Set("schedule", next.object())
+		}
+		return o
+	}
+	setNext(t, "tv", c.tv)
 	if withTarget {
 		var endpoint any
 		if tvStatus.Endpoint != "" {
@@ -124,6 +133,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	speaker := py.NewObject().Set("id", speakerID).Set("kind", spk.Kind).Set("host", spk.Host).
 		Set("reachable", level100 != nil).Set("volume", level100).Set("muted", st.Volume.Muted).
 		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
+	setNext(speaker, "speaker", speakerID)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
@@ -147,9 +157,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			link = v
 		}
 		name := d.Value("name")
-		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
+		tvs = append(tvs, setNext(py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")), "tv", name))
 	}
 	speakers := []any{}
 	for _, n := range snames {

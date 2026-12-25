@@ -251,6 +251,11 @@ func (s Store) List(ctx context.Context) ([]Record, error) {
 	err := s.locked(ctx, func(rows []Record) error { result = rows; return nil })
 	return result, err
 }
+
+// Peek is List for a status, which is asked for every few seconds: it takes no lock. The file is replaced in
+// one go, so what it reads is whole.
+func (s Store) Peek() ([]Record, error) { return s.read() }
+
 func (s Store) Add(ctx context.Context, rule Rule, plan Plan, now time.Time, install func() error) (Record, error) {
 	if _, err := ParseRule(rule.Days, rule.Clock, rule.Zone); err != nil {
 		return Record{}, err
