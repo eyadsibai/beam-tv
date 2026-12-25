@@ -178,10 +178,13 @@ func (d *Driver) tokenFile() (string, error) {
 	if d.host != "" {
 		if _, err := os.Stat(main); errors.Is(err, os.ErrNotExist) {
 			if data, err := os.ReadFile(own(d.host)); err == nil {
-				if err := config.WritePrivate(main, data); err != nil {
+				kept, err := d.keep(main, func() error { return config.WritePrivate(main, data) })
+				if err != nil {
 					return "", fmt.Errorf("can't move the pairing token: %s", osText(err))
 				}
-				os.Remove(own(d.host))
+				if kept {
+					os.Remove(own(d.host))
+				}
 			}
 		}
 	}

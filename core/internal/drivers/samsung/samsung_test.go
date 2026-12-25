@@ -685,6 +685,9 @@ func TestOverrideToken(t *testing.T) {
 	config.WritePrivate(own, []byte("11223344"))
 	t.Setenv("SAMSUNGTV_HOST", "")
 	d.host = "127.0.0.1"
+	if err := os.WriteFile(config.ConfigFile(), []byte(living), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	main := filepath.Join(config.KeysDir(), "living.samsung-token")
 	if f, err := d.tokenFile(); f != main || err != nil || fileExists(own) {
 		t.Errorf("moved: %s, %v, still there %v", f, err, fileExists(own))

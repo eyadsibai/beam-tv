@@ -197,51 +197,120 @@ func newTV(old *Dict, kind, host string) *Dict {
 	return nt
 }
 
-// SaveTVConf remembers what a tool learned about the TV called name, or with "" the current one (a new
-// address, its MAC). With no TV set up yet this one becomes the first; a TV of another kind is left
-// alone. A name matters where one command talks to two TVs, as move does.
-func SaveTVConf(name, kind, host, mac string) error {
+// OpenedTV is a TV as its driver was given it: its line in the settings then, and At, where it answered
+// since when that's another address. What a driver learns is saved for this TV only (LearnTV, KeepKey),
+// whichever is the current one; and not once the line is gone, or is another TV's.
+type OpenedTV struct{ Kind, Name, Host, MAC, At string }
+
+// in is the TV's line in s, nil when it isn't there any more.
+func (o OpenedTV) in(s *Dict) *Dict {
+	_, all := TVs(s)
+	tv := all[o.Name]
+	if tv == nil || tv.Value("kind") != o.Kind || !o.at(tv) {
+		return nil
+	}
+	if now, was := NormMAC(tv.Value("mac")), NormMAC(o.MAC); now != "" && was != "" && now != was {
+		return nil
+	}
+	return tv
+}
+
+// Still says whether the TV's line is there yet.
+func (o OpenedTV) Still() (bool, error) {
+	s, err := Settings()
+	return err == nil && o.in(s) != nil, err
+}
+
+func (o OpenedTV) at(tv *Dict) bool {
+	host := tv.Value("host")
+	return host == o.Host || o.At != "" && host == o.At
+}
+
+// LearnTV saves what a driver learned about its TV: a new address, its MAC address ("" for none). With no
+// TV set up yet, one opened without a name becomes the first.
+func LearnTV(o OpenedTV, host, mac string) error {
 	s, err := Settings()
 	if err != nil {
 		return err
 	}
-	want := ""
-	if names, _ := TVs(s); name != "" && len(names) > 0 {
-		want = "=" + name
+	if tv, _ := o.learned(s, host, mac); tv == nil {
+		return nil // so that the settings aren't locked each time a TV answers
 	}
-	tv, err := ResolveTV(want, s)
-	if err != nil {
-		var le LookupError
-		if errors.As(err, &le) {
-			return nil
+	return changeSettings(func(c *change) error {
+		s, err := c.settings()
+		if err != nil {
+			return err
 		}
-		return err
-	}
-	if tv == nil {
-		if host == "" {
+		tv, first := o.learned(s, host, mac)
+		switch {
+		case tv == nil:
 			return nil
+		case first:
+			if err := c.saveTV(o.Kind, tv); err != nil {
+				return err
+			}
+			return c.save("BEAM_TV", o.Kind)
 		}
-		name = kind // free: there's no TV at all
-		nt := newTV(nil, kind, host)
+		return c.saveTV(o.Name, tv)
+	})
+}
+
+// learned is the TV's line with what was learned, nil when there's nothing to save, and whether it's the
+// first TV of all.
+func (o OpenedTV) learned(s *Dict, host, mac string) (tv *Dict, first bool) {
+	if o.Name == "" {
+		if names, _ := TVs(s); len(names) > 0 || host == "" {
+			return nil, false
+		}
+		tv = newTV(nil, o.Kind, host)
 		if mac != "" {
-			nt.Set("mac", mac)
+			tv.Set("mac", mac)
 		}
-		return saveCurrentTV(name, nt)
+		return tv, true
 	}
-	if tv.Value("kind") != kind {
-		return nil
+	o.At = host
+	was := o.in(s)
+	if was == nil {
+		return nil, false
 	}
-	nt := tv.Copy()
+	if saved, got := NormMAC(was.Value("mac")), NormMAC(mac); o.MAC == "" && saved != "" && got != "" && saved != got {
+		return nil, false // saved meanwhile, and not this TV's
+	}
+	tv = was.Copy()
 	if host != "" {
-		nt.Set("host", host)
+		tv.Set("host", host)
 	}
 	if mac != "" {
-		nt.Set("mac", mac)
+		tv.Set("mac", mac)
 	}
-	if FormatTV(nt) == FormatTV(tv) {
-		return nil
+	if FormatTV(tv) == FormatTV(was) {
+		return nil, false
 	}
-	return saveTV(tv.Value("name"), nt)
+	return tv, false
+}
+
+// KeepKey runs save, which writes a key that the TV gave, while the settings can't change; not when the
+// TV's line is gone or another TV's, whose key it would become: whether it did.
+func KeepKey(o OpenedTV, save func() error) (kept bool, err error) {
+	if unlock, err := lockSettings(); err == nil { // a state folder that can't be written keeps nobody from pairing
+		defer unlock()
+	}
+	s, err := Settings()
+	if err != nil {
+		return false, err
+	}
+	if o.Name != "" && o.in(s) == nil {
+		return false, nil
+	}
+	if o.Name == "" { // its key is under its kind's name, which may be a TV's by now
+		if _, all := TVs(s); all[o.Kind] != nil && !o.at(all[o.Kind]) {
+			return false, nil
+		}
+	}
+	if err := save(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // MoveTV saves the address the TV called name has now: whether it did. It doesn't when the TV isn't one of
@@ -322,9 +391,7 @@ func (c *change) keepsHost(what string, keys ...string) error {
 }
 
 // SaveTVMAC saves the MAC address of the TV of this kind at host on the line named, and on
-// each other line there that may be it, whichever TV is current. (SaveTVConf is about the
-// current one, which $BEAM_TV may still say is the TV before the one a pairing just made
-// current.) A line there that has another MAC address saved is another TV, which had the
+// each other line there that may be it, whichever TV is current. A line there that has another MAC address saved is another TV, which had the
 // address before this one: it's left alone (#252). A read-only config's own mac= wins over
 // the one saved, which goes to the learned file: then it's an error saying what to put
 // there, as tvcommon.set_tv_fields words it.
@@ -455,21 +522,38 @@ var fieldValueRe = regexp.MustCompile(`^[\w.:-]*$`)
 // (a port found again while beam tv adb off runs) can't undo each other. requires, when it
 // isn't "", is a yes/no field the line must still have on, or nothing changes.
 func SetTVFields(kind, name, requires string, fields ...Field) error {
+	_, err := setTVFields(name, requires, func(s *Dict) *Dict {
+		_, all := TVs(s)
+		if tv := all[name]; tv != nil && tv.Value("kind") == kind {
+			return tv
+		}
+		return nil
+	}, fields)
+	return err
+}
+
+// SetOpenedTVFields is SetTVFields for what's learned from the TV while it's used: nothing changes once its
+// line is gone or another TV's. set is whether it was there.
+func SetOpenedTVFields(o OpenedTV, requires string, fields ...Field) (set bool, err error) {
+	return setTVFields(o.Name, requires, o.in, fields)
+}
+
+func setTVFields(name, requires string, line func(*Dict) *Dict, fields []Field) (set bool, err error) {
 	for _, f := range fields {
 		if !fieldValueRe.MatchString(f.Value) {
-			return fmt.Errorf("not a value for %s: %s", f.Key, py.Repr(f.Value))
+			return false, fmt.Errorf("not a value for %s: %s", f.Key, py.Repr(f.Value))
 		}
 	}
-	return changeSettings(func(c *change) error {
+	err = changeSettings(func(c *change) error {
 		s, err := c.settings()
 		if err != nil {
 			return err
 		}
-		_, all := TVs(s)
-		tv := all[name]
-		if tv == nil || tv.Value("kind") != kind || requires != "" && !FlagOn(tv.Value(requires)) {
+		tv := line(s)
+		if tv == nil || requires != "" && !FlagOn(tv.Value(requires)) {
 			return nil
 		}
+		set = true
 		key := TVPrefix + name
 		writable := ConfigWritable()
 		if !writable { // the learned file can't take away (or change) what the config says
@@ -533,6 +617,7 @@ func SetTVFields(kind, name, requires string, fields ...Field) error {
 		}
 		return nil
 	})
+	return set && err == nil, err
 }
 
 // FlagOn says whether a yes/no field on a TV's line (adb=1) is on: set, and not 0, no,

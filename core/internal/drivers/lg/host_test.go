@@ -72,6 +72,18 @@ func ownConfig(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 }
 
+// setUp puts the TV in the settings, as the only one.
+func setUp(t *testing.T, c tvConf) {
+	t.Helper()
+	conf := "[tv." + c.name + "]\nkind = 'lg'\nhost = '" + c.host + "'\n"
+	if c.mac != "" {
+		conf += "mac = '" + c.mac + "'\n"
+	}
+	if err := config.WritePrivate(config.ConfigFile(), []byte(conf)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTheSavedHostThatAnswersIsTakenWithoutMDNS(t *testing.T) {
 	asked := network(t, "10.0.0.7", map[string]string{"10.0.0.7": "aa:bb:cc:dd:ee:ff"})
 	knock = func(host string) bool { return host == "10.0.0.2" }
@@ -131,6 +143,7 @@ func TestAKeyPairedThroughLGTVHostIsMovedOnceTheTVIsSetUp(t *testing.T) {
 	}
 	t.Setenv("LGTV_HOST", "")
 	c.host = "10.0.0.9"
+	setUp(t, c)
 	own, err := c.keyFile()
 	if err != nil || filepath.Base(own) != "living.lg-client-key" {
 		t.Fatalf("keyFile = %q, %v", own, err)

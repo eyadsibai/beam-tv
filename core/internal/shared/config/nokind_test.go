@@ -45,7 +45,7 @@ func TestSavingATVWithoutAKindDoesntAddIt(t *testing.T) {
 		save  func() error
 		after string
 	}{
-		"a new address and its MAC": {func() error { return SaveTVConf("", "lg", "192.0.2.10", "aa") }, strings.Replace(den, ".9'\n", ".10'\nmac = 'aa'\n", 1)},
+		"a new address and its MAC": {func() error { return LearnTV(OpenedTV{Kind: "lg", Name: "den", Host: "192.0.2.9"}, "192.0.2.10", "aa") }, strings.Replace(den, ".9'\n", ".10'\nmac = 'aa'\n", 1)},
 		"its MAC":                   {func() error { return SaveTVMAC("den", "lg", "192.0.2.9", "aa") }, den + "mac = 'aa'\n"},
 		"a field":                   {func() error { return SetTVFields("lg", "den", "", Field{"adb", "1"}) }, den + "adb = true\n"},
 		"a speaker":                 {func() error { return LinkSpeaker("den", "arc") }, den + "speaker = 'arc'\n"},
@@ -111,7 +111,7 @@ func TestLearningOfATVWithoutAKind(t *testing.T) {
 	if ConfigWritable() {
 		t.Skip("root writes what's read-only")
 	}
-	if err := SaveTVConf("", "lg", "192.0.2.9", "aa"); err != nil {
+	if err := LearnTV(OpenedTV{Kind: "lg", Name: "den", Host: "192.0.2.9"}, "192.0.2.9", "aa"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Settings()

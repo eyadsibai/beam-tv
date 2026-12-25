@@ -110,8 +110,12 @@ func (c tvConf) saveDevmodeToken(tok string) error {
 	if !tokenRe.MatchString(tok) {
 		return errors.New("that doesn't look like an LG Developer Mode sessionToken")
 	}
-	if err := config.WritePrivate(c.devmodeFile(), []byte(tok+"\n")); err != nil {
+	kept, err := c.keep(c.devmodeFile(), "", func() error { return config.WritePrivate(c.devmodeFile(), []byte(tok+"\n")) })
+	if err != nil {
 		return errors.New(oserr(err, c.devmodeFile()))
+	}
+	if !kept {
+		return errGone
 	}
 	return nil
 }

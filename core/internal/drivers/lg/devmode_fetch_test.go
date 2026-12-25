@@ -88,6 +88,8 @@ esac
 			c := tvConf{name: "selected", host: tc.host}
 			if tc.host == "" {
 				c.name = ""
+			} else {
+				setUp(t, c)
 			}
 			file := c.devmodeFile()
 			if tc.existingToken != "" {

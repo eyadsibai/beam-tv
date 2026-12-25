@@ -103,10 +103,16 @@ func (d *Driver) pairAt(ctx context.Context, addr string, out io.Writer) (string
 	if at.name, err = config.AdoptTV("samsung", addr, d.name); err != nil {
 		return "", device.Errorf(device.ErrCantDo, "can't save the TV in Rimokon's settings: "+osText(err))
 	}
-	if err := place(tmp, at.mainToken(), addr, identity(in.dev), paired); err != nil {
+	at.mac = "" // d's; the one saved for the TV that's paired is
+	if s, err := config.Settings(); err == nil {
+		if _, all := config.TVs(s); all[at.name] != nil {
+			at.mac = all[at.name].Value("mac")
+		}
+	}
+	if err := at.place(tmp, at.mainToken(), addr, identity(in.dev), paired); err != nil {
 		return "", err
 	}
-	os.Setenv("BEAM_TV", at.name) // the TV this run, and remember, work on
+	os.Setenv("BEAM_TV", at.name) // the TV this run works on from here
 	at.remember(in.dev)
 	return pairedLine(paired) + stillPicks(at.name), nil
 }
@@ -134,7 +140,7 @@ func (d *Driver) pairInto(ctx context.Context, h, token string, dev *jsonv.Objec
 		return false, err
 	}
 	defer os.Remove(tmp)
-	return paired, place(tmp, token, h, identity(dev), paired)
+	return paired, d.place(tmp, token, h, identity(dev), paired)
 }
 
 // pairTemp pairs, saving the token the TV issues to a new file beside token, for place (the
@@ -179,15 +185,21 @@ func (d *Driver) pairTemp(ctx context.Context, token string, out io.Writer) (tmp
 
 // place makes tmp the TV's token file; a TV that let Beam in without a token (not paired)
 // has none from then on: the old one goes, or it'd be sent on.
-func place(tmp, token, h, tv string, paired bool) error {
-	var err error
-	if paired {
-		err = os.Rename(tmp, token)
-	} else if err = os.Remove(token); errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
+func (d *Driver) place(tmp, token, h, tv string, paired bool) error {
+	kept, err := d.keep(token, func() error {
+		if paired {
+			return os.Rename(tmp, token)
+		}
+		if err := os.Remove(token); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return device.Errorf(device.ErrCantDo, "can't save the TV's token: "+osText(err))
+	}
+	if !kept {
+		return errGone
 	}
 	if paired {
 		pair.Taken(token)
