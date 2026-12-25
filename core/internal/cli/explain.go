@@ -10,7 +10,6 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
-	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const explainHelp = `rimokon explain [--json] <command...>
@@ -192,8 +191,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if o == opDevmode && b.wantTV == "" && len(rest) > 0 && rest[0] == "renew" {
 		names, tvs := config.TVs(s)
 		for _, name := range names {
-			if candidate := tvs[name]; candidate.Value("kind") == "lg" {
-				plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, candidate, "renewal_candidate", "lg"))
+			candidate := tvs[name]
+			if kind := candidate.Value("kind"); device.About(kind).DevMode {
+				plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, candidate, "renewal_candidate", kind))
 			}
 		}
 		if len(plan.Targets) > 0 {
@@ -239,7 +239,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		selection = "discovery"
 	}
 	target := planning.TVTarget(snapshot, tv, selection, kind)
-	if o == opDevmode && kind != "lg" {
+	if o == opDevmode && !device.About(kind).DevMode {
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("Developer Mode is for LG webOS TVs")
@@ -285,11 +285,11 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	switch o {
 	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
 		target.Capability = "supported"
-		if kind == "androidtv" {
-			if is, _ := pair.Paired(kind, ""); is {
-				plan.Incomplete("the Android TV's pairing must be verified at execution")
+		if about := device.About(kind); len(about.SharedKeys) > 0 { // whichever TV it is
+			if is, _ := device.Paired(kind, ""); is {
+				plan.Incomplete("the " + about.Name + "'s pairing must be verified at execution")
 			} else {
-				plan.Incomplete("the Android TV remote needs pairing")
+				plan.Incomplete("the " + about.Name + " remote needs pairing")
 			}
 		}
 	default:

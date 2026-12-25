@@ -39,7 +39,10 @@ import (
 
 func init() {
 	device.Register("androidtv", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true,
-		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField})
+		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField,
+		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM},
+		Moonlight: moonlightPkg, Remote: true, MediaKeys: true, OpensApps: true, SaysApp: true, QuickPipe: true,
+		YouTube: true, NetworkDebugging: true, Players: []string{"com.google.android.apps.mediashell"}})
 }
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.
@@ -139,8 +142,13 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 }
 
 // The client's identity: one for every Android TV.
-func certFile() string { return config.SecretFile("androidtv-cert.pem") }
-func keyFile() string  { return config.SecretFile("androidtv-key.pem") }
+func certFile() string { return config.SecretFile(certPEM) }
+func keyFile() string  { return config.SecretFile(keyPEM) }
+
+const (
+	certPEM = "androidtv-cert.pem"
+	keyPEM  = "androidtv-key.pem"
+)
 
 // tighten makes the keys folder and the identity's files this user's alone, when they
 // were left readable by others (made by hand, or by an old version).

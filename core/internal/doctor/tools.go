@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -154,19 +155,19 @@ func (d *Doctor) checkCEC(r *Report, group, host string) {
 	r.add(group, Fail, "adapter", "you can't open "+strings.Join(paths, ", "), fix)
 }
 
+// canBeScreen says whether a TV can be the wireless screen.
+func canBeScreen(tv *config.Dict) bool { return device.About(tv.Value("kind")).Moonlight != "" }
+
 // checkScreen is about the wireless screen: Linux, an LG or Android TV, Sunshine, and on LG a
 // Developer Mode session.
 func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house, answered map[address]portReply) {
 	tvs := h.tvs
 	skip := func(why string) { r.add("screen", Skip, "wireless screen", why, "") }
-	has := func(kind string) bool {
-		return slices.ContainsFunc(tvs, func(tv *config.Dict) bool { return tv.Value("kind") == kind })
-	}
 	switch {
 	case !d.linux:
 		skip("needs Linux")
 		return
-	case !has("lg") && !has("androidtv"):
+	case !slices.ContainsFunc(tvs, canBeScreen):
 		skip("needs an LG or Android TV")
 		return
 	case !d.which("sunshine"):
@@ -180,7 +181,7 @@ func (d *Doctor) checkScreen(ctx context.Context, r *Report, h house, answered m
 		r.add("screen", Warn, "hyprland", "not installed, so rimokon screen extend and mirror won't work", installhint.Hyprland.Hint())
 	}
 	for _, tv := range tvs {
-		if tv.Value("kind") == "lg" {
+		if device.About(tv.Value("kind")).DevMode {
 			r.Checks = append(r.Checks, DevMode(ctx, tv, d.DevMode))
 		}
 	}

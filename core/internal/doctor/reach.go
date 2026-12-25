@@ -230,7 +230,7 @@ func (d *Doctor) checkSunshinePorts(ctx context.Context, r *Report, tvs []*confi
 	}
 	for _, tv := range tvs {
 		name, host := tv.Value("name"), tv.Value("host")
-		if kind := tv.Value("kind"); kind != "lg" && kind != "androidtv" {
+		if !canBeScreen(tv) {
 			continue
 		}
 		title := "firewall lets " + name + " in"
@@ -329,7 +329,7 @@ func UFWLets(rules, host string, p screen.Ports) bool {
 func (d *Doctor) screensTV(h house) string {
 	var can []string
 	for _, tv := range h.tvs {
-		if kind := tv.Value("kind"); kind == "lg" || kind == "androidtv" {
+		if canBeScreen(tv) {
 			can = append(can, tv.Value("name"))
 		}
 	}

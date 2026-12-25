@@ -193,8 +193,11 @@ func overrideToken(addr string) string {
 	return filepath.Join(config.KeysDir(), "override-"+addrSlug(addr)+".token")
 }
 
+// tokenKey is what the file of a TV's token is called.
+const tokenKey = "token"
+
 // mainToken is the TV's own token file (keys/<tv>.samsung-token).
-func (d *Driver) mainToken() string { return pair.Path("samsung", d.name, "token") }
+func (d *Driver) mainToken() string { return pair.Path("samsung", d.name, tokenKey) }
 
 // addrSlug is an address as part of a file name: anything but letters, digits, dots and
 // dashes made _, no dots at the ends.
