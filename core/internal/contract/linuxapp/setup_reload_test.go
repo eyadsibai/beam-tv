@@ -60,22 +60,36 @@ func (s *smoke) withStatusLabelProbe() {
 	s.withProbes()
 	// Probe the actual visible status label in the scratch copy, without
 	// changing production IPC or making a user-facing test hook.
-	remotePath := filepath.Join(s.app, "RemoteWindow.qml")
-	data, err := os.ReadFile(remotePath)
+	headerPath := filepath.Join(s.app, "RemoteHeader.qml")
+	data, err := os.ReadFile(headerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	needle := `                font.bold: true
-              }
-              Text {
-                textFormat: Text.PlainText
-                Layout.fillWidth: true
-                elide: Text.ElideRight`
+	needle := `        font.bold: true
+      }
+      Text {
+        textFormat: Text.PlainText
+        Layout.fillWidth: true
+        elide: Text.ElideRight`
 	if strings.Count(string(data), needle) != 1 {
 		t.Fatal("missing or ambiguous remote status text")
 	}
-	text := strings.Replace(string(data), needle, strings.Replace(needle, "Text {", "Text {\n                id: testStatusText", 1), 1)
-	text = strings.Replace(text, "  id: win", "  id: win\n  function testStatusLabel() { return testStatusText.text }", 1)
+	text := strings.Replace(string(data), needle, strings.Replace(needle, "Text {", "Text {\n        id: testStatusText", 1), 1)
+	text = strings.Replace(text, "  id: header", "  id: header\n  property alias testStatus: testStatusText.text", 1)
+	if err := os.WriteFile(headerPath, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	remotePath := filepath.Join(s.app, "RemoteWindow.qml")
+	data, err = os.ReadFile(remotePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const headed = "RemoteHeader { remote: win }"
+	if strings.Count(string(data), headed) != 1 {
+		t.Fatal("missing or ambiguous remote header")
+	}
+	text = strings.Replace(string(data), headed, "RemoteHeader { id: testHeader; remote: win }", 1)
+	text = strings.Replace(text, "  id: win", "  id: win\n  function testStatusLabel() { return testHeader.testStatus }", 1)
 	if err := os.WriteFile(remotePath, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}

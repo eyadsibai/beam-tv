@@ -107,8 +107,10 @@ func (d *desktop) set(scheme uint32) {
 // under its middle (every shape painted before it, laid over the window's colour), and the
 // colour of every shape. What a later, solid shape covers isn't seen, so it isn't told.
 const colourProbe = `
-    function testSet(window: string, name: string, value: string): void {
-      (window === "cast" ? casterLoader.item : remoteLoader.item)[name] = JSON.parse(value).is
+    function testSet(window: string, name: string, value: string): void {   // window: remote, cast, or remote.pipe
+      let at = window.split("."), owner = at[0] === "cast" ? casterLoader.item : remoteLoader.item
+      for (let part of at.slice(1)) owner = owner[part]
+      owner[name] = JSON.parse(value).is
     }
     function testColours(): string {
       var out = { texts: [], shapes: [] }
@@ -351,23 +353,23 @@ func TestColoursFollowTheDesktop(t *testing.T) {
 	}
 	both("the remote", "Touchpad")
 
-	s.set("remote", "error", "the TV refused it")
+	s.set("remote.pipe", "error", "the TV refused it")
 	s.set("remote", "speed", 1.5)
 	s.call("testHoldPad")
 	both("an error, on the touchpad", "the TV refused it")
 	s.set("remote", "padOn", false)
-	s.set("remote", "error", "")
+	s.set("remote.pipe", "error", "")
 
-	s.set("remote", "ytQuery", "ferries")
-	s.set("remote", "ytFailed", true)
-	s.set("remote", "ytStatus", "no answer")
+	s.set("remote.youtube", "ytQuery", "ferries")
+	s.set("remote.youtube", "ytFailed", true)
+	s.set("remote.youtube", "ytStatus", "no answer")
 	both("a failed search", "no answer")
-	s.set("remote", "ytFailed", false)
-	s.set("remote", "ytStatus", "")
-	s.set("remote", "ytResults", []map[string]any{{"id": "a", "title": "The Last Crossing", "channel": "Ferries", "duration": 61, "live": false},
+	s.set("remote.youtube", "ytFailed", false)
+	s.set("remote.youtube", "ytStatus", "")
+	s.set("remote.youtube", "ytResults", []map[string]any{{"id": "a", "title": "The Last Crossing", "channel": "Ferries", "duration": 61, "live": false},
 		{"id": "b", "title": "The harbour", "channel": "Ferries", "duration": 0, "live": true}})
 	both("search results", "The harbour")
-	s.set("remote", "ytQuery", "")
+	s.set("remote.youtube", "ytQuery", "")
 
 	s.set("remote", "helpShown", true)
 	both("the keys", "Keys")
@@ -379,9 +381,9 @@ func TestColoursFollowTheDesktop(t *testing.T) {
 	both("casting", "it won't play")
 	s.set("remote", "tab", "remote")
 
-	s.set("remote", "power", "Active Standby")
+	s.set("remote.pipe", "power", "Active Standby")
 	both("the TV off", "Active Standby")
-	s.set("remote", "power", "Active")
+	s.set("remote.pipe", "power", "Active")
 
 	s.call("request", `{"v":1,"id":"q","window":"remote","device":{"type":"tv","name":"bedroom"}}`)
 	both("asked to switch", "Switch")

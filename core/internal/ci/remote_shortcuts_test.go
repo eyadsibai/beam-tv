@@ -16,6 +16,16 @@ func remoteSource(t *testing.T, path string) string {
 	return string(content)
 }
 
+// linuxRemote is the Linux remote's window with the parts of its layout.
+func linuxRemote(t *testing.T) string {
+	t.Helper()
+	var out strings.Builder
+	for _, part := range []string{"Window", "Header", "Tab", "Dpad", "Pills", "CastTab", "Help"} {
+		out.WriteString(remoteSource(t, "apps/linux/Remote"+part+".qml"))
+	}
+	return out.String()
+}
+
 func remoteExpects(t *testing.T, source string, snippets ...string) {
 	t.Helper()
 	for _, snippet := range snippets {
@@ -26,17 +36,17 @@ func remoteExpects(t *testing.T, source string, snippets ...string) {
 }
 
 func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
-	qml := remoteSource(t, "apps/linux/RemoteWindow.qml")
+	qml := linuxRemote(t)
 	remoteExpects(t, qml,
-		`glyph: "󰋽"; tip: win.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: win.toggleHelp()`,
+		`glyph: "󰋽"; tip: remote.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: remote.toggleHelp()`,
 		`if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }`,
-		`else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }`,
-		`.concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])`,
-		`visible: win.tab === "cast" || win.speakerMode
-              iconText: "\u{F0625}"`,
+		`else if (event.text === "i" && pipe.connected && pipe.tvInfo) { win.key("INFO"); event.accepted = true }`,
+		`.concat(pipe.connected && pipe.tvInfo ? [["i", "remote.key.info"]] : [])`,
+		`visible: remote.tab === "cast" || remote.speakerMode
+      iconText: "\u{F0625}"`,
 		`function toggleHelp() {
     leaveTextBox()
-    backspaceDeletes = false
+    typing.backspaceDeletes = false
     helpShown = !helpShown
   }`,
 	)
@@ -57,16 +67,16 @@ func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
 }
 
 func TestRemoteHoverShowsActualShortcuts(t *testing.T) {
-	qml := remoteSource(t, "apps/linux/RemoteWindow.qml")
+	qml := linuxRemote(t)
 	remoteExpects(t, qml,
-		`tip: win.shortcutTip(strings.t("remote.key.up"), "↑")`,
-		`tip: win.shortcutTip(strings.t("remote.key.down"), "↓")`,
-		`tip: win.shortcutTip(strings.t("remote.key.left"), "←")`,
-		`tip: win.shortcutTip(strings.t("remote.key.right"), "→")`,
+		`tip: remote.shortcutTip(strings.t("remote.key.up"), "↑")`,
+		`tip: remote.shortcutTip(strings.t("remote.key.down"), "↓")`,
+		`tip: remote.shortcutTip(strings.t("remote.key.left"), "←")`,
+		`tip: remote.shortcutTip(strings.t("remote.key.right"), "→")`,
 		`text: win.shortcutTip(strings.t("remote.help.volume"), "+  −")`,
-		`text: win.shortcutTip(strings.t("remote.help.type"), "/  t")`,
-		`text: win.shortcutTip(strings.t("remote.help.search"), "/  t")`,
-		`tooltipText: win.shortcutTip(strings.t("remote.help.close"), "Esc")`,
+		`text: remote.shortcutTip(strings.t("remote.help.type"), "/  t")`,
+		`text: remote.shortcutTip(strings.t("remote.help.search"), "/  t")`,
+		`tooltipText: remote.shortcutTip(strings.t("remote.help.close"), "Esc")`,
 	)
 	// The top volume/mute controls follow the selected, potentially linked
 	// speaker. The TV-only buttons below must not claim those shortcuts.

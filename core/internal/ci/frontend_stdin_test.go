@@ -246,7 +246,7 @@ func TestPluginKeepsPastedValuesOffArgv(t *testing.T) {
 	sourceOrder(t, castInput, `if (!canControlTV) return`, `command: beam(["cast"].concat(args, ["--stdin"]))`)
 	sourceHas(t, castInput, `input: targets.join("\n") + "\n"`)
 	sourceHas(t, frontendSource(t, appFrontend, "CastWindow.qml"), `"library", "search", "--json", "--library", source, "--stdin"]`)
-	for _, name := range []string{"Service.qml", "RemoteWindow.qml"} {
+	for _, name := range []string{"Service.qml", "RemoteYouTube.qml"} {
 		sourceHas(t, frontendSource(t, appFrontend, name), "stdinEnabled = false")
 	}
 	// The bar still closes its own process stdin, even after the windows moved.

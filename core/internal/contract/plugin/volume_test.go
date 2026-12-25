@@ -56,7 +56,7 @@ func runShell(t *testing.T, source string) string {
 // shows until its command ends, and only a mute or unmute on its way (#643), not a level
 // being set, holds the mute the bar asked for.
 func TestVolume_ThePipesVolumeLineIsTheTVsOnly(t *testing.T) {
-	contains(t, lineWith(t, appQML(t, "RemoteWindow"), "m.volume"), "if (m.volume !== undefined && win.connected && !win.rebinding) svc.applyTvVolume(m.volume, m.muted === true)")
+	contains(t, lineWith(t, appQML(t, "RemotePipe"), "m.volume"), "if (m.volume !== undefined && connected && !rebinding) svc.applyTvVolume(m.volume, m.muted === true)")
 	service := appQML(t, "Service")
 	var shell strings.Builder
 	shell.WriteString("import QtQuick\nimport Quickshell\nShellRoot {\n  id: root\n")

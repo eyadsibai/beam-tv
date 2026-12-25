@@ -181,7 +181,7 @@ want("the heading", root.targetLabel, "den");
 `))
 	// The windows and the panel are headed with it, not with a fixed room
 	for _, c := range []struct{ file, snippet string }{
-		{"apps/linux/RemoteWindow.qml", "text: win.speakerMode ? win.svc.speakerLabel(win.svc.pickedSpeaker) : win.svc.targetLabel || "},
+		{"apps/linux/RemoteHeader.qml", "text: remote.speakerMode ? remote.svc.speakerLabel(remote.svc.pickedSpeaker) : remote.svc.targetLabel || "},
 		{"apps/linux/CastWindow.qml", "text: win.svc && win.svc.targetLabel ? win.svc.targetLabel : "},
 		{".config/omarchy/plugins/eyad.rimokon/Panel.qml", "readonly property string title: media.speakerMode ? media.speakerLabel(media.pickedSpeaker) : media.targetLabel || "},
 	} {
