@@ -15,9 +15,6 @@ ColumnLayout {
 
   readonly property bool shown: svc.casting || svc.castState === "failed"
 
-  // A name or a message in another script stays in one piece between Arabic words and numbers
-  function apart(text) { return I18n.rightToLeft && text ? "\u2068" + text + "\u2069" : text }
-
   visible: shown
   spacing: Style.space(6)
 
@@ -43,23 +40,24 @@ ColumnLayout {
         font.family: remote.fontFamily
         font.pixelSize: Style.font.body
         elide: Text.ElideMiddle
+        horizontalAlignment: Text.AlignLeft   // the window's side, whatever language the title is in
       }
       Text {
         textFormat: Text.PlainText
         Layout.fillWidth: true
         text: {
           var s = svc
-          var how = s.castState === "starting" ? (cast.apart(s.castMessage) || strings.t("remote.cast.starting"))
+          var how = s.castState === "starting" ? (I18n.apart(s.castMessage) || strings.t("remote.cast.starting"))
             : s.castState === "paused" ? strings.t("remote.cast.paused")
-            : s.castState === "failed" ? (cast.apart(s.castMessage) || strings.t("remote.cast.failed"))
+            : s.castState === "failed" ? (I18n.apart(s.castMessage) || strings.t("remote.cast.failed"))
             : strings.t("remote.cast.playing")
           var parts = [how]
           if (s.castElsewhere !== "") {
-            let tv = cast.apart(s.tvLabel(s.castElsewhere))
+            let tv = I18n.apart(s.tvLabel(s.castElsewhere))
             parts = s.castState === "failed" ? [tv, how]
               : s.castState === "playing" ? [strings.t("remote.cast.on").arg(tv)] : [strings.t("remote.cast.on").arg(tv), how]
           }
-          if (s.castMessage && (s.castState === "playing" || s.castState === "paused")) parts.push(cast.apart(s.castMessage))   // a jump the TV refused, say
+          if (s.castMessage && (s.castState === "playing" || s.castState === "paused")) parts.push(I18n.apart(s.castMessage))   // a jump the TV refused, say
           if (s.cs.live === true && s.casting) parts.push(strings.t("cast.live"))
           if (s.queueLength > 1)
             parts.push(strings.t("remote.cast.position")

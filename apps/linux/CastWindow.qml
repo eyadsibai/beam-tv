@@ -800,6 +800,7 @@ FloatingWindow {
             textFormat: Text.PlainText
             Layout.fillWidth: true
             text: win.cs.title || strings.t("cast.nothingYet")
+            horizontalAlignment: Text.AlignLeft
             color: win.cs.title ? win.foreground : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.heading
@@ -1064,6 +1065,7 @@ FloatingWindow {
                 Text {
                   textFormat: Text.PlainText
                   text: (qRow.modelData.kind === "url" ? "󰌹 " : qRow.modelData.kind === "library" ? "󰒋 " : "") + qRow.modelData.title
+                  horizontalAlignment: Text.AlignLeft
                   color: win.foreground
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.bodySmall
