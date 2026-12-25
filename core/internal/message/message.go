@@ -52,6 +52,12 @@ type Picture struct {
 	FontPixels int
 }
 
+// Check says why a message can't be shown, never what it says.
+func Check(o Options) error {
+	_, _, _, _, err := validated(o)
+	return err
+}
+
 func colour(s, fallback string) (color.RGBA, error) {
 	if s == "" {
 		s = fallback

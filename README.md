@@ -39,6 +39,8 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 
 Did you have Beam? Rimokon is the same program with a new name. [How to update](docs/install.md#coming-from-beam).
 
+**Try it without a TV.** Run [`rimokon demo`](docs/using-beam.md#try-it-without-a-tv) for a simulated TV, a speaker and a browser remote. It stays on this computer and leaves your settings alone.
+
 ## First run
 
 First [install Rimokon](#install). On a Mac that's `brew install eyadsibai/tap/rimokon`, on Arch `yay -S rimokon-bin`, and with Nix `nix profile install github:eyadsibai/rimokon`.
@@ -131,7 +133,7 @@ While the desktop remote is connected to an LG TV, its own remote's volume and m
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `rimokon shot` saves a screenshot of the TV, and `rimokon peek` opens a window that follows its screen.
 - **A remote for a guest**. [A link](docs/using-beam.md#a-link-for-a-guest) for one TV that ends by itself, with the arrows, playback and the volume up to a limit you set.
 - **A sleep timer**. `rimokon tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
-- **Recurring schedules (Linux)**. `rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off` turns a named TV off on weekdays, skipping missed occurrences and reporting queued misses. [Schedules](docs/using-beam.md#recurring-schedules-linux).
+- **Recurring schedules (Linux)**. `rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off` turns a named TV off on weekdays, skipping missed occurrences and reporting queued misses. It can also show a message: `message "Bedtime in 10 minutes"`. [Schedules](docs/using-beam.md#recurring-schedules-linux).
 - **Quiet hours**. Set the loudest volume for the night, for each TV or speaker. [How to set them](docs/configuration.md#volume-limits).
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 

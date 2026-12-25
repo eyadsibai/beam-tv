@@ -16,6 +16,7 @@ Your TVs and speakers
   doctor                   check the setup and say what to fix
 
 More
+  demo       try Rimokon with a simulated TV and speaker
   screen     the TV as a wireless extra screen
   library    cast from Jellyfin or Plex
   scenes     run several commands at once

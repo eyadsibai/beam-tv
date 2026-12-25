@@ -353,6 +353,12 @@ func TestFirewallOnlyAnAddressInNumbers(t *testing.T) {
 		if want := "rimokon: box is set up as " + host + "; a firewall rule needs its address, in numbers (or run: rimokon setup)\n"; code != 1 || out != "" || errs != want {
 			t.Errorf("%s: exit %d, %q %q", host, code, out, errs)
 		}
+		t.Setenv("CAST_HOST", host)
+		code, out, errs, _ = runBeam(t, "firewall")
+		if want := "rimokon: CAST_HOST is " + host + "; a firewall rule needs an address in numbers\n"; code != 1 || out != "" || errs != want {
+			t.Errorf("CAST_HOST=%s: exit %d, %q %q", host, code, out, errs)
+		}
+		t.Setenv("CAST_HOST", "")
 		if _, err := os.Stat(ran); err == nil {
 			t.Fatalf("%s: sudo ran", host)
 		}

@@ -37,6 +37,10 @@ func TestMacShellWrapperRequiresWatchdogWitness(t *testing.T) {
 [ "$1" = -o ] || exit 99
 cat > "$2" <<'CHILD'
 #!/bin/sh
+case "$0" in */caststatetests)
+  echo "the caster's lines: $1"
+  test -s "$1"; exit ;;
+esac
 if [ "${1-}" = --watchdog-witness ]; then
   if [ "$STARTED" = yes ]; then echo 'START diagnostic stall witness'; fi
   if [ "$DIAGNOSTIC" = yes ]; then
@@ -57,6 +61,9 @@ chmod +x "$2"
 			}
 			if after := strings.Contains(result.out, "volume simulator"); after != (tc.wantCode == 0) {
 				t.Errorf("what follows the suite ran: %t, with exit %d", after, result.code)
+			}
+			if after := strings.Contains(result.out, "the caster's lines: ../core/internal/caster/testdata/watch-lines.jsonl"); after != (tc.wantCode == 0) {
+				t.Errorf("the caster's lines were read: %t, with exit %d", after, result.code)
 			}
 			entries, err := os.ReadDir(root)
 			if err != nil || len(entries) != 0 {

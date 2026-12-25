@@ -133,13 +133,15 @@ func TestWhatAKindSaysOfItsSession(t *testing.T) {
 			_, pipe := s.(device.Piper)
 			_, poll := s.(device.PowerPoller)
 			_, lister := drv.(device.AppLister) // it lists the apps that Rimokon knows, unless adb says better
+			_, typer := s.(device.Typer)
+			_, types := drv.(device.TextTyper)
 			_, front := s.Foreground(ended)
 			_, list := s.Apps(ended)
 			for what, is := range map[string][2]bool{
 				"Remote": {about.Remote, can(s.Key(ended, "UP"))}, "MediaKeys": {about.MediaKeys, media},
 				"OpensApps": {about.OpensApps, can(s.Launch(ended, device.App{ID: "x"}, nil))},
 				"SaysApp":   {about.SaysApp, can(front)}, "YouTubeSearch": {about.YouTubeSearch, search},
-				"QuickPipe": {about.QuickPipe, pipe || poll},
+				"QuickPipe": {about.QuickPipe, pipe || poll}, "TypesText": {about.TypesText, typer || types},
 			} {
 				if is[0] != is[1] {
 					t.Errorf("%s %t, and its session: %t", what, is[0], is[1])

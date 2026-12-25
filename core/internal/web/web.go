@@ -19,9 +19,11 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -75,6 +77,7 @@ var extensionOrigin = regexp.MustCompile(`^(chrome-extension|moz-extension)://[A
 type Server struct {
 	Beam  *Beam
 	Token *Token
+	demo  *demoSession
 
 	patience time.Duration                                                // for a connection that sends nothing, or less than it said (10 s)
 	keyNow   func() string                                                // the key as it is now, instead of Token's (a test's)
@@ -88,6 +91,9 @@ type Server struct {
 
 // Serve answers on l until ctx is done. Then what it runs is ended too, and waited for.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	if s.demo != nil && !demoListener(l) {
+		return errors.New("the demo remote must listen on loopback")
+	}
 	if s.patience == 0 {
 		s.patience = 10 * time.Second
 	}
@@ -240,6 +246,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		panic(http.ErrAbortHandler) // the connection ends here
 	}()
+	if s.demo != nil && (q.path == "/guest" || strings.HasPrefix(q.path, "/guest/")) {
+		q.refuse(403, "not available in the demo")
+		return
+	}
 	switch r.Method {
 	case "GET", "POST":
 		if q.path == "/guest" || strings.HasPrefix(q.path, "/guest/") {
@@ -341,12 +351,19 @@ func (q *request) sentKey() string {
 	return q.Header.Get("X-Beam-Token")
 }
 
-// authorized says whether the request has the key: in the header, or without one in the cookie.
+func (q *request) cookieName() string {
+	if q.s.demo != nil {
+		return q.s.demo.cookie
+	}
+	return cookie
+}
+
+// authorized checks the header first, then the session cookie.
 func (q *request) authorized() bool {
 	sent := q.sentKey()
 	if sent == "" {
 		for _, part := range strings.Split(q.Header.Get("Cookie"), ";") {
-			if k, v, _ := strings.Cut(strings.TrimSpace(part), "="); k == cookie {
+			if k, v, _ := strings.Cut(strings.TrimSpace(part), "="); k == q.cookieName() {
 				sent = v
 			}
 		}
@@ -387,6 +404,10 @@ func (q *request) maySend() bool {
 
 // preflight is CORS's: only for an extension, on /cast and /tvs.
 func (q *request) preflight() {
+	if q.s.demo != nil {
+		q.send(403, nil, "text/plain; charset=utf-8")
+		return
+	}
 	q.cors = true
 	if q.path != "/cast" && q.path != "/tvs" || q.extension() == "" {
 		q.cors = false
@@ -403,6 +424,10 @@ func (q *request) preflight() {
 }
 
 func (q *request) get() {
+	if q.s.demo != nil && (q.path == "/tvs" || q.path == "/send" || q.path == "/manifest.webmanifest") {
+		q.refuse(403, "not available in the demo")
+		return
+	}
 	switch q.path {
 	case "/tvs":
 		if q.cors = true; q.maySend() {
@@ -448,12 +473,22 @@ func (q *request) home() {
 			q.text(403, "That link is out of date. Run rimokon web and open the new one.")
 			return
 		}
+		lifetime := "; Max-Age=31536000"
+		if q.s.demo != nil {
+			lifetime = ""
+		}
 		q.send(303, nil, "text/plain; charset=utf-8", "Location", "/",
-			"Set-Cookie", cookie+"="+current+"; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+			"Set-Cookie", q.cookieName()+"="+current+"; Path=/"+lifetime+"; HttpOnly; SameSite=Strict")
 		return
 	}
 	if !q.authorized() {
 		q.text(403, "Open the link that rimokon web printed (or scan its QR code).")
+		return
+	}
+	if q.s.demo != nil {
+		body := bytes.Replace(page, []byte("<body>"), []byte(`<body data-demo="1">`), 1)
+		body = bytes.Replace(body, []byte(`<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">`), nil, 1)
+		q.send(200, body, "text/html; charset=utf-8", "Content-Security-Policy", csp+"; font-src 'self'")
 		return
 	}
 	q.send(200, page, "text/html; charset=utf-8",
@@ -461,6 +496,10 @@ func (q *request) home() {
 }
 
 func (q *request) post() {
+	if q.s.demo != nil && !demoPost(q.path) {
+		q.refuse(403, "not available in the demo")
+		return
+	}
 	action, isAPI := strings.CutPrefix(q.path, "/api/")
 	switch {
 	case q.path == "/cast":
@@ -495,6 +534,19 @@ func (q *request) post() {
 	}
 	var a answer
 	switch {
+	case q.s.demo != nil && action == "status":
+		state := maps.Clone(q.s.Beam.status())
+		state["demo_state"] = q.s.demo.state()
+		a = answer{ok: true, data: state}
+	case q.s.demo != nil && action == "demo-sample":
+		if len(body) != 0 {
+			err = badRequest("the demo sample takes no arguments")
+			break
+		}
+		q.s.Beam.forgetStatus()
+		a, err = ran(q.s.Beam.run([]string{"cast", "play", "sample.mp4"}, usual, ""))
+	case q.s.demo != nil && action == "cast" && word(body, "cmd") == "resync":
+		err = badRequest("broadcast controls aren't available in the demo")
 	case q.path == "/cast":
 		a, err = q.s.Beam.send(body)
 	case action == "log":

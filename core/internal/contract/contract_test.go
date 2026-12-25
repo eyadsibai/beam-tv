@@ -1200,6 +1200,40 @@ func TestLoopback_NoPortsNoTurn(t *testing.T) {
 	}
 }
 
+// With a network of its own a run has 127.0.0.1 to itself, and doesn't wait for another run, which
+// can't clash with it. Without one (macOS), all of this user's runs take turns.
+func TestLoopback_ATurnIsForOneNetwork(t *testing.T) {
+	t.Parallel()
+	for _, own := range []bool{true, false} {
+		folder, ports := t.TempDir(), []int{FreePort(t)}
+		lock := func(name string) string {
+			root := filepath.Join(folder, name)
+			if err := os.MkdirAll(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return turnsLock(root, own)
+		}
+		held := &recorder{TB: t}
+		loopback(held, true, lock("one"), ports)
+		for _, run := range []string{"one", "two"} {
+			r := &recorder{TB: named{t, t.Name() + run}}
+			if at, want := asks(r, lock(run), ports, time.Second), own && run == "two"; at != want {
+				t.Errorf("own network %v: run %s had 127.0.0.1 while run one did: %v, want %v", own, run, at, want)
+			}
+			held.end()
+			if !asks(r, lock(run), ports, 10*time.Second) {
+				t.Fatalf("own network %v: run %s never had its turn", own, run)
+			}
+			if said := r.end(); said != "" {
+				t.Errorf("own network %v: run %s said %q", own, run, said)
+			}
+			held = &recorder{TB: t}
+			loopback(held, true, lock("one"), ports)
+		}
+		held.end()
+	}
+}
+
 // named is t, by another name.
 type named struct {
 	testing.TB

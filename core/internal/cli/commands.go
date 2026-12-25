@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -542,6 +543,9 @@ func (c *command) runRemote(ctx context.Context, r device.Remoter) int {
 	defer catching.stop()
 	err := r.Remote(ctx, os.Stdin, c.stdout)
 	catching.last()
+	if errors.Is(err, demomode.ErrInterrupted) {
+		return 130
+	}
 	return c.ended(ctx, "remote", err)
 }
 

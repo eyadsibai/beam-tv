@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // sweep asks every device on some networks something, over UDP: by multicast to group, and at
@@ -139,6 +141,9 @@ func round(batch []target, count, r, rounds int) [][]netip.Addr {
 // the time is up or ctx ends; with an error when not one request could be sent. data is got's
 // only until it returns: the next datagram goes in the same place.
 func (s sweep) run(ctx context.Context, nets []Network, got func(from netip.Addr, data []byte)) error {
+	if demomode.Active() != nil {
+		return demomode.ErrOutside
+	}
 	if len(s.packets) == 0 {
 		return nil
 	}
@@ -331,6 +336,9 @@ var errOff = errors.New("BEAM_NO_DISCOVERY is set")
 func send(ctx context.Context, c *net.UDPConn, p []byte, dst netip.AddrPort, until time.Time) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if demomode.Active() != nil {
+		return demomode.ErrOutside
 	}
 	if !dst.Addr().IsMulticast() && !Allowed(dst.Addr().String()) {
 		return errOff

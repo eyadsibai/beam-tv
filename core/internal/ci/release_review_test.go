@@ -1,6 +1,7 @@
 package ci
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -287,7 +288,7 @@ func linuxTagJobs(t *testing.T) []string {
 			switch name {
 			case "distros":
 				matches = matrixImages.FindStringSubmatch(body)
-			case "contract-go", "contract-one-loopback":
+			case "go", "contract-go", "contract-one-loopback":
 				matches = matrixShards.FindStringSubmatch(body)
 			}
 			if len(matches) != 2 {
@@ -337,7 +338,7 @@ func TestReleasePublishesVerifiedArtifacts(t *testing.T) {
 	}
 	ciWorkflowExcludes(t, "Linux builds", build, "gh release create", "gh release upload")
 	publish := w.jobs["release"]
-	ciWorkflowContains(t, "publish", publish, "needs: [linux-ci, linux, macos]", "actions/download-artifact@", "sha256sum", "Beam-macOS.zip", "SHA256SUMS", "gh release create", "--draft", "gh release upload", "gh release edit")
+	ciWorkflowContains(t, "publish", publish, "needs: [linux-ci, linux, macos, prepare]", "actions/download-artifact@", "sha256sum", "Beam-macOS.zip", "SHA256SUMS", "gh release create", "--draft", "gh release upload", "gh release edit")
 	if strings.Index(publish, "sha256sum") > strings.Index(publish, "gh release create") || strings.Index(publish, "gh release upload") > strings.Index(publish, "gh release edit") {
 		t.Error("publish before verified assets and checksums")
 	}
@@ -372,8 +373,13 @@ func TestAURTestsAreStrictAndThePackageCheckIsShort(t *testing.T) {
 func fakeTagTree(t *testing.T, dir, sha, listing string) {
 	t.Helper()
 	testFile(t, filepath.Join(dir, "git"), `#!/bin/sh
-[ "$*" = "ls-tree -d --name-only `+sha+` -- raycast" ] || exit 2
+case "$*" in
+'show `+sha+`:.github/workflows/ci.yml') exec cat '`+dir+`/tag-ci.yml' ;;
+'ls-tree -d --name-only `+sha+` -- raycast') ;;
+*) exit 2 ;;
+esac
 `+listing+"\n", 0o755)
+	testFile(t, filepath.Join(dir, "tag-ci.yml"), ciPlanRead(t, ".github/workflows/ci.yml"), 0o600)
 }
 
 func TestLinuxReleaseGateRaycastByTarget(t *testing.T) {
@@ -410,6 +416,46 @@ func TestLinuxReleaseGateRaycastByTarget(t *testing.T) {
 	}
 }
 
+// A repair may be of a tag whose Go jobs had their names from before the shards of #742.
+func TestLinuxReleaseGateKnowsAnOlderTagsGoJobs(t *testing.T) {
+	const sha = "b123456789abcdef0123456789abcdef01234567"
+	const tag = "v0.13.0"
+	const before = "        shard: [\"other\", \"caster-1\", \"caster-2\"]\n"
+	older := []string{"go", "contract-go (caster-1)", "contract-go (caster-2)", "contract-one-loopback (caster-1)", "contract-one-loopback (caster-2)"}
+	newer := []string{"go (contracts)", "go (rest)", "contract-go (caster)", "contract-one-loopback (caster)"}
+	for _, tc := range []struct {
+		name, workflow string
+		without, with  []string
+		pass           bool
+	}{
+		{"older tag, its own jobs", before, newer, older, true},
+		{"older tag, one of its jobs missing", before, newer, older[1:], false},
+		{"older tag, the newer jobs", before, nil, nil, false},
+		{"newer tag, the older jobs", "", newer, older, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fakeGitHub(t)
+			fakeTagTree(t, dir, sha, "echo raycast")
+			if tc.workflow != "" {
+				testFile(t, filepath.Join(dir, "tag-ci.yml"), tc.workflow, 0o600)
+			}
+			fixtureRows(t, filepath.Join(dir, "runs"), []fixtureObject{{"id": 12, "head_sha": sha, "head_branch": tag, "event": "push", "status": "completed", "run_attempt": 1}})
+			names := slices.DeleteFunc(linuxTagJobs(t), func(name string) bool { return slices.Contains(tc.without, name) })
+			var jobs []fixtureObject
+			for _, name := range append(names, tc.with...) {
+				jobs = append(jobs, fixtureObject{"name": name, "head_sha": sha, "status": "completed", "conclusion": "success"})
+			}
+			fixtureRows(t, filepath.Join(dir, "jobs-12"), jobs)
+			cmd := exec.Command("bash", filepath.Join(packagingRoot(t), ".github/linux-check.sh"), sha, tag)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/rimokon", "FIXTURE="+dir, "RIMOKON_LINUX_CHECK_TRIES=1")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.pass {
+				t.Errorf("gate: %v, want success %v: %s", err, tc.pass, out)
+			}
+		})
+	}
+}
+
 func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("jq is required to test the Linux release gate")
@@ -428,10 +474,10 @@ func TestLinuxReleaseGateRequiresAllExactTagJobs(t *testing.T) {
 		{"failed e2e", tag, sha, "e2e", "failure", false},
 		{"skipped distro", tag, sha, "distros (fedora:latest)", "skipped", false},
 		{"missing Nix", tag, sha, "nix", "missing", false},
-		{"wrong job head", tag, sha, "go", "wrong-head", false},
+		{"wrong job head", tag, sha, "go (rest)", "wrong-head", false},
 	}
 	for _, job := range jobs {
-		if strings.HasPrefix(job, "contract-go (") || strings.HasPrefix(job, "contract-one-loopback (") {
+		if strings.HasPrefix(job, "go (") || strings.HasPrefix(job, "contract-go (") || strings.HasPrefix(job, "contract-one-loopback (") {
 			for _, outcome := range []string{"failure", "skipped", "missing", "cancelled"} {
 				cases = append(cases, gateCase{job + " " + outcome, tag, sha, job, outcome, false})
 			}
@@ -543,7 +589,8 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 	}
 	shebang := "#!" + bash + "\n"
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], `sha256sum "${assets[@]}" > SHA256SUMS`))
+	script := ciWorkflowScript(t, proofStep(t, w.jobs["release"], `sha256sum "${assets[@]}" | cmp - SHA256SUMS`))
+
 	for _, tc := range []struct {
 		name, tagSHA, mode, want string
 		pass                     bool
@@ -614,6 +661,24 @@ func TestReleasePublisherGuardsPublicAssets(t *testing.T) {
 					testFile(t, filepath.Join(assets, "beam-linux-amd64"), "changed", 0600)
 				}
 			}
+			// The publisher now consumes a signed file. Keep this guard independent
+			// of the signer, and give the publisher the exact verified input.
+			var manifest strings.Builder
+			files := releaseFiles
+			if rename == "no" {
+				files = append([]string{"beam-linux-amd64", "beam-linux-arm64", "Beam-macOS.zip"}, releaseFiles[3:7]...)
+			}
+			for _, name := range files {
+				data, err := os.ReadFile(filepath.Join(assets, name))
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				fmt.Fprintf(&manifest, "%x  %s\n", sha256.Sum256(data), name)
+			}
+			testFile(t, filepath.Join(assets, "SHA256SUMS"), manifest.String(), 0600)
 			// The release job is Linux, but run the shell fixture on macOS too.
 			// macOS supplies the same checksum format via shasum.
 			if _, err := exec.LookPath("sha256sum"); err != nil {

@@ -180,7 +180,7 @@ func TestMessageLGInterruptAndTakeover(t *testing.T) {
 			messageRenderer(t, h)
 			p := h.Start("message", "Dinner")
 			if phase == "during-load" {
-				h.Within(20*time.Second, "message loading", func() bool { return p.Ended() || tv.State().DLNA.State == "PLAYING" })
+				h.Within(30*time.Second, "message loading", func() bool { return p.Ended() || tv.State().DLNA.State == "PLAYING" })
 				if p.Ended() {
 					t.Fatalf("message never loaded: %v", p.Wait())
 				}

@@ -1046,22 +1046,41 @@ func TestScheduleNeverPairs(t *testing.T) {
 	}
 }
 
-func TestScheduleRefusesMessagesEvenInScenes(t *testing.T) {
-	home := sandbox(t, scheduleConfig)
-	s, _ := config.Settings()
-	path := filepath.Join(home, "config", "beam", "scenes", "message-scene")
-	if err := os.WriteFile(path, []byte("message SECRET\n"), 0600); err != nil {
+// One that waits for the TV tries every second. It shows a key that the TV has forgotten once, not each time.
+func TestScheduleShowsAForgottenKeyOnce(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux scheduler")
+	}
+	sim, err := simlg.Start(simlg.Options{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ test, words, prefix string }{
-		{"direct", "-t =living message SECRET", ""},
-		{"scene", "-t =living scene message-scene", "scheduled scene line 1: "},
-	} {
-		t.Run(tc.test, func(t *testing.T) {
-			_, err := compileSchedule(s, schedule.Selection{}, strings.Fields(tc.words))
-			if err == nil || err.Error() != tc.prefix+"unsupported scheduled action; see rimokon help schedule" {
-				t.Fatalf("unexpected schedule result %v", err)
-			}
-		})
+	defer sim.Close()
+	sandbox(t, "default = 'living'\n[tv.living]\nkind = 'lg'\nhost = '"+sim.Host()+"'\n")
+	if code, _, errs, _ := runBeam(t, "tv", "status"); code != 0 { // pairs
+		t.Fatal(code, errs)
+	}
+	settings, err := config.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := compileSchedule(settings, schedule.Selection{}, []string{"-t", "=living", "wait-tv", "4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := schedule.UserStore()
+	rule, _ := schedule.ParseRule("daily", "12:00", "UTC")
+	at := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := store.Add(t.Context(), rule, plan, at.Add(-time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := sim.Set(map[string]any{"forget": true, "pairing": "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	before := sim.State().Prompts
+	b := &beam{stdout: io.Discard, stderr: io.Discard, scheduleClock: func() time.Time { return at }}
+	b.run(t.Context(), []string{sleeptimer.Hidden, schedule.WorkerVerb})
+	if n := sim.State().Prompts - before; n != 1 {
+		t.Errorf("the TV asked %d times", n)
 	}
 }

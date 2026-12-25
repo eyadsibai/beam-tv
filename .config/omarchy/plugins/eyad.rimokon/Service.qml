@@ -64,9 +64,12 @@ Item {
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
+  // What the TV can do, as Rimokon says it. An older Rimokon says only the TV's kind: older is what that meant.
+  function tvCan(what, older) { return tv["can_" + what] === undefined ? older : tv["can_" + what] === true }
+  readonly property bool tvCasts: tvCan("cast", tv.backend !== "cec")
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
   // without one, the volume can only step up and down.
-  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
+  readonly property bool volumeLevel: hasSonos || tvCan("level", tv.backend !== "cec") || (tv.volume !== undefined && tv.volume !== null)
   readonly property bool screenActive: _screenActive === -1 ? screen.active === true : _screenActive === 1
   readonly property string screenMode: String(screen.mode || "")
   readonly property string screenOutput: String(screen.output || "")
@@ -153,6 +156,7 @@ Item {
 
   // "TV on · YouTube", "TV off", ...: the TV's line in the panel and the tooltip.
   readonly property string tvSummary: !loaded ? strings.t("service.checking")
+      : tv.paired === false ? strings.t("service.notPaired")
       : !tvReachable ? strings.t("service.tvOff")
       : tvScreenOff ? strings.t("service.tvScreenOff")
       : tvOn ? (nowTitle || appName ? strings.t("service.tvOnApp").arg(nowTitle || appName) : strings.t("service.tvOn"))
@@ -481,7 +485,7 @@ Item {
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "agents", "alert", "app", "apps",
-    "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
+    "audio", "cast", "clear", "close", "daemon", "demo", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
     "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",

@@ -52,9 +52,9 @@ func TestWhichAddressVariableEachKindGoesBy(t *testing.T) {
 				tv.Set("name", "den")
 				tv.Set("kind", c.kind)
 				tv.Set("host", saved)
-				// what a firewall has to let in goes by the variable too, but for Samsung and Android TV
+				// and a firewall has to let in what's cast to (#855)
 				from := saved
-				if variable == c.commands && c.kind != "samsung" && c.kind != "androidtv" && c.kind != "cec" {
+				if casting == variable {
 					from = other
 				}
 				if got := letIn(tv); !strings.HasPrefix(got, "there, let "+from+" reach ") {

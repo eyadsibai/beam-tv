@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 // converting counts the conversions that run: a service that ends waits for theirs to.
@@ -19,6 +20,9 @@ var converting atomic.Int32
 // run converts the video into w, with ffmpeg in this environment (ffmpegEnv), on the CPU when the
 // graphics card's encoder refuses it.
 func (c *Conversion) run(ctx context.Context, env []string, w io.Writer, at float64, log func(level, line string)) (wrote int64, err error) {
+	if demomode.Active() != nil {
+		return 0, demomode.ErrOutside
+	}
 	converting.Add(1)
 	defer converting.Add(-1)
 	wrote, err = c.stream(ctx, env, w, at, false, log)

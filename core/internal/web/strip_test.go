@@ -132,10 +132,11 @@ func TestPhoneStripRebuildsOnlyWhenItsButtonsChange(t *testing.T) {
 	const journey = `
 const assert=require("assert").strict;
 let reply, state, canType, canTvSearch, active, busy, calls=[], textFocused=false;
+const demo=false;
 const elements={}, $=id=>elements[id]??=Object.assign(mock(),{id});
 function mock(){return {children:[],dataset:{},style:{},classList:{toggle(){}},querySelector:()=>mock(),querySelectorAll:()=>[],append(){},setAttribute(k,v){this[k]=v},toggleAttribute(){},addEventListener(k,f){this[k]=f},replaceChildren(...kids){this.children=kids},focus(){textFocused=true}}}
 const document={createElement:mock,createElementNS:mock,querySelector:mock};
-const syncTextButtons=()=>{},act=(...args)=>{calls.push(args);return reply},toast=()=>{};
+const showAbilities=()=>{},act=(...args)=>{calls.push(args);return reply},toast=()=>{};
 const show=(mode,actions,serial=1)=> render({...(mode==="speaker" ? {speaker:{id:"room",reachable:true}} : {tv:{backend:"lg",id:"room"}}), contextual:{mode,target:"room",sequence:serial,source:"room"+serial,controls:actions.map(action=>({action,enabled:true}))}});
 const row=$("playback");
 render({tv:{id:"room",paired:false,reachable:false}});
@@ -267,9 +268,10 @@ func TestPhoneStripRefreshesAfterSourceKeysAndRefusals(t *testing.T) {
 	}
 	const setup = `
 const assert=require("assert").strict;
+const demo=false,demoEnded=false;
 const document={addEventListener:(name,f)=>document[name]=f};
 let state=null, busy=false, switching=false, view=0, polls=0, unblock;
-const buzz=()=>{}, heardAt=()=>{}, toast=()=>{}, inTurn=async()=>({ok:true});
+const $=()=>({addEventListener(){}}), buzz=()=>{}, heardAt=()=>{}, toast=()=>{}, inTurn=async()=>({ok:true});
 const render=()=>{polls++};
 const fetch=async(url)=>({headers:{get:()=>null},json:async()=>{
   if (url==="/api/inputs") return {ok:false,error:"the TV input changed; try again"};

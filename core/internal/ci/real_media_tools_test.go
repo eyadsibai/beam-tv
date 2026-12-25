@@ -13,7 +13,7 @@ import (
 // Check the jobs that actually run those contracts, not another job's tools.
 const (
 	mediaInstall = `.github/apt-install.sh --no-install-recommends "${packages[@]}"`
-	goTestRun    = "go test -timeout 25m -race -count=1 ./..."
+	goTestRun    = casterContractRun + "race"
 )
 
 func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {

@@ -24,6 +24,7 @@ import (
 	"math/big"
 	mrand "math/rand/v2"
 	"net"
+	"net/netip"
 	"runtime"
 	"sync"
 	"syscall"
@@ -45,6 +46,16 @@ func CheckHost(host string, network bool) error {
 	}
 	if !ip.IsLoopback() && !(network && emulated.Contains(ip)) {
 		return fmt.Errorf("%s isn't a loopback address, or tv-emulator's: the simulator never listens past this machine", host)
+	}
+	return nil
+}
+
+// CheckDemoHost accepts only canonical IPv4 loopback addresses, without DNS
+// resolution or the network option used by the separate test emulator.
+func CheckDemoHost(host string) error {
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.Is4() || !ip.IsLoopback() || ip.String() != host {
+		return errors.New("a demo simulator must use a numeric IPv4 loopback address")
 	}
 	return nil
 }
