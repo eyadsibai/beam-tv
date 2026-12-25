@@ -102,7 +102,7 @@ func TestMQTTCommandLeavesOtherTVsAsTheyWere(t *testing.T) {
 	defer sim.Close()
 	pairLG(t, "attic", "127.0.0.1")
 	taken := silent(t, "127.0.0.2", 3000, 3001)
-	if err := config.WritePrivate(pair.Path("lg", "den", "client-key"), []byte("0123456789abcdef")); err != nil {
+	if err := config.WritePrivate(pair.Path("lg", "den", "client-key"), []byte("silent-den-key")); err != nil {
 		t.Fatal(err)
 	}
 	targets := exported(t, mqtt.Export{Kind: "tv", Name: "attic"}, mqtt.Export{Kind: "tv", Name: "den"})
@@ -183,7 +183,7 @@ func TestMQTTDeviceThatNeverAnswersIsLeftInTime(t *testing.T) {
 		t.Run(c.kind, func(t *testing.T) {
 			sandbox(t, fmt.Sprintf("[%s.den]\nkind='%s'\nhost='127.0.0.1'\n%s", c.group, c.kind, c.settings))
 			if key := device.About(c.kind).Key; c.group == "tv" && key != "" {
-				if err := config.WritePrivate(pair.Path(c.kind, "den", key), []byte("12345678")); err != nil {
+				if err := config.WritePrivate(pair.Path(c.kind, "den", key), []byte("silent-device-key")); err != nil {
 					t.Fatal(err)
 				}
 			}
