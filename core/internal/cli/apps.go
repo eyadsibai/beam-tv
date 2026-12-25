@@ -233,17 +233,8 @@ func (c *command) launchApp(ctx context.Context, args []string, notice string) i
 		if py.Strip(strings.Join(args, " ")) == "" { // as findApp says it
 			return c.usage("no app named; see: " + c.voice().named() + " apps")
 		}
-		if prep, ok := c.drv.(device.AppLaunchPreparer); ok {
-			waking, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-			defer catching.stop()
-			err := prep.PrepareAppLaunch(waking, func(line string) { fmt.Fprintln(c.stdout, line) })
-			catching.last()
-			if waking.Err() != nil {
-				return c.stopped(waking)
-			}
-			if err != nil {
-				return c.gone("app", err)
-			}
+		if code := c.wakeForApp(ctx); code != 0 {
+			return code
 		}
 		var err error
 		if a, err = r.Resolve(ctx, args); err != nil {
@@ -256,6 +247,25 @@ func (c *command) launchApp(ctx context.Context, args []string, notice string) i
 		}
 	}
 	return c.startApp(ctx, s, a, params, notice)
+}
+
+// wakeForApp turns on a TV that's off, if its driver does that before an app (Samsung).
+func (c *command) wakeForApp(ctx context.Context) int {
+	prep, ok := c.drv.(device.AppLaunchPreparer)
+	if !ok {
+		return 0
+	}
+	waking, catching := untilSignal(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer catching.stop()
+	err := prep.PrepareAppLaunch(waking, func(line string) { fmt.Fprintln(c.stdout, line) })
+	catching.last()
+	if waking.Err() != nil {
+		return c.stopped(waking)
+	}
+	if err != nil {
+		return c.gone("app", err)
+	}
+	return 0
 }
 
 func (c *command) startApp(ctx context.Context, s device.Session, a device.App, params device.Params, notice string) int {

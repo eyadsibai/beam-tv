@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -60,7 +61,7 @@ func (b *beam) shows(args []string) int {
 				if err != nil {
 					return errCancelled
 				}
-				if reply != "" {
+				if reply = strings.ToLower(strings.TrimSpace(reply)); reply != "" {
 					s, err = shows.Parse(link, reply)
 					if err != nil {
 						return err
@@ -119,35 +120,27 @@ func (c *command) show(ctx context.Context, args []string) int {
 		return c.die("this TV has no known app for " + s.Service)
 	}
 	if notice := whyOnlyApp(s, c.kind); notice != "" {
-		if len(a.IDs(c.kind)) == 0 {
-			// A set can list an app for which there is no catalogue ID.
-			// The interactive app command also accepts substrings. A saved
-			// button mustn't open e.g. "Shahid Extras" when Shahid isn't there.
-			tv, code := c.connect(ctx, c.stderr)
-			if code != 0 {
-				return code
-			}
-			defer tv.Close()
-			listed, err := tv.Apps(ctx)
-			if err != nil {
-				return c.gone("apps", err)
-			}
-			for _, installed := range listed {
-				if installed.ID != "" && serviceName(a, installed.Name) {
-					return c.startApp(ctx, tv, installed, nil, notice)
-				}
-			}
-			return c.die("this TV didn't list " + s.Service)
+		if _, ok := c.drv.(device.AppOpener); ok { // it opens the package Beam knows, and no other
+			return c.launchApp(ctx, []string{s.Service}, notice)
 		}
-		return c.launchApp(ctx, []string{s.Service}, notice)
+		return c.openService(ctx, a, notice)
 	}
 	if w, ok := c.drv.(device.Prompter); ok {
 		w.PromptTo(c.stderr)
 	}
 	if opener, ok := c.drv.(device.PreparedShowOpener); ok {
 		err = opener.OpenShowPrepared(ctx, s, c.appWithStartupVolume)
-	} else if s.Service == "YouTube" {
-		return c.youtube(ctx, []string{s.ID})
+	} else if p, ok := c.drv.(device.YouTubePlayer); ok && s.Service == "YouTube" {
+		if code := c.wakeForApp(ctx); code != 0 {
+			return code
+		}
+		// Not through beam youtube, which has no startup volume, and takes an ID like -abc for an option
+		if err := c.appWithStartupVolume(ctx, nil, device.App{ID: a.IDs(c.kind)[0], Name: s.Service}, func(ctx context.Context) error {
+			return p.PlayYouTube(ctx, s.ID, func(line string) { fmt.Fprintln(c.stdout, line) })
+		}); err != nil {
+			return c.say(err)
+		}
+		return 0
 	} else {
 		tv, code := c.connect(ctx, c.stderr)
 		if code != 0 {
@@ -168,6 +161,37 @@ func (c *command) show(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintf(c.stdout, "Asked %s to open it.\n", s.Service)
 	return 0
+}
+
+// openService opens a saved show's app, and no other: beam app also takes an app with the words in its
+// name, and a button mustn't open "Shahid Extras" when Shahid isn't there.
+func (c *command) openService(ctx context.Context, a *apps.App, notice string) int {
+	tv, code := c.connect(ctx, c.stderr)
+	if code != 0 {
+		return code
+	}
+	defer tv.Close()
+	if code := c.wakeForApp(ctx); code != 0 {
+		return code
+	}
+	ids := a.IDs(c.kind)
+	var found []device.App
+	var err error
+	if r, ok := tv.(device.AppResolver); ok && len(ids) > 0 { // some of these TVs don't list their apps
+		found = make([]device.App, 1)
+		found[0], err = r.Resolve(ctx, []string{a.Label})
+	} else {
+		found, err = tv.Apps(ctx)
+	}
+	if err != nil {
+		return c.gone("app", err)
+	}
+	for _, app := range found {
+		if app.ID != "" && (slices.Contains(ids, app.ID) || serviceName(a, app.Name)) {
+			return c.startApp(ctx, tv, app, nil, notice)
+		}
+	}
+	return c.die("this TV didn't list " + a.Label)
 }
 
 func serviceName(a *apps.App, label string) bool {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -22,6 +23,7 @@ var (
 	shahid  = regexp.MustCompile(`^(series|show|episode|movie|clip)-[0-9]{1,18}$`)
 	prime   = regexp.MustCompile(`^([A-Z0-9]{10}|[A-Z0-9]{26})$`)
 	plex    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
+	region  = regexp.MustCompile(`^[a-z]{2}(-[a-z]{2})?$`)
 	invalid = errors.New("paste a public title link from Netflix, YouTube, Shahid, Prime Video, Plex or Disney+")
 )
 
@@ -35,7 +37,20 @@ func (s Title) Parts() (kind, id string) {
 
 // Valid is also checked on manual edits. Only these literal values can
 // reach a driver. An ID is never interpreted as an app name or a URL.
-func (s Title) Valid() bool {
+func (s Title) Valid() bool { return s.Mistake() == "" }
+
+// Mistake is the field that's wrong, service or id, or "" when neither is.
+func (s Title) Mistake() string {
+	if !slices.Contains([]string{"Netflix", "YouTube", "Shahid", "Prime Video", "Plex", "Disney+"}, s.Service) {
+		return "service"
+	}
+	if !s.validID() {
+		return "id"
+	}
+	return ""
+}
+
+func (s Title) validID() bool {
 	k, id := s.Parts()
 	switch s.Service {
 	case "Netflix":
@@ -57,6 +72,7 @@ func (s Title) Valid() bool {
 // Parse takes a paste, never looks it up, and returns only an ID. It
 // deliberately has no "find a URL inside this text" or redirect step.
 func Parse(line, kind string) (Title, error) {
+	line = strings.TrimSpace(line) // a paste often brings one along
 	if len(line) > 4096 || strings.IndexFunc(line, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
 		return Title{}, invalid
 	}
@@ -79,6 +95,9 @@ func Parse(line, kind string) (Title, error) {
 	var t Title
 	switch strings.ToLower(u.Host) {
 	case "netflix.com", "www.netflix.com":
+		if len(parts) == 3 && region.MatchString(parts[0]) { // /sa-en/title/ID
+			parts = parts[1:]
+		}
 		if len(parts) == 2 && (parts[0] == "title" || parts[0] == "watch") {
 			t = Title{"Netflix", parts[1]}
 		}
@@ -100,6 +119,12 @@ func Parse(line, kind string) (Title, error) {
 			t = Title{"Shahid", parts[3]}
 		}
 	case "primevideo.com", "www.primevideo.com", "app.primevideo.com":
+		if len(parts) > 3 && (parts[0] == "region" || parts[0] == "-") { // /region/eu/detail/ID, /-/ar/detail/ID
+			parts = parts[2:]
+		}
+		if len(parts) > 2 && strings.HasPrefix(parts[len(parts)-1], "ref=") { // where on the site it was copied
+			parts = parts[:len(parts)-1]
+		}
 		if (len(parts) == 2 || len(parts) == 3) && parts[0] == "detail" {
 			t = Title{"Prime Video", parts[len(parts)-1]}
 		}

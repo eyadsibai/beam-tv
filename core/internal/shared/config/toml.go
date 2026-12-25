@@ -305,8 +305,10 @@ func parseRecord(table, name string, fields map[string]any, order map[string]int
 		}
 		record.Set(field, s)
 	}
-	if table == "show" && !savedShow(record).Valid() {
-		return nil, []string{"id"}
+	if table == "show" {
+		if field := savedShow(record).Mistake(); field != "" {
+			return nil, []string{field}
+		}
 	}
 	return record, nil
 }

@@ -54,8 +54,8 @@ done`)
 		t.Errorf("cast was given %q", got)
 	}
 	// The program itself looks for this word, before beam does
-	scene(t, h, "show", "help demo\n")
-	if r := h.Beam("show"); r.Code != 0 || r.Out != "> beam help demo\n"+h.Beam("help", "demo").Out {
+	scene(t, h, "helping", "help demo\n")
+	if r := h.Beam("helping"); r.Code != 0 || r.Out != "> beam help demo\n"+h.Beam("help", "demo").Out {
 		t.Errorf("help demo in a scene: exit %d, %q, %q", r.Code, r.Out, r.Err)
 	}
 	lines, err := os.ReadFile(h.Path("lines"))

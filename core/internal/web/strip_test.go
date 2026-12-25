@@ -186,6 +186,7 @@ for (const id of ["living","den"]){
  const btn=$("shows").children[0];
  assert.equal(btn.textContent, "family", "app-only explanations belong to the reply, not every button");
  btn.click();
+ assert(btn.disabled,"a second tap would open it again");
  assert.deepEqual(calls.pop(),["show",{tv:id,name:"family"}]);
 }
 render({tv:{id:"other"}});
