@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -311,32 +310,6 @@ func SceneWords(args []string) []string {
 		args = append(args, string(w))
 	}
 	return args
-}
-
-// webAddress is what cast takes for a link.
-var webAddress = regexp.MustCompile(`(?i)^https?://`)
-
-// linksOnStdin is what cast play or add is run with in a scene: from the first link on, what's to play goes on
-// its stdin, a line each. What's before it stays, so that the order does.
-func linksOnStdin(args []string) (rest []string, input string) {
-	var lines strings.Builder
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--stdin" || a == "--library":
-			return args, ""
-		case a == "--to" && i+1 < len(args):
-			i++
-			rest = append(rest, a, args[i])
-		case strings.HasPrefix(a, "--") || lines.Len() == 0 && !webAddress.MatchString(a):
-			rest = append(rest, a)
-		default:
-			lines.WriteString(a + "\n")
-		}
-	}
-	if lines.Len() == 0 {
-		return args, ""
-	}
-	return append(rest, "--stdin"), lines.String()
 }
 
 // sceneLine runs a scene's line, as a run of beam of its own, and returns its exit code. The

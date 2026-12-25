@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -58,7 +60,17 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		args = append([]string{"play"}, args...)
 	}
 	if ofScene {
-		rest, input := linksOnStdin(args[1:])
+		rest, input, err := caster.LinksOnStdin(args[1:])
+		if err != nil {
+			return b.die(err.Error())
+		}
+		if input != "" && slices.Contains(args, "--stdin") { // the scene's own has more
+			more, err := io.ReadAll(io.LimitReader(os.Stdin, textfmt.StdinMax+1)) // cast says when that's too much
+			if err != nil {
+				return b.die("can't read stdin: " + err.Error())
+			}
+			input += string(more)
+		}
 		return b.foregroundInput(ctx, input, "cast", append(args[:1:1], rest...)...)
 	}
 	return b.foregroundCommand(ctx, "cast", args...)

@@ -39,6 +39,20 @@ done`)
 	if got := ran(t, h); !slices.Equal(got, []string{"play caf\xe9.mkv --no-subs <>"}) {
 		t.Errorf("cast was given %q", got)
 	}
+	// An option that nobody knows may take the link: nothing runs
+	scene(t, h, "loud", "cast --loud "+secret+"\n")
+	if r := h.Beam("loud"); r.Code != 1 || !strings.Contains(r.Err, "unknown option --loud") || strings.Contains(r.Err, contract.Private) {
+		t.Errorf("an unknown option: exit %d, %q", r.Code, r.Err)
+	}
+	if got := ran(t, h); len(got) != 0 {
+		t.Errorf("cast ran as %q", got)
+	}
+	// The line's own links, then those on the scene's stdin
+	scene(t, h, "both", "cast --stdin "+secret+"\n")
+	h.Input("https://b.example\n").Beam("both")
+	if got := ran(t, h); !slices.Equal(got, []string{"play --stdin <" + secret, "https://b.example>"}) {
+		t.Errorf("cast was given %q", got)
+	}
 	// The program itself looks for this word, before beam does
 	scene(t, h, "show", "help demo\n")
 	if r := h.Beam("show"); r.Code != 0 || r.Out != "> beam help demo\n"+h.Beam("help", "demo").Out {

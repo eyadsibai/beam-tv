@@ -307,6 +307,12 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 
 const wantsTVs = "--to takes the TVs' names, with commas between them: --to living,bedroom"
 
+// The options of cast play and add. LinksOnStdin goes by these too: it refuses a link beside any other.
+var (
+	playFlags  = []string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start"}
+	playValues = []string{"--to"} // --to A or --to=A
+)
+
 func playOptions(args []string) ([]string, map[string]bool, *string, bool, error) {
 	var to *string
 	everyone := false
@@ -335,7 +341,7 @@ func playOptions(args []string) ([]string, map[string]bool, *string, bool, error
 		return nil, nil, nil, false, errors.New("--to or --all, not both")
 	}
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
-		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start"}, f) {
+		if !slices.Contains(playFlags, f) {
 			return nil, nil, nil, false, fmt.Errorf("unknown option %s", f)
 		}
 	}
