@@ -92,6 +92,20 @@
  </div>
 </section>
 
+<section id="why" class="key" aria-labelledby="why-title">
+ <div class="wrap">
+  <h2 id="why-title">Why Rimokon</h2>
+  <dl class="does why">
+   <div><dt>One remote for every room</dt><dd>TVs and speakers from different makers take the same commands, each by the name you give it. If a TV can’t do something, Rimokon says so.</dd></div>
+   <div><dt>Nothing to install on the TV</dt><dd>The remote and casting use what the TV already has. Only a second screen needs an app on it.</dd></div>
+   <div><dt>It talks straight to your TV</dt><dd>No account, no cloud relay, no analytics. <a href="#network">What it does on your network</a></dd></div>
+   <div><dt>More than a remote</dt><dd>It plays films from your computer, with subtitles and a queue, on one TV or several. It sets up movie night with one command.</dd></div>
+   <div><dt>Quick and small</dt><dd>On our simulator, the volume changed about a hundredth of a second after the command started on three kinds of TV. The fourth kind needs a pause first, and took about a quarter of a second. Your <span class="keep">Wi-Fi</span> and your TV add their own time. The program is one file of about 18 MB on Linux. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/performance.md">How we measured</a></dd></div>
+   <div><dt>Tested on every change</dt><dd>Each change runs against simulated TVs first. We also use one real TV, and <a href="#tv-pages">the page for your TV</a> says what hasn’t been tried on a real one.</dd></div>
+  </dl>
+ </div>
+</section>
+
 <section id="remote" class="mist" aria-labelledby="remote-title">
  <div class="wrap">
   <p class="works">It works with LG webOS, Samsung, Android TV and Google TV, Roku TVs and players (remote only, simulator-tested), Chromecast, other DLNA TVs and HDMI-CEC, and sets the volume on Sonos, HEOS and Yamaha MusicCast speakers. <a href="#tvs">See what each one can do</a></p>
@@ -227,7 +241,7 @@ host = "&lt;ip&gt;"</pre><p>For a TV on a private route, <code>rimokon setup --r
     <div><dt>rimokon cast</dt><dd>Video and music files, folders, web links and your Jellyfin or Plex library, with subtitles for video, a queue and resume. <code>rimokon cast history</code> lists where you stopped each one. <code>rimokon seek 0:30</code> jumps to thirty seconds. On LG, Rimokon waits for the renderer to come up after a wake.</dd></div>
     <div><dt>rimokon vol</dt><dd>The TV’s volume, or the speaker it’s linked to: a Sonos, a Denon or Marantz (HEOS), or a Yamaha (MusicCast). In a speaker-only setup, ordinary volume and mute commands follow the first speaker. Rimokon briefly retries LG audio writes refused just after a wake.</dd></div>
     <div><dt>rimokon screen</dt><dd>On Linux, an LG or Android TV as a wireless extra monitor, or mirroring this one.</dd></div>
-    <div><dt>rimokon setup</dt><dd>Finds your TVs and speakers, pairs them and names them. <code>rimokon tvs</code> lists them. <code>rimokon version</code> identifies the installed build, and <code>rimokon doctor</code> checks the whole setup and says what to fix. <code>rimokon logs</code> shows what every part of Rimokon did and why something failed, from the bar and the remotes too, with no links or searches in it.</dd></div>
+    <div><dt>rimokon setup</dt><dd>Looks for compatible TVs and speakers on your network, pairs them and names them. <code>rimokon tvs</code> lists them. <code>rimokon version</code> identifies the installed build, and <code>rimokon doctor</code> checks the whole setup and says what to fix. <code>rimokon logs</code> shows what every part of Rimokon did and why something failed, from the bar and the remotes too, with no links or searches in it.</dd></div>
     <div><dt>rimokon mpris</dt><dd>On Linux, puts the TV in your desktop’s media keys and player widget.</dd></div></dl><p><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/install.md#tab-completion">Enable tab completion</a></p><p>Not sure which device a command will reach? <code>rimokon explain bedroom vol 20</code> tells you, without contacting it.</p></details>
  </div>
 </section>
