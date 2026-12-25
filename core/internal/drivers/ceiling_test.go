@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/sim/cast"
 	"github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/roku"
 	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
@@ -71,6 +72,12 @@ func loudTVs(t *testing.T) map[string]loud {
 			must(t, a.Set(map[string]json.RawMessage{"volume": json.RawMessage(strconv.Itoa(level)), "muted": json.RawMessage(strconv.FormatBool(muted))}))
 		}, func() (int, bool) { s := a.State(); return *s.Volume, s.Muted }}
 
+	r, err := roku.Start(roku.Options{Port: roku.FreePort, SSDPPort: roku.FreePort})
+	must(t, err)
+	t.Cleanup(func() { r.Close() })
+	tvs["roku"] = loud{device.Config{Host: r.Host(), Fields: map[string]string{"api_port": strconv.Itoa(r.Port())}},
+		set(r), func() (int, bool) { s := r.State(); return s.Volume, s.Muted }}
+
 	c, err := cast.Start(cast.Options{})
 	must(t, err)
 	t.Cleanup(func() { c.Close() })
@@ -115,7 +122,7 @@ func TestACeilingHoldsForEveryKind(t *testing.T) {
 	home := t.TempDir()
 	for k, v := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": home + "/config", "XDG_STATE_HOME": home + "/state",
 		"XDG_CACHE_HOME": home + "/cache", "XDG_RUNTIME_DIR": home + "/run", "BEAM_TV": "", "BEAM_TEST_NO_WOL": "1",
-		"LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ANDROIDTV_HOST": "", "CAST_HOST": ""} {
+		"LGTV_HOST": "", "SAMSUNGTV_HOST": "", "ANDROIDTV_HOST": "", "ROKUTV_HOST": "", "CAST_HOST": ""} {
 		t.Setenv(k, v)
 	}
 	must(t, os.MkdirAll(home+"/run", 0o700))
@@ -161,6 +168,9 @@ func TestACeilingHoldsForEveryKind(t *testing.T) {
 				if level, muted := tv.at(); level != 60 || !muted {
 					t.Errorf("%s: a TV above the ceiling went to %d, muted %t (%v)", way, level, muted, err)
 				}
+				if way == "a level" && device.About(kind).NoLevel && err != nil {
+					continue // it has no levels to set
+				}
 				if unsupported := way == "a step" && errors.Is(err, device.ErrUnsupported); !errors.Is(err, device.ErrVolumePolicy) && !unsupported {
 					t.Errorf("%s: %v isn't the limits' refusal", way, err)
 				}
@@ -171,6 +181,17 @@ func TestACeilingHoldsForEveryKind(t *testing.T) {
 			}
 			if level, _ := tv.at(); level != ceiling {
 				t.Errorf("a step at the ceiling went to %d", level)
+			}
+			if device.About(kind).NoLevel { // nobody knows how loud it is, so it can only go down
+				tv.set(20, true)
+				if err := try(ways["unmute"]); !errors.Is(err, device.ErrVolumePolicy) {
+					t.Errorf("unmute, with an unknown level: %v", err)
+				}
+				must(t, try(func(s device.Session) error { return s.SetVolume(ctx, device.VolumeChange{Step: -1}) }))
+				if level, _ := tv.at(); level != 19 {
+					t.Errorf("a step down went to %d", level)
+				}
+				return
 			}
 			tv.set(20, true)
 			must(t, try(ways["unmute"]))
