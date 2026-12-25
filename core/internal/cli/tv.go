@@ -15,8 +15,8 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -339,7 +339,7 @@ func (c *command) foreground(ctx context.Context) int {
 	if err != nil {
 		return c.gone("foreground", err)
 	}
-	fmt.Fprintln(c.stdout, speaker.Printable(a.ID))
+	fmt.Fprintln(c.stdout, discover.Clean(a.ID))
 	return 0
 }
 
