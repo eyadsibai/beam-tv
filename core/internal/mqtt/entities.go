@@ -158,5 +158,7 @@ func (x *Bridge) inventory() []string {
 
 func (x *Bridge) authorized(i int) bool {
 	t := x.targets[i]
-	return x.manifest.Approved[t.Kind+"/"+t.Name].Revision == fingerprint(t)
+	entry := x.manifest.Approved[t.Kind+"/"+t.Name]
+	t.Fields = entry.Fields
+	return entry.Revision == fingerprint(t)
 }

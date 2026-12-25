@@ -3,6 +3,7 @@ package mqtt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -112,5 +113,97 @@ func TestMQTTLocalExceptionDoesNotAcceptURLSmuggling(t *testing.T) {
 		if _, err := Read(path); err == nil {
 			t.Fatal("accepted unsafe broker")
 		}
+	}
+}
+
+type slowRead struct {
+	*fixture
+	started chan<- struct{}
+	proceed <-chan struct{}
+	changed chan struct{}
+}
+
+func (s *slowRead) Observe(ctx context.Context) map[string]string {
+	select {
+	case s.started <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	select {
+	case <-s.proceed:
+	case <-ctx.Done():
+		return nil
+	}
+	return s.fixture.Observe(ctx)
+}
+func (s *slowRead) Set(ctx context.Context, key, v string) error {
+	err := s.fixture.Set(ctx, key, v)
+	close(s.changed)
+	return err
+}
+
+func TestPollDoesNotLoseAPress(t *testing.T) {
+	sandbox(t)
+	start := make(chan struct{}, 6)
+	next := make(chan struct{})
+	changed := make(chan struct{})
+	p := Profile{Broker: "mqtts://broker.example:8883"}
+	var targets []Target
+	for n := range 3 {
+		e := Export{Name: fmt.Sprintf("room%d", n), Kind: "tv"}
+		p.Export = append(p.Export, e)
+		d := &slowRead{fixture: &fixture{version: "same", values: map[string]string{"power": "OFF"}}, started: start, proceed: next, changed: changed}
+		targets = append(targets, Target{Export: e, Device: d, Fields: []Field{{Key: "power", Component: "switch", Writable: true}}})
+	}
+	b, err := Review(p, t.TempDir()+"/file", targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &loopSession{localBus: &localBus{retained: map[string]string{}}, messages: make(chan Message, 4)}
+	ctx, stop := context.WithCancel(t.Context())
+	finished := make(chan error, 1)
+	go func() { finished <- b.Serve(ctx, s, time.Minute) }()
+	defer func() {
+		stop()
+		close(next)
+		if err := <-finished; !errors.Is(err, context.Canceled) {
+			t.Errorf("exited: %v", err)
+		}
+	}()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for range targets {
+		select {
+		case <-start:
+		case <-timer.C:
+			t.Fatal("one silent TV held up the other status reads")
+		}
+	}
+	cmd := topic(t, s.localBus, "/power/set")
+	s.messages <- Message{Topic: cmd, Payload: "ON", At: time.Now()}
+	select {
+	case <-changed:
+	case <-timer.C:
+		t.Fatal("a press waited behind unrelated TVs")
+	}
+}
+
+// Some drivers can only finish a cancelled read at the next socket deadline.
+func TestPressThatExpiresDuringCancellationIsNotSent(t *testing.T) {
+	x, b, d, _, _ := setup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := x.Start(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	c := x.cycle(ctx, b)
+	defer c.finish()
+	read := &observation{stop: func() {}, ready: make(chan struct{})}
+	c.active[0] = read
+	msg := Message{Topic: topic(t, b, "/power/set"), Payload: "ON", At: time.Now().Add(-2 * time.Second)}
+	release := time.AfterFunc(1100*time.Millisecond, func() { close(read.ready) })
+	defer release.Stop()
+	if err := c.receive(msg); !errors.Is(err, ErrRefused) || d.executed != 0 {
+		t.Fatalf("expired press reached device: writes=%d error=%v", d.executed, err)
 	}
 }

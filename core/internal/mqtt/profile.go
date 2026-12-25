@@ -4,12 +4,14 @@ package mqtt
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -25,6 +27,8 @@ type Export struct {
 
 type Profile struct {
 	Broker         string      `json:"broker"`
+	Plaintext      bool        `json:"plaintext"`
+	CAFile         string      `json:"ca_file"`
 	LocalPlaintext bool        `json:"local_plaintext"`
 	Username       string      `json:"username"`
 	Password       string      `json:"password"`
@@ -63,13 +67,46 @@ func validName(s string) bool {
 	}) < 0
 }
 
+func homeIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// Only the explicit exception accepts a private network. Old loopback
+// settings must never start sending their login across the network.
+func (p Profile) permitsPlaintext(host string) bool {
+	if p.CAFile != "" || p.LocalPlaintext == p.Plaintext {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.IsLoopback() || p.Plaintext && homeIP(ip)
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	label, ok := strings.CutSuffix(host, ".local")
+	return p.Plaintext && ok && label != "" && !strings.HasSuffix(label, ".") && !strings.HasPrefix(label, ".") && !strings.Contains(label, "..")
+}
+
+// Warn only when the login may leave this machine. Read permits a
+// hostname in plain mode only with explicit home-network permission.
+func (p Profile) UnencryptedNetworkLogin() bool {
+	if !p.Plaintext {
+		return false
+	}
+	u, err := url.Parse(p.Broker)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err != nil || !ip.IsLoopback()
+}
+
 func Read(path string) (Profile, error) {
 	var p Profile
 	if err := readPrivate(path, &p); err != nil {
 		return Profile{}, err
 	}
 	u, err := url.Parse(p.Broker)
-	bad := errors.New("use mqtts://host:port and separate credentials; plaintext needs local_plaintext and a loopback literal")
+	bad := errors.New("use mqtts://host:port and separate credentials; plaintext needs explicit permission and a local broker")
 	if err != nil || u.User != nil || u.Hostname() == "" || u.Hostname() == "*" || u.Path != "" || u.ForceQuery || u.RawQuery != "" || u.RawPath != "" || u.Fragment != "" || strings.ContainsAny(p.Broker, "#%?") {
 		return Profile{}, bad
 	}
@@ -79,13 +116,23 @@ func Read(path string) (Profile, error) {
 	}
 	switch u.Scheme {
 	case "mqtts":
-		if p.LocalPlaintext {
+		if p.LocalPlaintext || p.Plaintext {
 			return Profile{}, bad
 		}
 		p.TLS = &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}
+		if p.CAFile != "" {
+			pathCA := p.CAFile
+			if !filepath.IsAbs(pathCA) {
+				pathCA = filepath.Join(filepath.Dir(path), pathCA)
+			}
+			data, err := os.ReadFile(pathCA)
+			p.TLS.RootCAs = x509.NewCertPool()
+			if err != nil || !p.TLS.RootCAs.AppendCertsFromPEM(data) {
+				return Profile{}, errors.New("ca_file needs the broker's CA certificate in PEM format")
+			}
+		}
 	case "mqtt":
-		ip, e := netip.ParseAddr(u.Hostname())
-		if !p.LocalPlaintext || e != nil || !ip.IsLoopback() {
+		if !p.permitsPlaintext(u.Hostname()) {
 			return Profile{}, bad
 		}
 	default:
@@ -115,7 +162,7 @@ func Read(path string) (Profile, error) {
 		}
 		apps := map[string]bool{}
 		for _, id := range e.Apps {
-			if !validName(id) || apps[id] || strings.ContainsAny(id, "?&:=") {
+			if !validName(id) || strings.EqualFold(id, "None") || apps[id] || strings.ContainsAny(id, "?&:=") {
 				return Profile{}, errors.New("use distinct, literal app IDs")
 			}
 			apps[id] = true

@@ -19,6 +19,7 @@ import (
 type authorization struct {
 	ID       string
 	Revision string
+	Fields   []Field `json:",omitempty"`
 }
 type manifest struct {
 	Installation string
@@ -132,9 +133,11 @@ func fingerprint(t Target) string {
 func Review(p Profile, path string, targets []Target) (*Bridge, error) {
 	return prepare(p, path, targets, true)
 }
+
 func Open(p Profile, path string, targets []Target) (*Bridge, error) {
 	return prepare(p, path, targets, false)
 }
+
 func prepare(p Profile, path string, targets []Target, review bool) (*Bridge, error) {
 	m, err := readManifest(path, p.Broker)
 	if err != nil {
@@ -143,6 +146,9 @@ func prepare(p Profile, path string, targets []Target, review bool) (*Bridge, er
 	if len(targets) != len(p.Export) {
 		return nil, errors.New("an allowed target is missing")
 	}
+	// Keep the caller's full inventory for the next explicit review.
+	targets = slices.Clone(targets)
+	var pending []string
 	current := map[string]authorization{}
 	for i, t := range targets {
 		if !reflect.DeepEqual(p.Export[i], t.Export) || t.Device == nil || len(t.Fields) == 0 {
@@ -164,11 +170,33 @@ func prepare(p Profile, path string, targets []Target, review bool) (*Bridge, er
 		if digest == "" {
 			return nil, errors.New("MQTT target identity unavailable")
 		}
-		if entry.Revision != digest {
+		// An upgrade can add, remove or change field definitions. Identify
+		// the device with the original list, then intersect the two lists.
+		// Never silently grant a wider range, added option or changed type.
+		if entry.Fields == nil && entry.Revision == digest {
+			entry.Fields = t.Fields // exact match with an older manifest
+		}
+		was := t
+		was.Fields = entry.Fields
+		if len(entry.Fields) == 0 || entry.Revision != fingerprint(was) {
 			if !review {
 				return nil, errors.New("target changed; review the MQTT exports before reconnecting")
 			}
-			entry = authorization{ID: strings.ToLower(rand.Text()), Revision: digest}
+			entry.ID = strings.ToLower(rand.Text())
+		} else if !review {
+			var allowed []Field
+			for _, f := range t.Fields {
+				if slices.ContainsFunc(entry.Fields, func(old Field) bool { return reflect.DeepEqual(old, f) }) {
+					allowed = append(allowed, f)
+				} else {
+					pending = append(pending, t.Name+" "+f.Key)
+				}
+			}
+			targets[i].Fields = allowed
+		}
+		if review {
+			entry.Fields = t.Fields
+			entry.Revision = digest
 		}
 		current[key] = entry
 	}
@@ -181,7 +209,7 @@ func prepare(p Profile, path string, targets []Target, review bool) (*Bridge, er
 			return nil, err
 		}
 	}
-	x := &Bridge{path: path, manifest: m, targets: targets}
+	x := &Bridge{path: path, manifest: m, targets: targets, pending: pending}
 	x.Availability = root + "/" + m.Installation + "/available"
 	return x, nil
 }

@@ -61,7 +61,7 @@ func TestMQTTOnlyAdvertisesTheSelectedSimulator(t *testing.T) {
 					t.Fatal("online without discovery and observed speaker level")
 				}
 				child.Signal(syscall.SIGTERM)
-				child.Wait().Want(0, "", "")
+				child.Wait().WantMatch(0, "", "(rimokon|beam) mqtt: connected, sharing arc\n")
 				must(t, <-broker.Done)
 				if h.sonos.State().Volume != 25 {
 					t.Fatal("poll changed volume")

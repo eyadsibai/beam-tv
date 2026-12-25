@@ -617,13 +617,14 @@ func TestOwnDials(t *testing.T) {
 // and miss a .local name in a release.
 func TestEveryDialIsHere(t *testing.T) {
 	except := map[string]string{
-		"internal/caster/client.go":      `net.Dial("unix"`,                            // a socket file
-		"internal/caster/message.go":     `net.DialTimeout("unix"`,                     // the message on screen's
-		"internal/doctor/casting.go":     `net.DialTimeout("unix"`,                     // another
-		"internal/mpris/mpris_linux.go":  `net.Dial("unix"`,                            // the caster's socket file
-		"internal/contract/lab_linux.go": `net.DialTimeout("unix"`,                     // the tests' lab: whether a name service's socket answers
-		"internal/shared/dbus/conn.go":   `d := net.Dialer{Timeout: 10 * time.Second}`, // the bus's socket file: it dials only "unix"
-		"internal/shared/wol/wol.go":     `net.ResolveUDPAddr(`,                        // broadcast addresses only
+		"internal/caster/client.go":      `net.Dial("unix"`,                                            // a socket file
+		"internal/caster/message.go":     `net.DialTimeout("unix"`,                                     // the message on screen's
+		"internal/doctor/casting.go":     `net.DialTimeout("unix"`,                                     // another
+		"internal/caster/automation.go":  `(&net.Dialer{Deadline: deadline}).DialContext(ctx, "unix",`, // existing caster socket only
+		"internal/mpris/mpris_linux.go":  `net.Dial("unix"`,                                            // the caster's socket file
+		"internal/contract/lab_linux.go": `net.DialTimeout("unix"`,                                     // the tests' lab: whether a name service's socket answers
+		"internal/shared/dbus/conn.go":   `d := net.Dialer{Timeout: 10 * time.Second}`,                 // the bus's socket file: it dials only "unix"
+		"internal/shared/wol/wol.go":     `net.ResolveUDPAddr(`,                                        // broadcast addresses only
 		// Which of this computer's addresses a route starts at: sends nothing, to an address in numbers
 		"internal/shared/discover/networks.go": `net.Dial("udp4", netip.AddrPortFrom(`,
 		"internal/shared/route/route.go":       `net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(`,
@@ -633,6 +634,9 @@ func TestEveryDialIsHere(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	files := 0
 	err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		if err == nil && e.IsDir() && path == filepath.Join(root, "vendor") {
+			return filepath.SkipDir
+		}
 		if err != nil || e.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") ||
 			strings.Contains(filepath.ToSlash(path), "/shared/netdial/") {
 			return err

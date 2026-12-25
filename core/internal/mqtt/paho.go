@@ -11,9 +11,13 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
+	"github.com/eclipse/paho.mqtt.golang/packets"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
 // Paho only opens the configured TCP endpoint. Do not let the MQTT library
@@ -21,11 +25,28 @@ import (
 type Paho struct{}
 
 type connection struct {
-	client   paho.Client
-	messages chan Message
-	dead     atomic.Bool
-	ctx      context.Context
-	cancel   context.CancelFunc
+	client    paho.Client
+	messages  chan Message
+	dead      atomic.Bool
+	dialError atomic.Value
+	ctx       context.Context
+	cancel    context.CancelFunc
+}
+
+func isTLSFailure(err error) bool {
+	var verify *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	return errors.As(err, &verify) || errors.As(err, &record)
+}
+
+// netdial calls this for each numeric candidate immediately before
+// connect, including answers from the operating system for .local.
+func privateEndpoint(_ context.Context, _, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil || !homeIP(ap.Addr()) {
+		return errHomeOnly
+	}
+	return nil
 }
 
 func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) {
@@ -33,20 +54,22 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 	if e != nil || u.User != nil || u.Hostname() == "" || u.Port() == "" || will.Topic == "" {
 		return nil, errConnect
 	}
-	d := &net.Dialer{Timeout: 7 * time.Second}
+	d := netdial.Dialer{Timeout: 7 * time.Second}
 	var dial func(context.Context, string, string) (net.Conn, error)
 	switch u.Scheme {
 	case "mqtt":
-		ip, err := netip.ParseAddr(u.Hostname())
-		if !p.LocalPlaintext || err != nil || !ip.IsLoopback() {
+		if !p.permitsPlaintext(u.Hostname()) {
 			return nil, errConnect
 		}
+		d.ControlContext = privateEndpoint
 		dial = d.DialContext
 	case "mqtts":
 		if p.TLS == nil || p.TLS.ServerName != u.Hostname() || p.TLS.InsecureSkipVerify || p.TLS.MinVersion < tls.VersionTLS12 {
 			return nil, errConnect
 		}
-		dial = (&tls.Dialer{NetDialer: d, Config: p.TLS.Clone()}).DialContext
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			return d.DialTLS(ctx, network, address, p.TLS.Clone())
+		}
 	default:
 		return nil, errConnect
 	}
@@ -61,7 +84,22 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 		SetKeepAlive(25*time.Second).SetPingTimeout(5*time.Second).SetWriteTimeout(5*time.Second).
 		SetConnectTimeout(8*time.Second).SetOrderMatters(true).
 		SetWill(will.Topic, will.Payload, 1, will.Retained).
-		SetCustomOpenConnectionFn(func(_ *url.URL, _ paho.ClientOptions) (net.Conn, error) { return dial(ctx, "tcp", u.Host) }).
+		SetCustomOpenConnectionFn(func(_ *url.URL, _ paho.ClientOptions) (net.Conn, error) {
+			c, err := dial(ctx, "tcp", u.Host)
+			if err != nil {
+				switch {
+				case errors.Is(err, errHomeOnly):
+					s.dialError.Store(errHomeOnly)
+				case isTLSFailure(err):
+					s.dialError.Store(errTLS)
+				case errors.Is(err, syscall.ECONNREFUSED):
+					s.dialError.Store(errPort)
+				default:
+					s.dialError.Store(errReach)
+				}
+			}
+			return c, err
+		}).
 		SetConnectionLostHandler(func(paho.Client, error) { cancel() })
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if len(m.Payload()) > 256 || len(m.Topic()) > 384 {
@@ -75,8 +113,18 @@ func (Paho) Connect(ctx context.Context, p Profile, will Will) (Session, error) 
 		} // Never block the protocol loop on a device.
 	})
 	s.client = paho.NewClient(opts)
-	if wait(ctx, s.client.Connect()) != nil {
+	token := s.client.Connect()
+	if wait(ctx, token) != nil {
 		s.Close()
+		if issue, ok := s.dialError.Load().(error); ok {
+			return nil, issue
+		}
+		if reply, ok := token.(*paho.ConnectToken); ok {
+			switch reply.ReturnCode() {
+			case packets.ErrRefusedBadUsernameOrPassword, packets.ErrRefusedNotAuthorised:
+				return nil, errLogin
+			}
+		}
 		return nil, errConnect
 	}
 
@@ -132,11 +180,11 @@ func (c *connection) Subscribe(ctx context.Context, topics []string) error {
 	}
 	granted, ok := token.(*paho.SubscribeToken)
 	if !ok || len(granted.Result()) != len(requested) {
-		return ErrLink
+		return errSubscribe
 	}
 	for topic := range requested {
 		if q, subscribed := granted.Result()[topic]; !subscribed || q != 0 {
-			return ErrLink
+			return errSubscribe
 		}
 	}
 	return nil

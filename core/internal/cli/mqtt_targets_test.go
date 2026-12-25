@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/mqtt"
@@ -132,10 +135,23 @@ func TestMQTTTVPollAndExplicitCommands(t *testing.T) {
 	if err := tv.Set(ctx, "app", "https://example.invalid"); err == nil {
 		t.Fatal("arbitrary app allowed")
 	}
+	// Home Assistant disables the selector entirely when the current
+	// app isn't one of the choices. It still has to be possible to open
+	// an approved app when the person is looking at live TV.
+	if app := tv.Observe(ctx)["app"]; app != "None" {
+		t.Errorf("no usable selector from live TV: %q", app)
+	}
+	if tv.Set(ctx, "app", "None") == nil {
+		t.Fatal("treated unknown state as a launch request")
+	}
 	if err := tv.Set(ctx, "app", "Plex"); err != nil {
 		t.Fatal(err)
 	}
-	if got := tv.Observe(ctx); got["power"] != "ON" || got["volume"] != "22" {
+	// Use the real MQTT deadline. An LG can answer over webOS while
+	// its separate renderer is still silent.
+	probe, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	if got := tv.Observe(probe); probe.Err() != nil || got["power"] != "ON" || got["volume"] != "22" || got["app"] != "Plex" || got["mute"] != "OFF" {
 		t.Fatalf("observed only %+v", got)
 	}
 }
@@ -208,7 +224,7 @@ func TestMQTTMustBeExplicitAndAddressed(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(config.StateDir(), "mqtt", "discovery.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(config.ConfigDir(), "systemd", "user", "rimokon-mqtt.service")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(config.ConfigDir()), "systemd", "user", "rimokon-mqtt.service")); !os.IsNotExist(err) {
 		t.Fatal("review enabled a service")
 	}
 }
@@ -243,5 +259,63 @@ func TestMQTTDoesNotOfferCastOnAControlOnlyTV(t *testing.T) {
 	sandbox(t, "[tv.room]\nkind='roku'\nhost='127.0.0.1'\n")
 	if _, err := mqttTargets(mqtt.Profile{Export: []mqtt.Export{{Name: "room", Kind: "tv"}}}); err == nil {
 		t.Fatal("a driver without a quiet status read must stay out of discovery")
+	}
+}
+
+func TestMQTTUnitIsInTheUserManagersTree(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("user service is Linux-only")
+	}
+	sandbox(t, "[tv.den]\nkind='lg'\nhost='127.0.0.1'\n")
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	sd := filepath.Join(config.StateDir(), "mqtt")
+	if err := os.MkdirAll(sd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sd, "discovery.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "systemd", "user", "rimokon-mqtt.service")
+	if code, _, errs, _ := runBeam(t, "mqtt", "install"); code != 0 {
+		t.Fatal(code, errs)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("systemd cannot find the installed unit", err)
+	}
+	if code, _, errs, _ := runBeam(t, "mqtt", "remove"); code != 0 {
+		t.Fatal(code, errs)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("unit left behind", err)
+	}
+}
+
+func TestMQTTReviewWarnsAboutTheHomeNetwork(t *testing.T) {
+	sandbox(t, "[tv.den]\nkind='lg'\nhost='127.0.0.1'\n")
+	path := filepath.Join(config.ConfigDir(), "mqtt.json")
+	if err := os.WriteFile(path, []byte(`{"broker":"mqtt://broker.local:1883","plaintext":true,"username":"owner","password":"private-text","export":[{"kind":"tv","name":"den"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs, _ := runBeam(t, "mqtt", "review")
+	if code != 0 || !strings.Contains(out+errs, "home network unencrypted") || strings.Contains(out+errs, "private-text") {
+		t.Fatal("missing private broker warning", code)
+	}
+}
+
+func TestMQTTReviewOfLoopbackStaysOnThisComputer(t *testing.T) {
+	sandbox(t, "[tv.den]\nkind='lg'\nhost='127.0.0.1'\n")
+	file := filepath.Join(config.ConfigDir(), "mqtt.json")
+	for _, choice := range []string{"local_plaintext", "plaintext"} {
+		for _, host := range []string{"127.0.0.1", "[::1]"} {
+			body := fmt.Sprintf(`{"broker":"mqtt://%s:1883","%s":true,"username":"owner","password":"do-not-print","export":[{"kind":"tv","name":"den"}]}`, host, choice)
+			if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs, _ := runBeam(t, "mqtt", "review")
+			if code != 0 || errs != "" || !strings.Contains(out, "approved tv den") {
+				t.Errorf("loopback %s %s: %d %q %q", host, choice, code, out, errs)
+			}
+		}
 	}
 }

@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/mqtt"
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
@@ -234,8 +236,12 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 	row := newInventoryRow(d.entry.Kind, rec)
 	values := map[string]string{}
 	if d.entry.Kind == "tv" {
-		row.askTV(ctx, rec)
-		if row.On != nil && *row.On && row.Speaker == "" && row.Volume == nil && device.About(row.Kind).Remote {
+		// A sleeping DLNA endpoint can use the whole status deadline.
+		// Leave the rest of the sample for the already paired TV's audio.
+		quiet, cancel := context.WithTimeout(ctx, 1600*time.Millisecond)
+		row.askTV(quiet, rec)
+		cancel()
+		if row.On != nil && *row.On && row.Speaker == "" && (row.Volume == nil || row.Muted == nil) && device.About(row.Kind).Remote {
 			d.readPairedLevel(ctx, rec, &row)
 		}
 	} else {
@@ -282,8 +288,12 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 		if len(d.entry.Apps) == 0 {
 			values["app"] = *row.App
 		} else {
+			// "None" resets the HA selector to unknown. The user can
+			// still launch an approved app while watching another input.
+			values["app"] = "None"
 			for _, id := range d.entry.Apps {
-				if strings.EqualFold(*row.App, id) {
+				known := apps.Find(id)
+				if strings.EqualFold(*row.App, id) || known != nil && slices.Contains(known.IDs(row.Kind), *row.App) {
 					values["app"] = id
 					break
 				}
@@ -313,6 +323,13 @@ func (d *mqttTarget) readPairedLevel(ctx context.Context, rec *config.Dict, r *i
 	level, err := sess.Volume(ctx)
 	if err == nil && level.Known {
 		r.Volume = &level.Level
+	}
+	if reader, ok := sess.(interface {
+		ObservedMute(context.Context) (bool, error)
+	}); ok && r.Muted == nil {
+		if muted, e := reader.ObservedMute(ctx); e == nil {
+			r.Muted = &muted
+		}
 	}
 }
 

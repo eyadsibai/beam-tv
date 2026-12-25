@@ -47,6 +47,9 @@ func TestPahoSealedSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			c, err := Paho{}.Connect(ctx, p, Will{Topic: root + "/trial/available", Payload: "offline", Retained: true})
+			if failure == "auth" && (err == nil || !strings.Contains(err.Error(), "broker refused the login")) {
+				t.Errorf("bad password gave no reason: %v", err)
+			}
 			if failure == "auth" || failure == "TLS" {
 				if err == nil || strings.Contains(err.Error(), "do-not-print") {
 					t.Fatal("unexpected connection or leaked credentials")

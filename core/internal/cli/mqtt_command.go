@@ -45,7 +45,7 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 			return bad(errors.New("can't find the installed program"))
 		}
 		if mode == "remove" {
-			if err := mqtt.Remove(config.ConfigDir(), exe); err != nil {
+			if err := mqtt.Remove(filepath.Dir(config.ConfigDir()), exe); err != nil {
 				return bad(err)
 			}
 			return 0
@@ -54,7 +54,7 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 		if _, err := os.Stat(state); err != nil {
 			return bad(errors.New("use rimokon mqtt review first"))
 		}
-		if err := mqtt.Install(config.ConfigDir(), exe); err != nil {
+		if err := mqtt.Install(filepath.Dir(config.ConfigDir()), exe); err != nil {
 			return bad(err)
 		}
 		fmt.Fprintln(b.stdout, "Unit written. To start on login: systemctl --user daemon-reload && systemctl --user enable --now rimokon-mqtt.service")
@@ -70,6 +70,9 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 	if err != nil {
 		return bad(errors.New("check mqtt.json beside config.toml, its broker and credentials, export list and private permissions (chmod 600)"))
 	}
+	if mode == "review" && p.UnencryptedNetworkLogin() {
+		fmt.Fprintln(b.stderr, "Warning: your MQTT login crosses the home network unencrypted.")
+	}
 	var targets []mqtt.Target
 	if mode != "withdraw" {
 		if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
@@ -82,7 +85,7 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 	}
 	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	err = mqtt.Run(ctx, mqtt.Paho{}, filepath.Join(config.StateDir(), "mqtt"), p, targets, mode)
+	err = mqtt.Run(ctx, mqtt.Paho{}, filepath.Join(config.StateDir(), "mqtt"), p, targets, mode, func(line string) { fmt.Fprintln(b.stderr, naming.Command()+" mqtt: "+line) })
 	if err != nil {
 		if errors.Is(err, mqtt.ErrReview) {
 			return bad(mqtt.ErrReview)

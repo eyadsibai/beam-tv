@@ -32,13 +32,16 @@ type Bridge struct {
 	commands     map[string]entity
 	observed     map[string]string
 	online       bool
+	connected    func()
+	notify       func(string)
+	pending      []string
 	Availability string
 }
 
 var ErrRefused = errors.New("MQTT action refused; check the selected device and its current settings")
 var ErrReview = errors.New("MQTT export changed; review it before reconnecting")
 
-func (x *Bridge) Start(ctx context.Context, b Bus) error {
+func (x *Bridge) start(ctx context.Context, b Bus) error {
 	x.online = false
 	x.build(strings.ToLower(rand.Text()))
 	if err := x.track(ctx, b, x.inventory()); err != nil {
@@ -75,10 +78,7 @@ func (x *Bridge) announce(ctx context.Context, b Bus) error {
 		}
 	}
 	clear(x.observed)
-	if err := x.Poll(ctx, b); err != nil {
-		return err
-	}
-	return b.Publish(ctx, x.Availability, "online", true)
+	return nil
 }
 
 func (x *Bridge) Shutdown(ctx context.Context, b Bus) error {
@@ -97,26 +97,7 @@ func (x *Bridge) changed(ctx context.Context, b Bus, k, v string) error {
 	return nil
 }
 
-func (x *Bridge) Poll(ctx context.Context, b Bus) error {
-	for i := range x.targets {
-		if err := x.sample(ctx, b, i); err != nil {
-			x.online = false
-			return err
-		}
-	}
-	return nil
-}
-
-func (x *Bridge) sample(ctx context.Context, b Bus, i int) error {
-	if !x.authorized(i) {
-		return ErrReview
-	}
-	probe, stop := context.WithTimeout(ctx, 3*time.Second)
-	defer stop()
-	values := x.targets[i].Device.Observe(probe)
-	if probe.Err() != nil {
-		values = nil
-	}
+func (x *Bridge) report(ctx context.Context, b Bus, i int, values map[string]string) error {
 	if !x.authorized(i) {
 		return ErrReview
 	}
@@ -126,7 +107,7 @@ func (x *Bridge) sample(ctx context.Context, b Bus, i int) error {
 		}
 		value := values[f.Key]
 		available := "online"
-		if !f.Accepts(value) {
+		if !f.Accepts(value) && !(f.Component == "select" && value == "None") {
 			available = "offline"
 			value = ""
 		}
@@ -140,44 +121,25 @@ func (x *Bridge) sample(ctx context.Context, b Bus, i int) error {
 	return nil
 }
 
-func (x *Bridge) Receive(ctx context.Context, b Bus, m Message) error {
-	if !x.online || ctx.Err() != nil {
-		return ErrRefused
-	}
-	if m.Topic == birth && m.Payload == "online" {
-		if m.Retained {
-			return nil
-		}
-		err := x.announce(ctx, b)
-		if err != nil {
-			x.online = false
-		}
-		return err
-	}
+func (m Message) fresh() bool {
+	age := time.Since(m.At)
+	return age >= 0 && age <= 3*time.Second
+}
+
+func (x *Bridge) command(m Message) (entity, error) {
 	if len(m.Payload) > 256 || len(m.Topic) > 384 {
-		return ErrRefused
+		return entity{}, ErrRefused
 	}
 	f, ok := x.commands[m.Topic]
 	if !ok || m.Retained || m.Duplicate || m.QoS != 0 || !f.Accepts(m.Payload) {
-		return ErrRefused
+		return entity{}, ErrRefused
 	}
-	if m.At.IsZero() || (time.Since(m.At) > 3*time.Second || m.At.After(time.Now())) {
-		return ErrRefused
+	if !m.fresh() {
+		return entity{}, ErrRefused
 	}
 	if !x.authorized(f.target) {
 		x.online = false
-		return ErrReview
+		return entity{}, ErrReview
 	}
-	run, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	err := x.targets[f.target].Device.Set(run, f.Key, m.Payload)
-	// Report only what the device said. A timeout can also be a lost reply.
-	if e := x.sample(ctx, b, f.target); e != nil {
-		x.online = false
-		return e
-	}
-	if err != nil {
-		return ErrRefused
-	}
-	return nil
+	return f, nil
 }

@@ -782,24 +782,41 @@ press Ctrl-C. Other commands work with the bridge stopped.
    and look for the devices under the MQTT integration. To test, change
    a speaker level and check its observed state. To stop, press Ctrl-C.
 
-Use a broker certificate trusted by the system and valid for the host.
-For a broker on this computer only, `"broker": "mqtt://127.0.0.1:1883"`
-with `"local_plaintext": true` permits a plain connection. Keep the file
-private even on loopback. Rimokon opens no MQTT listener.
+**Broker security.** Use `mqtts://` with a certificate valid for your
+broker’s name. If it has its own certificate authority, add
+`"ca_file": "broker-ca.pem"`. Rimokon looks for a relative path beside
+`mqtt.json` and uses the certificates in that file to verify the broker.
+
+For a broker such as the Mosquitto add-on on a private home network, use
+`"broker": "mqtt://homeassistant.local:1883"` and `"plaintext": true`
+only if you accept sending your login and commands unencrypted. Rimokon
+checks the address at each connection. It accepts a private, link-local or
+loopback address, or a `.local` name that resolves to one. The older
+`"local_plaintext": true` option remains limited to loopback. Choose only
+one option. Rimokon opens no MQTT listener.
+
+The bridge prints the names it shares when it connects. If it cannot
+connect it reports each change in the reason while it retries. A refused
+command names the device and control. Logs omit the login and command
+value.
 
 **What gets shared.** Discovery includes names and the allowed options.
 Rimokon sends observed state on changes, checking about every 30 seconds
-and after a command. Unanswered readings become unavailable. Depending on
-the driver, controls include power, volume, mute, allowed apps and speaker
-transport. A linked speaker has its own audio controls when you export it.
+and after a command. Each device is read in parallel, so an unanswered
+poll on one TV leaves other controls usable. Missing readings become
+unavailable. Depending on the driver, controls include power, volume,
+mute, approved apps and speaker transport. A linked speaker has its own audio controls when you export it.
 A receiver reports its native dB level without a percentage slider.
 Rimokon casts expose playback and timing, with pause, resume and stop tied
 to the observed movie. Titles, file names, links and device addresses stay
 out of the published state.
 
-Apps are an exact list. Omit `apps` for read-only app status. A scene runs
-on the TV you name. Export every TV or speaker its actions use. Review the
-scene file first. Its actions can include power, audio, transport and app
+Apps are an exact list. Omit `apps` for read-only app status. When a
+different app is open, the selector shows an unknown current app and still
+lets you choose an approved one.
+
+A scene runs on the TV you name. Export every TV or speaker its actions
+use. Review the scene file first. Its actions can include power, audio, transport and app
 changes. A scene can stop partway. Commands are single actions, never a
 shell or a way to send a link. Use QoS 0 with retain off and the current
 command topic from discovery. Command topics change after reconnect. A
@@ -816,14 +833,20 @@ even when its sender also requests retention. Never retain a command.
 
 **Change or remove.** Stop the bridge before editing. After an export,
 pairing or scene changes, run `rimokon mqtt review` again and restart.
-The next connection clears obsolete records. To delete everything from
-the broker, stop the bridge and run `rimokon mqtt withdraw` with the old
+An upgrade keeps sharing the fields you approved that still match.
+A new control or a change to a range or list of options stays out until
+you run `rimokon mqtt review` again and restart. The bridge lists those
+fields when it connects. The next connection clears obsolete records.
+To delete your retained records, stop the bridge and run
+`rimokon mqtt withdraw` with the old
 broker and credentials before moving to another broker or deleting the
 state folder. It clears only this installation's retained records. If it
 fails, keep the credentials and retry. Stopping alone marks it offline.
 
 **Optional Linux user service.** After review, `rimokon mqtt install` writes
-a unit. To start it on login, run `systemctl --user daemon-reload` and
+`$XDG_CONFIG_HOME/systemd/user/rimokon-mqtt.service` (normally under
+`~/.config/systemd/user`). To start it on login, run
+`systemctl --user daemon-reload` and
 `systemctl --user enable --now rimokon-mqtt.service`. To remove it, run
 `systemctl --user disable --now rimokon-mqtt.service`, withdraw if wanted,
 then run `rimokon mqtt remove` and `systemctl --user daemon-reload`. Rimokon

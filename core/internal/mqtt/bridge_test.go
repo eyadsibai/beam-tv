@@ -328,3 +328,99 @@ func TestChangedDeviceNeedsFreshTopicsAfterRemoval(t *testing.T) {
 		t.Fatal("previous state was retained for another endpoint")
 	}
 }
+
+// Single-step helpers for packet tests. Use the same dispatcher as Serve,
+// draining observations before inspecting the retained topics.
+func (x *Bridge) Start(ctx context.Context, b Bus) error {
+	if err := x.start(ctx, b); err != nil {
+		return err
+	}
+	return x.Poll(ctx, b)
+}
+
+func (x *Bridge) Poll(ctx context.Context, b Bus) error {
+	c := x.cycle(ctx, b)
+	c.refreshAll()
+	return c.drain()
+}
+
+func (x *Bridge) Receive(ctx context.Context, b Bus, m Message) error {
+	c := x.cycle(ctx, b)
+	err := c.receive(m)
+	if e := c.drain(); e != nil {
+		return e
+	}
+	return err
+}
+
+func (c *cycle) drain() error {
+	defer c.finish()
+	for len(c.active) > 0 {
+		select {
+		case <-c.wake:
+			if err := c.publishReady(); err != nil {
+				return err
+			}
+		case <-c.ctx.Done():
+			return c.ctx.Err()
+		}
+	}
+	return nil
+}
+
+func TestAppOutsideTheListDoesNotDisableTheSelector(t *testing.T) {
+	x, b, d, _, _ := setup(t)
+	d.values["app"] = "None"
+	if err := x.Start(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	k := topic(t, b, "/app/set")
+	state := stateTopic(t, b, k)
+	if b.retained[state] != "None" || b.retained[strings.TrimSuffix(state, "state")+"available"] != "online" {
+		t.Fatal("Home Assistant can't launch an app from another input")
+	}
+	if x.Receive(t.Context(), b, Message{Topic: k, Payload: "None", At: time.Now()}) == nil || d.executed != 0 {
+		t.Fatal("allowed HA's unknown-state marker as an app")
+	}
+}
+
+type quietScene struct {
+	*fixture
+	linked *fixture
+}
+
+func (s *quietScene) Set(ctx context.Context, field, v string) error {
+	s.linked.values["mute"] = "ON"
+	return nil
+}
+
+func TestSceneUpdatesItsOtherDeviceBeforeTheNextTick(t *testing.T) {
+	sandbox(t)
+	s := &fixture{version: "bar", values: map[string]string{"mute": "OFF"}}
+	v := &fixture{version: "den", values: map[string]string{"power": "ON"}}
+	e := []Export{{Kind: "tv", Name: "den"}, {Kind: "speaker", Name: "bar"}, {Kind: "scene", Name: "peace", TV: "den"}}
+	targets := []Target{
+		{Export: e[0], Device: v, Fields: []Field{{Key: "power", Component: "switch", Writable: true}}},
+		{Export: e[1], Device: s, Fields: []Field{{Key: "mute", Component: "switch", Writable: true}}},
+		{Export: e[2], Device: &quietScene{&fixture{version: "quiet"}, s}, Fields: []Field{{Key: "activate", Component: "scene", Writable: true}}},
+	}
+	b := &localBus{retained: map[string]string{}}
+	x, err := Review(Profile{Broker: "mqtts://broker.example:8883", Export: e}, t.TempDir()+"/owners", targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Start(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	state := stateTopic(t, b, topic(t, b, "/mute/set"))
+	if b.retained[state] != "OFF" {
+		t.Fatal("unknown initial state")
+	}
+	action := Message{Topic: topic(t, b, "/activate/set"), Payload: "PRESS", At: time.Now()}
+	if err := x.Receive(t.Context(), b, action); err != nil {
+		t.Fatal(err)
+	}
+	if b.retained[state] != "ON" {
+		t.Fatal("scene left the speaker stale")
+	}
+}
