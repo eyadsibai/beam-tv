@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import qs.Rimokon
 
 // The touchpad: it moves the TV's pointer, or its focus where there's no pointer. The TV's inputs
-// are at its top.
+// are at its top, once they're asked for.
 Rectangle {
   id: touchpad
 
@@ -15,9 +15,6 @@ Rectangle {
   property alias travelled: pad.travelled   // how far a press has moved
 
   visible: !youtube.ytShown && !remote.keysOnly
-  Layout.fillWidth: true
-  Layout.fillHeight: true
-  Layout.minimumHeight: Style.space(140)
   color: pad.pressed || remote.padOn ? Qt.rgba(remote.foreground.r, remote.foreground.g, remote.foreground.b, 0.08)
                      : Qt.rgba(remote.foreground.r, remote.foreground.g, remote.foreground.b, 0.04)
   border.width: remote.padOn ? 2 : 1
@@ -27,7 +24,7 @@ Rectangle {
   LayoutMirroring.childrenInherit: true
 
   Text {
-    visible: remote.svc.inputs.length === 0   // the inputs' list is there
+    visible: remote.svc.inputs.length === 0 && touchpad.height >= Style.space(104)   // the inputs' list is there, or little room
     anchors.centerIn: parent
     anchors.verticalCenterOffset: -Style.space(10)
     textFormat: Text.PlainText
@@ -142,16 +139,16 @@ Rectangle {
     }
   }
 
-  // ---- an input's on the TV: the others, at the pad's top, beside its speed, so that no key moves ----
+  // ---- the inputs, from the strip's key: at the pad's top, beside its speed, so that no key moves ----
   Item {
-    visible: remote.svc.offersInputs && !remote.padOn
+    visible: remote.svc.inputs.length > 0 && !remote.padOn
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.top: parent.top
     anchors.margins: Style.space(6)
     anchors.rightMargin: Style.space(48)
     height: inputsRow.implicitHeight
-    MouseArea { anchors.fill: parent; enabled: remote.svc.inputs.length > 0 }   // a press between two of them isn't the pad's
+    MouseArea { anchors.fill: parent }   // a press between two of them isn't the pad's
     Flow {
       id: inputsRow
       anchors.left: parent.left
@@ -159,16 +156,6 @@ Rectangle {
       spacing: Style.space(4)
       LayoutMirroring.enabled: I18n.rightToLeft
       LayoutMirroring.childrenInherit: true
-      Button {
-        text: strings.t("remote.inputs")
-        iconText: "\u{F0841}"
-        tooltipText: strings.t("remote.inputsTip")
-        bordered: true
-        selected: remote.svc.inputs.length > 0
-        foreground: remote.foreground
-        fontFamily: remote.fontFamily
-        onClicked: remote.svc.toggleInputs()
-      }
       Repeater {
         model: remote.svc.inputs
         Button {

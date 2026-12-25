@@ -34,7 +34,9 @@ On an Android TV, which has no pointer, the remote's touchpad moves the focus in
 
 Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
 
-While an LG TV shows one of its HDMI inputs, the Remote has an **Inputs** button at the top of the touchpad: press it, and pick another input by the name the TV gives it.
+The bottom row of the Remote follows what's on the TV. While YouTube is open on an LG, an Android TV or a Roku, a key between the volume and the playback keys goes to the search box. While an LG or a Roku TV shows one of its HDMI inputs, that key lists the inputs at the top of the touchpad: pick one by the name the TV gives it. When the TV doesn't say what's on, the row has its usual keys. No other key ever moves.
+
+A cast shows under the touchpad, with its place in the queue, subtitles, a bar to move through it, and pause, next and stop. If it's on another TV than the Remote's, it says so (*Casting on den*), and its buttons are for that TV.
 
 ## Find a room, app or scene
 

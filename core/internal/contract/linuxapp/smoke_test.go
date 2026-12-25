@@ -57,7 +57,7 @@ case "$*" in
     while [ -e "$HOME/hold-inputs" ]; do sleep 0.05; done
     if [ -e "$HOME/refuse-inputs" ]; then echo "beam: the TV is busy" >&2; exit 1; fi
     echo '[{"id":"HDMI_1","label":"Game Console","connected":true},{"id":"HDMI_2","label":"PC","connected":false}]' ;;
-  "tv off"|"mute"|"unmute"|"vol 34"|"vol 35")
+  "tv off"|"tv app netflix"|"mute"|"unmute"|"vol 34"|"vol 35")
     if [ -e "$HOME/hold-actions" ]; then
       : > "$HOME/action-started"
       while [ ! -e "$HOME/release-action" ]; do sleep 0.05; done
