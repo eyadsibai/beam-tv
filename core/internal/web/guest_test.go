@@ -381,7 +381,7 @@ const document = { hidden: false, getElementById: (id) => made[id] ||= el(), add
 const setInterval = () => {};
 let clock = 1e12;
 Date.now = () => clock;
-let reply = { status: 200, json: async () => ({ ok: true, data: { tv: "living_room", expires: "2027-01-01T20:00:00Z", max_volume: 40, volume: 12, muted: false, answers: true, can_keys: true, can_media: false } }) };
+let reply = { status: 200, json: async () => ({ ok: true, data: { tv: "living_room", expires: "2027-01-01T20:00:00Z", max_volume: 40, volume: 12, muted: false, answers: true, can_keys: true, can_media: false, can_level: true } }) };
 const fetch = async (path, o) => { asked.push([path, o.body]); if (reply.hold) await reply.hold; return reply; };
 `
 	const after = `
@@ -389,7 +389,7 @@ const fetch = async (path, o) => { asked.push([path, o.body]); if (reply.hold) a
   const settle = async () => { for (let i = 0; i < 40; i++) await null; };
   const click = (dataset) => listeners.click({ target: { closest: () => ({ dataset }) } });
   await settle();
-  const out = { tv: made.tv.textContent, most: made.most.textContent, vol: made.vol.textContent, keys: made.keys.hidden, media: made.media.hidden };
+  const out = { up: made.up.hidden, mutes: made.mutes.hidden, tv: made.tv.textContent, most: made.most.textContent, vol: made.vol.textContent, keys: made.keys.hidden, media: made.media.hidden };
   asked.length = 0;
   let go;
   reply = { status: 200, json: async () => ({ ok: true, data: { volume: 13 } }), hold: new Promise((r) => go = r) };
@@ -403,11 +403,13 @@ const fetch = async (path, o) => { asked.push([path, o.body]); if (reply.hold) a
   out.after = made.vol.textContent;
   out.late = made.says.textContent;
   const poll = async (r) => { reply = r; await listeners.visibilitychange(); await settle(); return made.says.textContent; };
-  const data = { tv: "living_room", expires: "2027-01-01T20:00:00Z", max_volume: 40, volume: 13, muted: true, answers: true };
+  const data = { tv: "living_room", expires: "2027-01-01T20:00:00Z", max_volume: 40, can_level: true, volume: 13, muted: true, answers: true };
   const fine = (d) => ({ status: 200, json: async () => ({ ok: true, data: { ...data, ...d } }) });
   out.kept = await poll(fine({}));
   out.muted = made.most.textContent;
   out.away = [await poll({ status: 200, json: async () => { throw Error(); } }), await poll(fine({})), await poll(fine({ answers: false })), await poll(fine({}))];
+  await poll(fine({ can_level: false, volume: null, muted: false }));
+  out.steps = [made.up.hidden, made.mutes.hidden, made.vol.textContent, made.most.textContent];
   reply = { status: 403 };
   click({ mute: "false" }); await settle();
   out.ended = [made.controls.hidden, made.says.textContent];
@@ -429,12 +431,55 @@ const fetch = async (path, o) => { asked.push([path, o.body]); if (reply.hold) a
 		}
 		t.Fatal(err)
 	}
-	const want = `{"tv":"living room","most":"up to 40","vol":12,"keys":false,"media":true,"first":1,` +
+	const want = `{"up":false,"mutes":false,"tv":"living room","most":"up to 40","vol":12,"keys":false,"media":true,"first":1,` +
 		`"asked":[["/guest/api/volume","{\"step\":\"up\"}"]],"after":13,"late":"Not sent: the TV is taking too long.",` +
 		`"kept":"Not sent: the TV is taking too long.","muted":"muted",` +
 		`"away":["Can't reach Rimokon. Is this phone on the Wi-Fi?","","The TV doesn't answer. It may be off.",""],` +
+		`"steps":[true,true,"Volume","down only"],` +
 		`"ended":[true,"This guest link has ended. Ask for a new one."],"then":0}`
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// steps is a TV that only takes steps, whose mute key turns the sound on and off (a Roku).
+type steps struct {
+	slowTV
+	did []string
+}
+
+func (f *steps) SetVolume(_ context.Context, c device.VolumeChange) error {
+	f.did = append(f.did, fmt.Sprint("volume ", c.Step, c.To))
+	return nil
+}
+func (f *steps) Mute(_ context.Context, on bool) error {
+	f.did = append(f.did, fmt.Sprint("mute ", on))
+	return nil
+}
+
+func init() { // once, however often the test runs
+	device.Register("steps", device.Kind{Name: "Steps", Remote: true, MediaKeys: true, NoLevel: true,
+		New: func(device.Config) device.Driver { return nil }})
+}
+
+// Without a level nobody knows how loud another step or an unmute would be, and a mute may be one.
+func TestAGuestOnATVWithoutALevel(t *testing.T) {
+	s := guestServer(t, "kind = 'steps'\nhost = '127.0.0.2'\nmac = '02:00:00:00:00:42'\n")
+	tv := &steps{slowTV: slowTV{volume: func(context.Context) (device.Volume, error) { return device.Volume{}, device.ErrCantDo }}}
+	s.connect = func(context.Context, device.Config) (device.Session, error) { return tv, nil }
+	_, key := pass(t, s, time.Hour, 40)
+	for _, body := range []string{`{"step":"up"}`, `{"mute":true}`, `{"mute":false}`} {
+		if code, a := pressed(s, key, "volume", body); code != 200 || a.OK || a.Error != guestNoLevel {
+			t.Errorf("%s: %d, %+v", body, code, a)
+		}
+	}
+	if len(tv.did) != 0 {
+		t.Errorf("the TV was sent %q", tv.did)
+	}
+	if _, a := pressed(s, key, "volume", `{"step":"down"}`); !a.OK || !slices.Equal(tv.did, []string{"volume -1 0"}) {
+		t.Errorf("a step down: %+v, sent %q", a, tv.did)
+	}
+	if _, a := pressed(s, key, "status", `{}`); a.Data["can_level"] != false || a.Data["volume"] != nil || a.Data["answers"] != true {
+		t.Errorf("%+v", a)
 	}
 }

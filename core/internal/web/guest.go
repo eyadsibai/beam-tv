@@ -410,6 +410,7 @@ const (
 	guestNoTV    = "The TV doesn't answer. It may be off."
 	guestTooLoud = "That's louder than this link may go right now, or the TV doesn't say how loud it is."
 	guestLate    = "Not sent: the TV is taking too long."
+	guestNoLevel = "This TV doesn't say how loud it is, so you can only turn it down."
 	guestCant    = "This TV can't do that."
 	guestFailed  = "The TV didn't do that."
 )
@@ -494,6 +495,9 @@ func (s *Server) guestPress(request context.Context, p *guestPass, action string
 		}
 		err = media.Media(ctx, word(body, "cmd"))
 	case "volume":
+		if device.About(p.target.Kind).NoLevel && word(body, "step") != "down" {
+			return answer{msg: guestNoLevel} // nobody knows how loud it would be, and its mute key may unmute
+		}
 		err = guestVolume(ctx, tv, body, p.most)
 	}
 	if err != nil {
@@ -539,7 +543,7 @@ func (s *Server) guestStatus(request context.Context, p *guestPass) answer {
 	ctx, cancel := s.during(request, p)
 	defer cancel()
 	about := device.About(p.target.Kind)
-	data := object{"tv": p.tv, "expires": p.expires, "max_volume": p.most, "can_keys": about.Remote, "can_media": about.MediaKeys}
+	data := object{"tv": p.tv, "expires": p.expires, "max_volume": p.most, "can_keys": about.Remote, "can_media": about.MediaKeys, "can_level": !about.NoLevel}
 	if p.seen.old() {
 		tv, err := s.guestTV(ctx, p)
 		if err != nil {

@@ -137,10 +137,10 @@ func TestWhatAGuestMayDo(t *testing.T) {
 	lacks(t, string(page.body), g.key)
 
 	status := g.does("status", object{})["data"].(object)
-	for name, want := range (object{"tv": "living", "max_volume": 40.0, "volume": 12.0, "muted": false, "answers": true, "can_keys": true, "can_media": true}) {
+	for name, want := range (object{"tv": "living", "max_volume": 40.0, "volume": 12.0, "muted": false, "answers": true, "can_keys": true, "can_media": true, "can_level": true}) {
 		equals(t, status[name], want)
 	}
-	equals(t, len(status), 8) // and when it ends: nothing else of the home
+	equals(t, len(status), 9) // and when it ends: nothing else of the home
 	for _, key := range []string{"up", "down", "left", "right", "ok", "back"} {
 		equals(t, g.does("key", object{"key": key})["ok"], true)
 	}

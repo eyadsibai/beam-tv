@@ -47,6 +47,7 @@ header p{margin:0;color:var(--soft)}
 .rocker button{width:76px;min-height:68px;padding:0;border-radius:34px;background:none;color:inherit;display:grid;place-items:center;flex:none}
 .rocker button:active{background:var(--key);color:var(--ink)}
 .rocker button:focus-visible{outline-color:var(--on-strong);outline-offset:-5px}
+#up[hidden]{display:grid!important;visibility:hidden} /* the words stay in the middle */
 .rocker div{text-align:center;min-width:0;line-height:1.15}
 .rocker b{display:block;font-size:1.45rem;font-variant-numeric:tabular-nums}
 .rocker span{display:block;font-size:.9rem}
@@ -96,9 +97,9 @@ header p{margin:0;color:var(--soft)}
       <div class="rocker">
         <button type="button" data-step="down" aria-label="Volume down"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
         <div><b id="vol">–</b><span id="most"></span></div>
-        <button type="button" data-step="up" aria-label="Volume up"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button" id="up" data-step="up" aria-label="Volume up"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
-      <div class="row">
+      <div id="mutes" class="row">
         <button type="button" data-mute="true">Mute</button>
         <button type="button" data-mute="false">Unmute</button>
       </div>
@@ -111,7 +112,7 @@ header p{margin:0;color:var(--soft)}
 // What a guest may do is checked by Rimokon, not here: this only shows the buttons.
 const $ = id => document.getElementById(id);
 const LATE = 1000, EVERY = 10000; // ms: a press older than this isn't sent; how often the TV is asked
-let over = false, most = 0, last = Promise.resolve();
+let over = false, most = 0, level = true, last = Promise.resolve();
 
 let away = false; // what the page says is that Rimokon or the TV can't be reached
 
@@ -144,6 +145,7 @@ async function ask(action, body) {
 }
 
 function showVolume(d) {
+  if (!level) return; // the TV never says it
   $("vol").textContent = d.volume == null ? "–" : d.volume;
   $("most").textContent = d.muted ? "muted" : "up to " + most;
 }
@@ -155,6 +157,9 @@ function show(d) {
   $("keys").hidden = !d.can_keys;
   $("media").hidden = !d.can_media;
   most = d.max_volume;
+  level = d.can_level;
+  $("up").hidden = $("mutes").hidden = !level;
+  if (!level) $("vol").textContent = "Volume", $("most").textContent = "down only";
   $("controls").hidden = false;
   showVolume(d);
 }
