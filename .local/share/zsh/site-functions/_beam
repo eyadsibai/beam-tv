@@ -66,6 +66,8 @@ _beam_commands() { # sets cmds, the caller's, to list $1
       'schedule:recurring actions (Linux)'
       'youtube:play a YouTube video, or search YouTube (--on-tv: on the TV)'
       'apps:your favourite apps and which this TV can open'
+      'show:ask this TV to open a saved show'
+      'shows:save, list or remove the shows on the remote'
       'app:open an app (no name: list them)'
       'close:close an app, back to what was on'
       'input:list the TV'\''s inputs, or switch to one'

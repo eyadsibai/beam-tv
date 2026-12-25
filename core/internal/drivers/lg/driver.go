@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -26,7 +27,7 @@ func init() {
 		Ports: []int{3001, 3000}, LatePlayer: true,
 		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
 		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
-		YouTube: true, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true,
+		YouTube: true, TitleLink: canLinkTitle, YouTubeSearch: true, Messages: true, Alerts: true, DevMode: true,
 		Players:  []string{"com.webos.app.mediaplayer", "com.webos.app.mediadiscovery", "com.webos.app.photovideo"},
 		HDMIApps: []string{"com.webos.app.hdmi1", "com.webos.app.hdmi2", "com.webos.app.hdmi3", "com.webos.app.hdmi4"}})
 }
@@ -527,6 +528,27 @@ func (s *session) Apps(ctx context.Context) ([]device.App, error) {
 
 // Launch opens an app (with params, if any), noting what was on screen for close.
 func (s *session) Launch(ctx context.Context, app device.App, params device.Params) error {
+	return s.launchWithContent(ctx, app, params, "")
+}
+
+func canLinkTitle(t shows.Title) bool {
+	kind, _ := t.Parts()
+	return t.Service == "Netflix" && kind == "movie"
+}
+
+// OpenShow follows Connect SDK's WebOSTVService.launchNetflix. Its movie
+// catalogue identifier is a literal string for the app, never fetched.
+func (s *session) OpenShow(ctx context.Context, t shows.Title) error {
+	if !t.Valid() || !canLinkTitle(t) {
+		return device.Unsupported("open that title")
+	}
+	_, id := t.Parts()
+	const prefix = "m=http%3A%2F%2Fapi.netflix.com%2Fcatalog%2Ftitles%2Fmovies%2F"
+	content := prefix + id + "&source_type=4"
+	return s.launchWithContent(ctx, device.App{ID: "netflix", Name: t.Service}, device.Params{"contentId": content}, content)
+}
+
+func (s *session) launchWithContent(ctx context.Context, app device.App, params device.Params, content string) error {
 	before, err := foregroundOrBlank(s.tv, 2*time.Second)
 	if err != nil {
 		return typed(err)
@@ -535,6 +557,9 @@ func (s *session) Launch(ctx context.Context, app device.App, params device.Para
 		return ctx.Err()
 	}
 	payload := map[string]any{"id": app.ID}
+	if content != "" {
+		payload["contentId"] = content
+	}
 	if len(params) > 0 {
 		payload["params"] = map[string]any(params)
 	}

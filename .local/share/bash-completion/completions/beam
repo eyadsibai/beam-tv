@@ -7,10 +7,10 @@
 
 # >>> commands: written from the help, by core/internal/cli/completions_test.go
 _beam_cmds="version demo setup tvs speakers use link forget discover adapters status doctor explain
-  logs on off tv schedule youtube apps app close input key notify alert open type gridtype play
-  pause stop ff rew shot peek present test-screen pair sonos speaker vol mute unmute remote pipe
-  message cast move seek videos gui library screen headless devmode wait-tv firewall activity
-  scenes mqtt mpris palette menu web agents mcp help volume log settings"
+  logs on off tv schedule youtube apps show shows app close input key notify alert open type
+  gridtype play pause stop ff rew shot peek present test-screen pair sonos speaker vol mute unmute
+  remote pipe message cast move seek videos gui library screen headless devmode wait-tv firewall
+  activity scenes mqtt mpris palette menu web agents mcp help volume log settings"
 _beam_library_cmds="add discover browse list remove search recent"
 _beam_beam_cast_cmds="play add pause resume toggle seek sub-offset recent history next prev jump
   restart remove move clear stop resync status quit"

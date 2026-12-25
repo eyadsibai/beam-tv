@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
@@ -89,4 +91,60 @@ func (b *beam) namedShow(args []string) (shows.Title, error) {
 		return shows.Title{}, errors.New("no such saved show; see rimokon shows")
 	}
 	return t, nil
+}
+
+// whyOnlyApp is empty for a title request. It is also the text a remote
+// displays when asked about the button for this particular TV.
+func whyOnlyApp(s shows.Title, kind string) string {
+	k := device.About(kind)
+	if (s.Service == "YouTube" && k.YouTube) || (k.TitleLink != nil && k.TitleLink(s)) {
+		return ""
+	}
+	switch s.Service {
+	case "Shahid", "Prime Video", "Plex":
+		return "Opening " + s.Service + ". It can't open a show from outside."
+	default:
+		return "Opening " + s.Service + ". This TV can't open one show from outside."
+	}
+}
+
+func (c *command) show(ctx context.Context, args []string) int {
+	s, err := c.namedShow(args)
+	if err != nil {
+		return c.die(err.Error())
+	}
+	a := apps.Find(s.Service)
+	if a == nil || !device.About(c.kind).OpensApps || len(a.IDs(c.kind)) == 0 {
+		return c.die("this TV has no known app for " + s.Service)
+	}
+	if notice := whyOnlyApp(s, c.kind); notice != "" {
+		return c.launchApp(ctx, []string{s.Service}, notice)
+	}
+	if w, ok := c.drv.(device.Prompter); ok {
+		w.PromptTo(c.stderr)
+	}
+	if opener, ok := c.drv.(device.PreparedShowOpener); ok {
+		err = opener.OpenShowPrepared(ctx, s, c.appWithStartupVolume)
+	} else if s.Service == "YouTube" {
+		return c.youtube(ctx, []string{s.ID})
+	} else {
+		tv, code := c.connect(ctx, c.stderr)
+		if code != 0 {
+			return code
+		}
+		defer tv.Close()
+		opener, ok := tv.(device.ShowOpener)
+		if !ok {
+			return c.cantDo("open a saved show")
+		}
+		app := device.App{ID: a.IDs(c.kind)[0], Name: s.Service}
+		err = c.appWithStartupVolume(ctx, tv, app, func(ctx context.Context) error {
+			return opener.OpenShow(ctx, s)
+		})
+	}
+	if err != nil {
+		return c.gone("show", err)
+	}
+	fmt.Fprintf(c.stdout, "Asked %s to open it.\n", s.Service)
+	return 0
 }

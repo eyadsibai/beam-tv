@@ -232,14 +232,19 @@ const (
 
 // Launch is an app launched over SSAP.
 type Launch struct {
-	ID     string         `json:"id"`
-	Params map[string]any `json:"params"`
-	said   any            // the params, as the client wrote them
+	ContentID string         `json:"contentId,omitempty"`
+	ID        string         `json:"id"`
+	Params    map[string]any `json:"params"`
+	said      any            // the params, as the client wrote them
 }
 
 // MarshalJSON is the launch with what the client said of it.
 func (l Launch) MarshalJSON() ([]byte, error) {
-	return []byte(simkit.JSON(simkit.Dict("id", l.ID, "params", l.said))), nil
+	obj := simkit.Dict("id", l.ID, "params", l.said)
+	if l.ContentID != "" {
+		obj.Set("contentId", l.ContentID)
+	}
+	return []byte(simkit.JSON(obj)), nil
 }
 
 // Pointer is a message on the pointer input socket that isn't a button: a move, click or scroll.

@@ -84,6 +84,11 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 	}
 	result := apps.Check(favourites, which, listed, checked)
 	if asJSON {
+		// Keep the app rows and ids intact for older remotes. The public
+		// button data needs neither the opaque title ID nor a launch payload.
+		if names := config.ShowNames(b.settings); len(names) > 0 && which != nil {
+			result.Set("shows", showButtons(b.settings, names, which, listed, checked))
+		}
 		fmt.Fprintln(b.stdout, py.Dumps(result, false))
 		return 0
 	}
@@ -239,4 +244,25 @@ func (a appsCache) write(list []apps.Listed) {
 		Set("at", py.Number(py.FloatRepr(float64(time.Now().UnixNano())/1e9))).Set("apps", saved), true)
 	// Caching is best effort; the private writer publishes a complete file atomically.
 	_ = config.WritePrivate(a.file(), []byte(body))
+}
+
+// A saved show can be present even when its service isn't a favourite.
+// Use the same app availability rules, including an unavailable TV list.
+func showButtons(settings *config.Dict, names []string, tv *apps.TV, listed []apps.Listed, checked bool) []any {
+	rows := []any{}
+	for _, name := range names {
+		title, _ := config.Show(settings, name)
+		one := apps.Check([]string{title.Service}, tv, listed, checked)
+		choices, _ := one.Get("apps").([]any)
+		if len(choices) != 1 {
+			continue
+		}
+		app, _ := choices[0].(*py.Object)
+		if app == nil || app.Get("available") != true {
+			continue
+		}
+		notice := whyOnlyApp(title, tv.Kind)
+		rows = append(rows, py.NewObject().Set("name", name).Set("service", title.Service).Set("app_only", notice != ""))
+	}
+	return rows
 }

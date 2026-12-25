@@ -19,6 +19,7 @@ const (
 	opPipe
 	opRemote
 	opApp
+	opShow
 	opClose
 	opInput
 	opKey
@@ -71,7 +72,7 @@ func toWrapper(o op) bool {
 // youtube search.
 func reachesTool(o op) bool {
 	switch o {
-	case opStatusJSON, opAppsAll, opDevmode, opYoutubeSearch, opNone:
+	case opStatusJSON, opAppsAll, opDevmode, opYoutubeSearch, opShow, opNone:
 		return false
 	}
 	return true
@@ -144,6 +145,8 @@ func parse(words []string) (op, []string) {
 		return opPipe, args
 	case "remote":
 		return opRemote, args
+	case "show":
+		return opShow, args
 	case "app":
 		return opApp, args
 	case "close":

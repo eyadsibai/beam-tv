@@ -283,6 +283,8 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		return c.pipe(ctx, rest)
 	case opRemote:
 		return c.remote(ctx)
+	case opShow:
+		return c.show(ctx, rest)
 	case opApp:
 		return c.app(ctx, rest)
 	case opClose:
