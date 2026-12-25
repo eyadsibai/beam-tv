@@ -25,6 +25,7 @@
 package musiccast
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -55,8 +56,10 @@ var answers = []string{"ok", "drip", "short", "cut-chunk", "bad-header", "many-h
 
 // Options: where. The zero value is on a free port, on an address of its own.
 type Options struct {
-	Host string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
-	Port int    // 0: one nobody has, which Port says (a real one's is 80, which needs root)
+	Host    string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
+	Port    int    // 0: one nobody has, which Port says (a real one's is 80, which needs root)
+	ID      string // its device_id ("": SIMULATED001)
+	Network bool   // Host may be in 192.0.2.0/24, which a lab has on a network of its own
 }
 
 // Zone is one of the speaker's zones. A number past an int's range is the nearest int.
@@ -81,11 +84,11 @@ type State struct {
 
 // Sim is a running simulated MusicCast speaker.
 type Sim struct {
-	host   string
-	port   int
-	server simkit.Server
-	done   chan struct{} // closed by Close: a silent or dripping answer goes no further
-	close  sync.Once
+	host, id string
+	port     int
+	server   simkit.Server
+	done     chan struct{} // closed by Close: a silent or dripping answer goes no further
+	close    sync.Once
 
 	mu         sync.Mutex
 	zones      *py.Object // name: *py.Object, its keys as given
@@ -102,7 +105,7 @@ func Start(opts Options) (*Sim, error) {
 		return nil, fmt.Errorf("%d isn't a port", opts.Port)
 	}
 	if opts.Host != "" {
-		if err := simkit.CheckHost(opts.Host, false); err != nil {
+		if err := simkit.CheckHost(opts.Host, opts.Network); err != nil {
 			return nil, err
 		}
 		return start(opts)
@@ -121,7 +124,7 @@ func start(opts Options) (*Sim, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Sim{host: opts.Host, port: l.Addr().(*net.TCPAddr).Port, done: make(chan struct{})}
+	s := &Sim{host: opts.Host, id: cmp.Or(opts.ID, "SIMULATED001"), port: l.Addr().(*net.TCPAddr).Port, done: make(chan struct{})}
 	s.reset()
 	s.server.ServeHandler(l, nil, s)
 	return s, nil

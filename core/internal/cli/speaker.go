@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
@@ -36,7 +37,7 @@ func speakerOf(spk *config.Dict) (device.SpeakerConfig, bool) {
 		return device.SpeakerConfig{}, false
 	}
 	c := device.SpeakerConfig{Name: spk.Value("name"), Kind: or(spk.Value("kind"), config.DefaultSpeakerKind), Host: spk.Value("host"),
-		Fields: map[string]string{}}
+		Fields: map[string]string{}, Given: spk.ByAddress()}
 	for _, k := range spk.Keys() {
 		c.Fields[k] = spk.Value(k)
 	}
@@ -47,6 +48,7 @@ func speakerOf(spk *config.Dict) (device.SpeakerConfig, bool) {
 type speakerCommand struct {
 	nativeDB bool
 	*beam
+	cfg   device.SpeakerConfig
 	sp    device.Speaker
 	voice speakerVoice
 	setup error // why the speaker can't be used as it's set up (sp is nil then)
@@ -72,7 +74,18 @@ func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
 		return nil, false
 	}
 	sp, err := device.OpenSpeaker(c)
-	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err, nativeDB: device.AboutSpeaker(c.Kind).NativeDB}, true
+	return &speakerCommand{beam: b, cfg: c, sp: sp, voice: v, setup: err, nativeDB: device.AboutSpeaker(c.Kind).NativeDB}, true
+}
+
+// find has the command go to where the speaker is now, just before it's asked for anything: an error is
+// another one at its address. A speaker is looked for elsewhere only with look.
+func (c *speakerCommand) find(ctx context.Context, look bool) error {
+	at, err := follow.Speaker(ctx, c.cfg, look)
+	if err != nil || !at.Found {
+		return err
+	}
+	c.sp, err = device.OpenSpeaker(at)
+	return err
 }
 
 // fail says err in the speaker's voice: exit 1.
@@ -112,7 +125,7 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 		if c.setup != nil {
 			return c.usage(c.setup.Error(), c.voice.badCode)
 		}
-		return c.receiverVolume(ctx, c.sp.(device.ReceiverSpeaker), args)
+		return c.receiverVolume(ctx, args)
 	}
 	arg := ""
 	if len(args) > 0 {
@@ -128,7 +141,10 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 	if c.setup != nil {
 		return c.usage(c.setup.Error(), c.voice.badCode)
 	}
-	var err error
+	err := c.find(ctx, true)
+	if err != nil {
+		return c.fail(err)
+	}
 	switch arg {
 	case "":
 		var v device.Volume
@@ -166,7 +182,11 @@ func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, 
 		return ch, false, nil
 	}
 	go func() {
-		st, err := c.sp.Status(ctx)
+		var st device.SpeakerStatus
+		err := c.find(ctx, false)
+		if err == nil {
+			st, err = c.sp.Status(ctx)
+		}
 		if err != nil {
 			c.logged(err, "")
 		}
@@ -210,6 +230,9 @@ func (c *speakerCommand) mute(ctx context.Context, on bool) int {
 	if c.setup != nil {
 		return c.usage(c.setup.Error(), c.voice.badCode)
 	}
+	if err := c.find(ctx, true); err != nil {
+		return c.fail(err)
+	}
 	if err := c.sp.Mute(ctx, on); err != nil {
 		return c.fail(err)
 	}
@@ -225,7 +248,7 @@ var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": 
 // transport commands. Anything else is
 // soco-cli's.
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
-	name, host, kind := "", "", ""
+	name, host, kind, only := "", "", "", ""
 	if spk != nil {
 		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), config.DefaultSpeakerKind)
 	}
@@ -239,6 +262,7 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 			return b.die(fmt.Sprintf("which speaker? rimokon -s <name> ... (%s)", strings.Join(names, ", ")))
 		}
 		host, kind = choice.Value("host"), choice.Value("kind")
+		only = choice.Value("name")
 	}
 	if kind != "sonos" {
 		return b.die(fmt.Sprintf("%s is a %s speaker, not a Sonos; rimokon vol and rimokon mute work on it", or(name, host), kind))
@@ -253,9 +277,13 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 		if !b.sonosDelegationAllowed(args) {
 			return b.die("volume limits are configured for Sonos; can't safely delegate this command to soco-cli")
 		}
-		return b.soco(host, args)
+		at, err := follow.Speaker(ctx, device.SpeakerConfig{Name: or(name, only), Kind: kind, Host: host, Given: spk != nil && spk.ByAddress()}, true)
+		if err != nil {
+			return b.die(err.Error())
+		}
+		return b.soco(at.Host, args)
 	}
-	cfg := device.SpeakerConfig{Name: name, Kind: kind, Host: host}
+	cfg := device.SpeakerConfig{Name: or(name, only), Kind: kind, Host: host, Given: spk != nil && spk.ByAddress()}
 	c, ok := b.openSpeaker(cfg)
 	if !ok {
 		return b.speakerSetupError(cfg)
@@ -263,11 +291,10 @@ func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	if c.setup != nil {
 		return c.usage(c.setup.Error(), c.voice.badCode)
 	}
-	cmd, ok := c.sp.(device.SonosCommander)
-	if !ok {
+	if _, ok := c.sp.(device.SonosCommander); !ok {
 		return b.die("can't use the configured Sonos")
 	}
-	return c.sonosCommand(ctx, cmd, args[0], args[1:])
+	return c.sonosCommand(ctx, args[0], args[1:])
 }
 
 // sonosUsage gives the usage of each supported Sonos command.
@@ -280,15 +307,18 @@ var sonosUsage = map[string]string{
 
 // sonosCommand is one of beam sonos's own commands: its arguments checked before the
 // speaker is asked.
-func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosCommander, name string, args []string) int {
-	var err error
+func (c *speakerCommand) sonosCommand(ctx context.Context, name string, args []string) int {
+	var do func(cmd device.SonosCommander) error
 	switch {
 	case name == "state" || name == "play" || name == "pause" || name == "stop" || name == "track":
 		if len(args) != 0 {
 			fmt.Fprintf(c.stderr, "Error: Action '%s' takes no parameter(s)\n", name)
 			return 1
 		}
-		out, err := cmd.TransportCommand(ctx, name)
+		out, err := "", c.find(ctx, true)
+		if err == nil {
+			out, err = c.sp.(device.SonosCommander).TransportCommand(ctx, name)
+		}
 		if err != nil {
 			fmt.Fprintln(withoutControls{c.stderr}, "Error:", err)
 			c.logErr = c.logged(err, " (its message is on stderr)")
@@ -299,36 +329,49 @@ func (c *speakerCommand) sonosCommand(ctx context.Context, cmd device.SonosComma
 		}
 		return 0
 	case name == "volume" && len(args) == 0:
-		var v device.Volume
-		if v, err = c.sp.Volume(ctx); err == nil {
-			fmt.Fprintln(c.stdout, v.Level)
+		do = func(device.SonosCommander) error {
+			v, err := c.sp.Volume(ctx)
+			if err == nil {
+				fmt.Fprintln(c.stdout, v.Level)
+			}
+			return err
 		}
 	case name == "volume" && len(args) == 1:
 		level, ok := c.voice.level(args[0])
 		if !ok {
 			return c.usage(c.voice.badVolume, c.voice.badCode)
 		}
-		err = c.sp.SetVolume(ctx, device.VolumeChange{To: level})
+		do = func(device.SonosCommander) error { return c.sp.SetVolume(ctx, device.VolumeChange{To: level}) }
 	case name == "relative_volume" && len(args) == 1:
 		step, ok := signedNumber(args[0])
 		if !ok {
 			return c.usage("usage: relative_volume <+/-N>", 1)
 		}
-		err = cmd.RelativeVolume(ctx, step)
+		do = func(cmd device.SonosCommander) error { return cmd.RelativeVolume(ctx, step) }
 	case name == "mute" && len(args) == 0:
-		var on bool
-		if on, err = cmd.Muted(ctx); err == nil {
-			fmt.Fprintln(c.stdout, onOff(on))
+		do = func(cmd device.SonosCommander) error {
+			on, err := cmd.Muted(ctx)
+			if err == nil {
+				fmt.Fprintln(c.stdout, onOff(on))
+			}
+			return err
 		}
 	case name == "mute" && len(args) == 1 && (args[0] == "on" || args[0] == "off"):
-		err = c.sp.Mute(ctx, args[0] == "on")
+		do = func(device.SonosCommander) error { return c.sp.Mute(ctx, args[0] == "on") }
 	case name == "playback" && len(args) == 0:
-		var state string
-		if state, err = cmd.Playback(ctx); err == nil {
-			fmt.Fprintln(c.stdout, state)
+		do = func(cmd device.SonosCommander) error {
+			state, err := cmd.Playback(ctx)
+			if err == nil {
+				fmt.Fprintln(c.stdout, state)
+			}
+			return err
 		}
 	default:
 		return c.usage("usage: "+sonosUsage[name], 1)
+	}
+	err := c.find(ctx, true)
+	if err == nil {
+		err = do(c.sp.(device.SonosCommander))
 	}
 	if err != nil {
 		return c.fail(err)

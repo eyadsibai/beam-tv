@@ -37,6 +37,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/ws`, `ws/wstest` | WebSocket client (TLS with self-signed certificates and the RSA suites old TVs need), and a fake server for tests |
 | `shared/netdial` | every connection and name lookup: `Dialer` for `net.Dialer`, `DialTLS` for `tls.Dialer`, `LookupIPAddr`, `ResolveUDP4`. A release has no cgo, and Go alone doesn't find a `.local` name on Linux; a test fails if `net` or `tls` dials anywhere else |
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
+| `shared/follow` | finds a device whose address changed. `Way.Use` for one that proves who it is while connecting (LG, Samsung, Android TV); `Known` for one that only gives an id: it's followed when the id and the MAC address both match, and `Known.Where` is asked before anything is sent. Status passes `look` false: it never searches |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
 | `config.AddressVariable`, `config.OtherAddress` | the variable that gives a kind of TV another address for one command (`LGTV_HOST`, ...), and what it says: a new kind's goes in that table |
 | `shared/connect`, `shared/previous`, `shared/image` | staggered connect, the "what was on before" store, screenshots |
@@ -128,11 +129,14 @@ Register the new kind and its aliases in `shared/config` and its driver in `cli.
 A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
 
 ```go
-func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, Transport: true}) }
+func init() {
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, Transport: true})
+}
 
 func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]
 ```
 
+- `ID` asks the speaker at an address for the id it keeps for good, and `Search` is the UPnP device type it answers to: with both, `shared/follow` finds it again after its address changed. A speaker that gives no such id has `Knock` in place of `ID`: whether it takes a connection, made as its commands make theirs. It's then known by its MAC address alone. Leave all three out for a speaker that shouldn't be followed.
 - `Speaker`: `Info`, `Volume`, `SetVolume` (a level, or `Step` in **points** of volume: `cli` passes ±5 for `vol up|down`, where a TV's step is one key press), `Mute` and `Status` (volume, mute and playback, any part of which may be missing). Each call is a request of its own; there's no session.
 - A Denon/Marantz `denon-avr` reports `ReceiverStatus` with native dB, minimum, power, input and sound mode. Its optional `ReceiverSpeaker` exposes explicit dB control. The `Speaker` percentage methods refuse percentage writes for this kind. `ReceiverLinkPower` may run only for an exact configured TV link with explicit power opt-in. Linked wake may select its configured input. One-shot IP Control cannot establish receiver continuity, so TV off leaves the receiver alone and no durable power claim is recorded.
 - Optional: `SpeakerReader` (the mute, and what plays, each asked alone), which every kind has for direct speaker commands, and `SonosCommander` (that and `beam sonos`'s own `relative_volume`).

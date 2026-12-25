@@ -395,3 +395,37 @@ func TestRelocation187WakeForMessage(t *testing.T) {
 		})
 	}
 }
+
+// The limit for the TV goes with it when its MAC address says it's the one, and not to an address given.
+func TestRelocation187ItsNameIsConfirmedWhereItWasFound(t *testing.T) {
+	at := func(d *Driver, host string) bool {
+		s := &session{tv: &TV{conf: d.conf, host: host}}
+		return s.AudioDestination().ConfirmedName
+	}
+	d := relocationLG(t, "192.0.2.10", lgsim.DefaultMAC)
+	if !at(d, "192.0.2.11") || at(d, "192.0.2.10") {
+		t.Errorf("found elsewhere: %v; at its address: %v", at(d, "192.0.2.11"), at(d, "192.0.2.10"))
+	}
+	t.Setenv("LGTV_HOST", "192.0.2.11")
+	if at(d, "192.0.2.11") {
+		t.Error("confirmed at an address given")
+	}
+	t.Setenv("LGTV_HOST", "")
+	if d = relocationLG(t, "192.0.2.10", ""); at(d, "192.0.2.11") {
+		t.Error("confirmed with no MAC address to know it by")
+	}
+}
+
+// LGTV_HOST is the address, also when it's the one saved: nothing is looked up.
+func TestRelocation187TheSavedAddressGiven(t *testing.T) {
+	d := relocationLG(t, "192.0.2.10", lgsim.DefaultMAC)
+	asked := network(t, "192.0.2.11", nil)
+	knock = func(string) bool { return false }
+	macOf = func(string) string { return lgsim.DefaultMAC }
+	t.Setenv("LGTV_HOST", "192.0.2.10")
+	var used []string
+	d.conf.withHost(t.Context(), func(host string) error { used = append(used, host); return nil })
+	if !slices.Equal(used, []string{"192.0.2.10"}) || len(*asked) != 0 {
+		t.Errorf("used %q, after lookups of %q", used, *asked)
+	}
+}

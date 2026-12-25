@@ -301,7 +301,7 @@ func (s *Sim) handleLocked(c *connection, msg castv2.Message) bool {
 			id := "sim-screen-" + strconv.Itoa(len(s.screenIDs)+1)
 			s.screenIDs = append(s.screenIDs, id)
 			s.sendLocked(c, s.app.transport, castv2.NSMDX, simkit.Dict("type", "mdxSessionStatus",
-				"data", simkit.Dict("screenId", id, "deviceId", udn)))
+				"data", simkit.Dict("screenId", id, "deviceId", s.udn)))
 		}
 	}
 	return true

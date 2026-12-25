@@ -3,6 +3,7 @@
 package roku
 
 import (
+	"cmp"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -239,7 +240,7 @@ func (s *Sim) deviceInfo() string {
 	if tv {
 		fields = append(fields, field{"screen-size", 55}, field{"panel-id", 1}, field{"tuner-type", "ATSC"})
 	}
-	fields = append(fields, field{"supports-ethernet", tv}, field{"wifi-mac", "02:00:00:00:00:40"})
+	fields = append(fields, field{"supports-ethernet", tv}, field{"wifi-mac", cmp.Or(s.opts.MAC, "02:00:00:00:00:40")})
 	if tv {
 		fields = append(fields, field{"ethernet-mac", "02:00:00:00:00:41"})
 	}

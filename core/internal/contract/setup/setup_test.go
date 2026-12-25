@@ -65,7 +65,8 @@ const (
 // tripwires have the old TV tools). There's no cec-client at all: no HDMI-CEC here.
 var deviceTools = []string{"cast", "dlna", "tv-screen", "sonos", "uv", "adb", "avahi-resolve"}
 
-// sim is a simulated TV, as a lab's device: sim lg|samsung|androidtv <address> [deny|timeout|shut]
+// sim is a simulated TV, as a lab's device: sim lg|samsung|androidtv <address> [deny|timeout|shut],
+// or a device that isn't paired: sim chromecast|sonos|heos|musiccast <address> id=<its id>
 // (shut: the port to pair at refuses, while the rest answers), then what it has of its own: mac=<address>
 // for a Samsung or an Android TV, and for an Android TV key=<file>, paired=<file> (a client's certificate
 // it knows) and heard=<file>, where it notes "certificate" for each one a client shows it and "key" for
@@ -98,7 +99,7 @@ func sim(args []string) int {
 			_, err = atvremote.Start(opts)
 		}
 	default:
-		err = fmt.Errorf("no such TV: %s", args[0])
+		err = knownSim(args[0], args[1], own["id"])
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sim:", err)

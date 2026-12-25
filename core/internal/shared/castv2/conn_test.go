@@ -325,6 +325,22 @@ func TestDeviceInfo(t *testing.T) {
 	}
 }
 
+// The id is the one its mDNS answer has too, however it's written; anything else isn't one.
+func TestDeviceInfoID(t *testing.T) {
+	https, http_, timeout := castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout
+	t.Cleanup(func() { castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout = https, http_, timeout })
+	castv2.EurekaHTTPSPort, castv2.EurekaTimeout = closedPort(t), time.Second
+	const id = "5bb2a2d0-7c3b-11ee-b962-0242ac120002"
+	for said, want := range map[string]string{`"` + id + `"`: id, `"` + strings.ToUpper(id) + `"`: id, `"yes"`: "", `""`: "", `12`: "", `null`: "", `"` + id + `0"`: ""} {
+		castv2.EurekaHTTPPort = eurekaServer(t, false, func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte(`{"device_info": {"ssdp_udn": ` + said + `}}`))
+		})
+		if info, ok := castv2.DeviceInfo(context.Background(), "127.0.0.1"); !ok || info.ID != want {
+			t.Errorf("%s: %q, %v", said, info.ID, ok)
+		}
+	}
+}
+
 func TestDeviceInfoBoundsUntrustedResponseHeaders(t *testing.T) {
 	https, httpPort, timeout := castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout
 	t.Cleanup(func() { castv2.EurekaHTTPSPort, castv2.EurekaHTTPPort, castv2.EurekaTimeout = https, httpPort, timeout })

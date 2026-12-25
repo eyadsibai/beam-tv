@@ -18,7 +18,7 @@ import (
 )
 
 func init() {
-	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, Transport: true})
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, Transport: true})
 }
 
 const defaultPort = 1400 // UPnP
@@ -28,6 +28,7 @@ type Speaker struct {
 	info device.Info
 	addr string // the host as a URL holds it: an IPv6 address in brackets
 	port int
+	same bool // it was followed to its address, so it's the one of its name (SpeakerConfig.Found)
 }
 
 // Port is the UPnP port: 1400, Sonos's own, or BEAM_SONOS_PORT (for tests; one port for
@@ -60,7 +61,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) {
 	if strings.Contains(addr, ":") && !strings.HasPrefix(addr, "[") {
 		addr = "[" + addr + "]"
 	}
-	return &Speaker{info: device.Info{Kind: "sonos", Name: c.Name, Host: c.Host}, addr: addr, port: port}, nil
+	return &Speaker{info: device.Info{Kind: "sonos", Name: c.Name, Host: c.Host}, addr: addr, port: port, same: c.Found}, nil
 }
 
 func (s *Speaker) Info() device.Info { return s.info }
@@ -88,7 +89,7 @@ func (s *Speaker) AudioOutput(context.Context) (device.AudioTarget, device.Speak
 }
 
 func (s *Speaker) audioTarget() device.AudioTarget {
-	return device.AudioTarget{Output: "speaker", Info: s.info}
+	return device.AudioTarget{Output: "speaker", Info: s.info, ConfirmedName: s.same}
 }
 
 // SetVolume is SetVolume, held to 0-100 as sonos.py held it, or SetRelativeVolume for a

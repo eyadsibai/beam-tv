@@ -131,7 +131,7 @@ func (s *Sim) replyLocked(req *http.Request, host any, port int, body []byte) (i
 		if s.model != "" {
 			info.Set("model_name", s.model)
 		}
-		info.Set("manufacturer", "Google Inc.").Set("ssdp_udn", udn).Set("capabilities", simkit.Dict("display_supported", true))
+		info.Set("manufacturer", "Google Inc.").Set("ssdp_udn", s.udn).Set("capabilities", simkit.Dict("display_supported", true))
 		reply := simkit.Dict("device_info", info)
 		if s.name != "" {
 			reply.Set("name", s.name)

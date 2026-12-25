@@ -313,3 +313,62 @@ func TestADBFollows(t *testing.T) {
 		t.Errorf("another TV is there: %v", err)
 	}
 }
+
+// A status after the TV was followed says nothing of its address to the TV that's the current one.
+func TestStatusOfATVThatMoved(t *testing.T) {
+	const den = "default = 'den'\n[tv.den]\nkind = 'androidtv'\nhost = '192.0.2.9'\n"
+	sim, d, _ := moved(t, emptied, "127.0.0.1")
+	living := func(host string) string { return strings.Replace(savedAt(d, host), "default = 'living'\n", den, 1) }
+	if err := config.WritePrivate(config.ConfigFile(), []byte(living(emptied))); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, d)
+	defer s.Close()
+	if _, err := s.Status(bg); err != nil {
+		t.Fatal(err)
+	}
+	if got := confText(t); got != living(sim.Host()) {
+		t.Errorf("the config is %q", got)
+	}
+}
+
+// What a limit needs a connection of its own for goes to the TV under the address it was opened by: a name's
+// address is no other one, which would be let be as one given.
+func TestAFreshConnectionIsToTheSameTV(t *testing.T) {
+	sim, d := aTV(t, nil)
+	d.host, d.info.Host = "localhost", "localhost"
+	if err := config.WritePrivate(config.ConfigFile(), []byte(savedAt(d, "localhost")+`[volume_limits]
+timezone = "UTC"
+[volume_limits.tv.living]
+quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
+`)); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, d)
+	defer s.Close()
+	if err := s.withFreshSession(bg, func(_ context.Context, f *session, fresh bool) error {
+		if !fresh || f.host != "localhost" || f.AudioDestination().ConfirmedName {
+			t.Errorf("fresh: %v, to %q, its name confirmed: %v", fresh, f.host, f.AudioDestination().ConfirmedName)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.fields["mac"] = otherMAC // as if another TV had come there
+	shown := sim.State().Shown
+	err := s.withFreshSession(bg, func(context.Context, *session, bool) error { return nil })
+	if !errors.Is(err, follow.ErrAnother) || sim.State().Shown != shown {
+		t.Errorf("%v; it was shown %d certificates", err, sim.State().Shown-shown)
+	}
+}
+
+// Whether adb is set up right is about the address as it's saved.
+func TestADBStatusDoesntSearch(t *testing.T) {
+	_, d, searches := moved(t, emptied, "127.0.0.1")
+	d.fields["adb"] = "1"
+	withAdb(t, map[string][]adbSays{"connect " + emptied + ":5555": {{Out: "failed to connect to " + emptied + ":5555\n"}}})
+	var out strings.Builder
+	if err := d.adbStatus(bg, &out); !errors.Is(err, device.ErrUnreachable) || *searches != 0 || !strings.Contains(out.String(), emptied+":5555") {
+		t.Errorf("%v, after %d searches: %q", err, *searches, out.String())
+	}
+}

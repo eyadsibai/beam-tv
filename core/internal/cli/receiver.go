@@ -34,10 +34,21 @@ func parseDB(arg string) (device.DecibelVolume, error) {
 	return device.DecibelVolume{HalfDB: int(n * 2)}, nil
 }
 
-func (c *speakerCommand) receiverVolume(ctx context.Context, sp device.ReceiverSpeaker, args []string) int {
+func (c *speakerCommand) receiverVolume(ctx context.Context, args []string) int {
 	if len(args) > 1 {
 		return c.usage(dbUsage, 2)
 	}
+	var to device.DecibelVolume
+	if len(args) == 1 && args[0] != "up" && args[0] != "down" {
+		var problem error
+		if to, problem = parseDB(args[0]); problem != nil {
+			return c.usage(problem.Error(), 2)
+		}
+	}
+	if err := c.find(ctx, true); err != nil {
+		return c.fail(err)
+	}
+	sp := c.sp.(device.ReceiverSpeaker)
 	if len(args) == 0 {
 		v, err := sp.VolumeDB(ctx)
 		if err != nil {
@@ -51,11 +62,7 @@ func (c *speakerCommand) receiverVolume(ctx context.Context, sp device.ReceiverS
 	case "up", "down":
 		err = sp.StepVolumeDB(ctx, args[0] == "up")
 	default:
-		v, problem := parseDB(args[0])
-		if problem != nil {
-			return c.usage(problem.Error(), 2)
-		}
-		err = sp.SetVolumeDB(ctx, v)
+		err = sp.SetVolumeDB(ctx, to)
 	}
 	if err != nil {
 		return c.fail(err)
@@ -103,12 +110,15 @@ func (b *beam) receiverCommand(ctx context.Context, args []string, spk *config.D
 	if c.setup != nil {
 		return c.usage(c.setup.Error(), 2)
 	}
+	err := c.find(ctx, true)
+	if err != nil {
+		return c.fail(err)
+	}
 	sp, ok := c.sp.(device.ReceiverSpeaker)
 	if !ok {
 		return b.die("configured receiver does not support native controls")
 	}
 	value := strings.ToUpper(strings.Join(args[1:], " "))
-	var err error
 	switch args[0] {
 	case "power":
 		err = sp.Power(ctx, value == "ON")
@@ -179,6 +189,9 @@ func (c *command) linkedReceiverPower(ctx context.Context, tv *config.Dict, on b
 	}
 	if cmd.setup != nil {
 		return cmd.fail(cmd.setup)
+	}
+	if err := cmd.find(ctx, true); err != nil {
+		return cmd.fail(err)
 	}
 	sp, ok := cmd.sp.(device.ReceiverLinkPower)
 	if !ok {

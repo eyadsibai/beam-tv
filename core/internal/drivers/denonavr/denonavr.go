@@ -41,7 +41,19 @@ func MatchesMaker(lower string) bool {
 func init() {
 	device.RegisterSpeaker("denon-avr", device.SpeakerKind{New: New, Port: DefaultPort, NativeDB: true, ControlOnly: true,
 		Probe: Probe, ProbeName: "Denon/Marantz AV receiver", ProbeMaker: MatchesMaker,
-		ValidInput: ValidInput, ValidMode: ValidMode})
+		ValidInput: ValidInput, ValidMode: ValidMode,
+		Knock: Knock, Search: "urn:schemas-upnp-org:device:MediaRenderer:1"})
+}
+
+// Knock says whether a receiver takes a connection, and sends nothing. It waits its turn as a command does: one
+// that another command is connected to is there.
+func Knock(ctx context.Context, cfg device.SpeakerConfig) bool {
+	sp, err := New(cfg)
+	if err != nil {
+		return false
+	}
+	err = sp.(*Speaker).withConn(ctx, func(*connection) error { return nil })
+	return err == nil || errors.Is(err, device.ErrBusy)
 }
 
 type Speaker struct {

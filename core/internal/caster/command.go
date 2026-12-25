@@ -480,8 +480,8 @@ func tvTarget(ctx context.Context) (name, host string, err error) {
 	return name, host, err
 }
 
-// tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
-// looks for one; `beam tv host` tells any other's. An error is a noTV.
+// tvHost is a TV's address: its driver tells a Cast device's and an Android TV's, and `beam tv host`
+// any other's. An error is a noTV.
 func tvHost(ctx context.Context, name string) (string, error) {
 	if demo := demomode.Active(); demo != nil {
 		if name != "" && name != "demo_tv" {
@@ -492,14 +492,25 @@ func tvHost(ctx context.Context, name string) (string, error) {
 	if host := os.Getenv(config.CastAddressVariable); host != "" {
 		return host, nil
 	}
+	limited, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	if tv := tvLine(name); tv != nil {
 		kind := tv.Value("kind")
 		if host := cmp.Or(config.OtherAddress(kind), tv.Value("host")); device.About(kind).Cast != device.ByDLNA && host != "" {
+			d, err := device.Open(driverConfig(tv))
+			if err != nil {
+				return host, nil // what it's opened for says why
+			}
+			l, ok := d.(device.Locator)
+			if !ok {
+				return host, nil
+			}
+			if host, err = l.Host(limited); err != nil {
+				return "", noTV(err.Error())
+			}
 			return host, nil
 		}
 	}
-	limited, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	cmd := beamCommand(limited, "tv", "host")
 	cmd.WaitDelay = time.Second
 	cmd.Env = beamEnv(name)

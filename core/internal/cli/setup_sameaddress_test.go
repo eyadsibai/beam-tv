@@ -129,7 +129,7 @@ func TestSavedAs(t *testing.T) {
 		{"[tv.den]\nkind = 'lg'\nhost = '192.0.2.8'\n", lg, ""},
 		{"", lg, ""},
 	} {
-		got, others := savedAs(t.Context(), readTestSettings(t, c.conf), c.d)
+		got, others := savedAs(t.Context(), readTestSettings(t, c.conf), c.d, nil)
 		if got != c.want || others != nil {
 			t.Errorf("%q: %q %q", c.conf, got, others)
 		}

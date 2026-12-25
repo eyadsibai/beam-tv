@@ -2,10 +2,28 @@ package heos
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 )
+
+// Search is what a HEOS speaker answers a search for.
+const Search = "urn:schemas-denon-com:device:ACT-Denon:1"
+
+// ID asks the speaker at c.Host for its player's id, whichever player pid= names: "" when it lists several
+// and none at its address, and false when it doesn't answer as a speaker does.
+func ID(ctx context.Context, c device.SpeakerConfig) (id string, said bool) {
+	port, err := speaker.Port(c, defaultPort)
+	if err != nil {
+		return "", false
+	}
+	s := &Speaker{host: c.Host, port: port}
+	err = s.player(ctx, func(_ *conn, pid string) error { id = pid; return nil })
+	return id, err == nil || errors.Is(err, device.ErrCantDo)
+}
 
 // DiscoveryPlayer is a player described by the HEOS CLI. A reply can list
 // players at other addresses; callers must confirm each independently.

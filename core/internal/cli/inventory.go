@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
@@ -130,6 +131,10 @@ func (r *inventoryRow) askSpeaker(ctx context.Context, d *config.Dict) {
 	conf, ok := speakerOf(d)
 	if !ok {
 		return
+	}
+	conf, err := follow.Speaker(ctx, conf, false)
+	if err != nil {
+		return // another speaker's answer isn't this one's
 	}
 	sp, err := device.OpenSpeaker(conf)
 	if err != nil {

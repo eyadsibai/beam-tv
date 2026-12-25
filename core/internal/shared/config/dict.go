@@ -16,6 +16,7 @@ type Dict struct {
 	records      map[string]*Dict
 	volumeLimits *VolumeLimits
 	kindTaken    bool // a TV's kind isn't in the settings (TVs)
+	byAddress    bool // chosen by its address, not its name (ResolveSpeaker)
 	noConfig     bool // config.toml wasn't there or had nothing in it (Settings)
 }
 
@@ -108,6 +109,10 @@ func (d *Dict) NoConfig() bool { return d.noConfig }
 
 // KindTaken says whether a TV's kind isn't in the settings, only taken to be an LG's (TVs).
 func (d *Dict) KindTaken() bool { return d.kindTaken }
+
+// ByAddress says whether a speaker was chosen by its address: the command is for that address then,
+// wherever the speaker saved with it is now.
+func (d *Dict) ByAddress() bool { return d.byAddress }
 
 // SetList retains the typed list as well as its legacy environment spelling.
 func (d *Dict) SetList(key string, list []string, sep string) {

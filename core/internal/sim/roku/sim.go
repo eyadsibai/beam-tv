@@ -79,6 +79,7 @@ type Options struct {
 	SSDPPort int    // SSDP's (0: 1900; FreePort: one nobody has, which SSDPPort says)
 	Kind     string // "tv" (default), a Roku TV, or "stick", a streaming player
 	Control  string // "Control by mobile apps": "enabled" (default), "limited" or "disabled"
+	MAC      string // the Wi-Fi MAC address it gives ("": the simulator's own)
 }
 
 // App is one the Roku has: an app ("appl"), or a Roku TV's input ("tvin").

@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
 
@@ -86,6 +88,85 @@ func (h savedHosts) in(host string, d discover.Device) bool {
 // speakerKind is a saved speaker's kind: a Sonos when none is saved, as for its commands.
 func speakerKind(sp *config.Dict) string { return or(sp.Value("kind"), config.DefaultSpeakerKind) }
 
+// followSpeakers saves the new address of each saved speaker that was found at another one (moveOf), and asks
+// about one whose address another speaker has now: whether any moved, and the addresses of those that give a
+// saved one's id and aren't it.
+func (b *beam) followSpeakers(ctx context.Context, s *config.Dict, found []discover.Device) (moved bool, doubtful []string, err error) {
+	names, speakers := config.Speakers(s)
+	var (
+		known   []device.SpeakerConfig
+		moves   []move
+		another = map[string]bool{} // by name
+	)
+	for _, name := range names {
+		c, ok := speakerOf(speakers[name])
+		if !ok {
+			continue
+		}
+		who := follow.KnownSpeaker(c)
+		if who == nil {
+			continue
+		}
+		var at []string // where speakers of its kind are
+		for _, d := range found {
+			if d.Kind == c.Kind && isSpeaker(d) {
+				at = append(at, d.IP)
+				for _, m := range d.Members {
+					at = append(at, m.IP)
+				}
+			}
+		}
+		if slices.Contains(at, c.Host) {
+			same, told := who.Is(ctx, c.Host)
+			if !told {
+				continue
+			}
+			another[name] = !same
+		}
+		known, moves = append(known, c), append(moves, moveOf(ctx, who, name, c.Kind, c.Host, at))
+	}
+	if ctx.Err() != nil {
+		return false, nil, ctx.Err()
+	}
+	moves = settled(moves)
+	doubtful = contested(moves)
+	for i, m := range moves {
+		c := known[i]
+		if m.claims != nil {
+			b.sayClaims(m)
+			continue
+		}
+		if m.to != "" {
+			yes, err := b.isMoved(ctx, m)
+			if err != nil {
+				return moved, nil, err
+			}
+			if yes {
+				if _, err := config.MoveSpeaker(c.Kind, c.Name, m.from, m.to); err != nil {
+					b.failed(err)
+					continue
+				}
+				moved = true
+				b.sayMoved(m)
+				c.Host = m.to
+				follow.LearnSpeaker(ctx, c)
+				continue
+			}
+			doubtful = append(doubtful, m.to)
+		}
+		if another[c.Name] {
+			yes, err := b.yes(ctx, fmt.Sprintf("another speaker answers at the address of '%s' (%s). Is it '%s' from now on?", c.Name, c.Host, c.Name), false)
+			if err != nil {
+				return moved, nil, err
+			}
+			if yes {
+				follow.LearnSpeaker(ctx, c)
+			}
+		}
+	}
+	return moved, doubtful, nil
+}
+
 // A missing speaker may be asleep or hidden by a firewall. Its saved
 // settings (including any TV link) still belong to the user.
 func (b *beam) reportMissingSpeakers(s *config.Dict, hosts savedHosts, found []discover.Device, want string) {
@@ -139,19 +220,38 @@ func groupedRooms(d discover.Device) []discover.Member {
 	return slices.DeleteFunc(slices.Clone(d.Members), func(m discover.Member) bool { return m.Bonded })
 }
 
-// saveSpeakers saves the speakers found that aren't yet, each named after its room.
-func (b *beam) saveSpeakers(ctx context.Context, found []discover.Device) error {
-	if len(found) == 0 {
-		return nil
-	}
+// saveSpeakers saves the speakers found that aren't yet, each named after its room. Those at the doubtful
+// addresses (followSpeakers) are asked about one by one.
+func (b *beam) saveSpeakers(ctx context.Context, found []discover.Device, doubtful []string) error {
+	var save []discover.Device
 	var list []string
 	for _, d := range found {
-		list = append(list, d.Name+" "+d.IP)
+		if !slices.Contains(doubtful, d.IP) {
+			save, list = append(save, d), append(list, d.Name+" "+d.IP)
+		}
 	}
-	if yes, err := b.yes(ctx, "save the speakers found ("+strings.Join(list, ", ")+")?", true); !yes || err != nil {
-		return err
+	if len(save) > 0 {
+		yes, err := b.yes(ctx, "save the speakers found ("+strings.Join(list, ", ")+")?", true)
+		if err != nil {
+			return err
+		}
+		if !yes {
+			save = nil
+		}
 	}
 	for _, d := range found {
+		if !slices.Contains(doubtful, d.IP) {
+			continue
+		}
+		yes, err := b.asNew(ctx, d, "speaker")
+		if err != nil {
+			return err
+		}
+		if yes {
+			save = append(save, d)
+		}
+	}
+	for _, d := range save {
 		s, err := config.Settings()
 		if err != nil {
 			return err
@@ -162,6 +262,7 @@ func (b *beam) saveSpeakers(ctx context.Context, found []discover.Device) error 
 			key, value := config.SpeakerSetting(s, name, d.Kind, d.IP)
 			return b.cantSave(err, key+"="+py.ShellQuote(value))
 		}
+		follow.LearnSpeaker(ctx, device.SpeakerConfig{Name: name, Kind: d.Kind, Host: d.IP})
 	}
 	return nil
 }

@@ -80,11 +80,13 @@ var garbled = map[string]string{
 // Options: which speaker, and where. The zero value is Den, at volume 25, on 1400, on an
 // address of its own.
 type Options struct {
-	Demo   bool   // use a free port and omit test routes and event callbacks
-	Host   string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
-	Port   int    // 0: 1400; FreePort: one nobody has, which Port says
-	Name   string // the room's ("": Den)
-	Volume *int   // the volume it starts at, 0-100 (nil: 25)
+	Demo    bool   // use a free port and omit test routes and event callbacks
+	Host    string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
+	Port    int    // 0: 1400; FreePort: one nobody has, which Port says
+	Name    string // the room's ("": Den)
+	Volume  *int   // the volume it starts at, 0-100 (nil: 25)
+	UID     string // RINCON_ and more ("": one made from its address)
+	Network bool   // Host may be in 192.0.2.0/24, which a lab has on a network of its own
 }
 
 // Arg is one argument of a SOAP action.
@@ -191,7 +193,7 @@ func Start(opts Options) (*Sim, error) {
 		return nil, fmt.Errorf("%d isn't a port", opts.Port)
 	}
 	if opts.Host != "" {
-		if err := simkit.CheckHost(opts.Host, false); err != nil {
+		if err := simkit.CheckHost(opts.Host, opts.Network); err != nil {
 			return nil, err
 		}
 		return start(opts, volume)
@@ -223,6 +225,9 @@ func start(opts Options, volume int) (*Sim, error) {
 	mac := s.mac()
 	s.serial = strings.ReplaceAll(mac, ":", "-") + ":9"
 	s.uid = fmt.Sprintf("RINCON_%s0%d", strings.ReplaceAll(mac, ":", ""), s.port)
+	if opts.UID != "" {
+		s.uid = opts.UID
+	}
 	s.server.ServeHandler(l, nil, s)
 	return s, nil
 }

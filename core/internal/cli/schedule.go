@@ -25,6 +25,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
@@ -271,11 +272,19 @@ func targetOf(d *config.Dict, sel schedule.Selection) schedule.Target {
 	}
 	target := schedule.Target{Type: sel.Type, Name: sel.Name}
 	if sel.Type == "speaker" {
-		target.Revision = digest(identity.Kind, identity.Host, d.Value("port"), d.Value("pid"), d.Value("zone"))
+		rest := []string{d.Value("port"), d.Value("pid"), d.Value("zone")}
+		target.Revision = digest(append([]string{identity.Kind, identity.Host}, rest...)...)
+		if mac := follow.MACOf(speakerKind(d), sel.Name, identity.Host); mac != "" {
+			target.MACRevision = digest(append([]string{identity.Kind, mac}, rest...)...)
+		}
 	} else {
 		target.Revision = digest(identity.Kind, identity.Host)
-		if !device.About(identity.Kind).NoNetwork && identity.MAC != "" {
-			target.MACRevision = digest(identity.Kind, identity.MAC)
+		mac := identity.MAC
+		if mac == "" {
+			mac = follow.MACOf(identity.Kind, sel.Name, identity.Host)
+		}
+		if !device.About(identity.Kind).NoNetwork && mac != "" {
+			target.MACRevision = digest(identity.Kind, mac)
 		}
 	}
 	return target
@@ -660,6 +669,9 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 	defer restore()
 	if a.Target.Type == "speaker" {
 		cfg, _ := speakerOf(d)
+		if cfg, err = follow.Speaker(ctx, cfg, true); err != nil { // nothing is looked for here (onlyScheduledEnv)
+			return err
+		}
 		sp, err := device.OpenSpeaker(cfg)
 		if err != nil {
 			return err

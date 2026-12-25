@@ -70,6 +70,7 @@ type Options struct {
 	Host        string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
 	Port        int    // the CLI's (0: 1255; FreePort: one nobody has, which Port says)
 	ControlPort int    // /_sim/'s (0: 1256; FreePort: one nobody has, which ControlPort says)
+	Network     bool   // Host may be in 192.0.2.0/24, which a lab has on a network of its own
 }
 
 // Player is one of the players get_players lists.
@@ -121,7 +122,7 @@ func Start(opts Options) (*Sim, error) {
 		}
 	}
 	if opts.Host != "" {
-		if err := simkit.CheckHost(opts.Host, false); err != nil {
+		if err := simkit.CheckHost(opts.Host, opts.Network); err != nil {
 			return nil, err
 		}
 		return start(opts)
