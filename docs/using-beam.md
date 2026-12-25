@@ -153,7 +153,7 @@ If a different device answers and Rimokon can't find a match, check the address 
 - If another speaker has taken the address of a saved one, setup asks whether it's that speaker from now on.
 - An address you give yourself, with `-s 192.168.1.41` or `CAST_HOST`, is never left for another.
 - A device whose address changed before Rimokon had saved its ID can't be followed. Run `rimokon setup`.
-- When a MAC address isn't known (the device is behind a router, say), the saved address is used as it is.
+- When a MAC address isn't known (the device is behind a router, say), the saved address is used as it is. `rimokon setup` then goes by the ID alone, and says the change.
 - Rimokon keeps the ID and the MAC address in `~/.local/state/rimokon/known/`, one file for each device, which only you can read. They aren't logged.
 
 ### Finding a DLNA player
