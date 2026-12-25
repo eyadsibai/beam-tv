@@ -131,6 +131,7 @@ Roku TVs and players also take remote keys and app commands over ECP.
                               (--stdin: one a line on stdin, kept out of the process list)
   rimokon cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: rimokon cast --help)
+  rimokon move =TO            move a playing video and queue: rimokon -t =FROM move =TO
   rimokon cast --library <id>...  play from a Jellyfin or Plex library (ids from rimokon library)
   rimokon cast <file|url> --to A,B | --all
                               one video on several TVs at once, or on every TV, of any make;
@@ -174,6 +175,10 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
+  rimokon web --guest --tv NAME --expires 3h --max-vol 40
+                              a link for a guest: one TV, until then, no louder than that
+  rimokon web --guest-list | --guest-revoke ID
+                              the guest links there are; end one now
   rimokon agents [status]     list local copies of the Rimokon skill
   rimokon agents install [AGENT...]
                               add or update the skill, or print MCP config

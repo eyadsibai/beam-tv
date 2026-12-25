@@ -163,6 +163,34 @@ Linking doesn't move the TV's sound: the speaker must already play it (an HDMI A
 
 On the Omarchy bar, the panel shows a switcher once there's more than one TV: it picks the TV the panel controls, and its **Make default** does what `rimokon use` does ([more](omarchy-and-mac.md#on-the-omarchy-bar)). Scenes can name TVs too: a line in a scene is any `rimokon` command, so `-t bedroom tv off` works there.
 
+### Move playback to another TV
+
+While a file or library video is playing in the living room, turn on the
+bedroom TV and leave its player idle. Use the two exact names from
+`rimokon tvs`, including the equals signs.
+
+```sh
+rimokon -t =living move =bedroom
+```
+
+The first TV keeps playing while the second loads. You may hear both
+briefly. Rimokon checks the video and time on both TVs, tries one seek
+if needed, and reports the difference in seconds. Only after the second TV
+is playing within two seconds and the first has confirmed it stopped do
+playback controls and the rest of the queue move to the bedroom. The
+default TV stays the same.
+
+This works with a single cast from this computer, including converted
+files and library videos. A receiver needs to report what it's playing
+and where it is. An app, web link, broadcast or paused cast can't move.
+If another phone changes the video or the destination fails, Rimokon
+cancels the move. If it loses the stop reply, check both TVs. Use
+`rimokon cast stop` to end both casts while the same service is running.
+After an interruption, use the remotes to check playback before resuming.
+Rimokon never turns either TV on or off for a move.
+
+`rimokon cast move 1 3` still changes the order of the queue.
+
 After a Rimokon upgrade, `rimokon cast add another.mkv` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `rimokon cast status` to see what is playing. If an add goes unanswered, check the queue with `rimokon cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `rimokon cast stop` or explicitly start another video with `rimokon cast play movie.mkv` to replace it.
 
 On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. If the TV says it's on, casting doesn't wake it again: it shows "Waiting for the TV's player…" and sends the video as soon as the player answers. If the new player doesn't take the video, Rimokon sends it once more after 3 seconds. For a minute after a Rimokon wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Rimokon follows that clock. Use `rimokon seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
@@ -689,6 +717,25 @@ When you have only a speaker, the phone shows the level and mute controls the sp
 - `rimokon -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
 - Typing and YouTube search need an LG or Android TV; **Search on TV**, which shows the results on the TV itself, an LG TV. A TV over HDMI-CEC gets the D-pad, power, volume and play/pause, without the app buttons.
 
+#### A link for a guest
+
+A guest can have a remote of their own that ends by itself. Leave `rimokon web` running, and in a second terminal on the same computer:
+
+```sh
+rimokon web --guest --tv living --expires 3h --max-vol 40
+```
+
+It prints the guest's link, once. `rimokon web --guest-list` shows the links there are, by ID, and `rimokon web --guest-revoke ID` ends one now.
+
+The guest gets the arrows, OK and Back, play, pause, stop, rewind and fast-forward, and the volume and mute of that one TV, up to the limit you set. Nothing else: no power, other TVs or speakers, apps, inputs, scenes, typing, search, casting or settings.
+
+- **It ends** at its time, when you end it, when `rimokon web` stops or gets a `--new-token`, and when the TV's settings or pairing change. A page that's still open stops working too.
+- **The limit is for the guest's own presses.** A guest can't unmute a TV that's above it either. You can still turn the TV up yourself, and [quiet hours](configuration.md#volume-limits) count as well. A TV that doesn't say how loud it is can't be turned up by a guest; one that never does can only be turned down, and not muted. An Android TV stops short of the limit, [as it does in quiet hours](configuration.md#volume-limits): the first press up needs 10 to spare.
+- **It's the TV's own sound**, even when a speaker is linked to the TV.
+- **The TV needs an IP address in its settings,** and its pairing. A Google Cast or DLNA TV needs its MAC address there instead, and an Android TV both. `rimokon setup` saves them. A TV over HDMI-CEC can't have a guest.
+- **With the arrows, a guest can go wherever the TV's own menus lead.** Use the TV's own locks for what they shouldn't open.
+- Anyone who has the link can use it until it ends, and like the rest of `rimokon web` it's plain HTTP, for a network you trust. If you started `rimokon web` with `--host` or `--port`, give these commands the same.
+
 The [v0.12 design reference](design/remote-controls.md#try-the-design) includes a [phone preview](https://rimokon.dev/remote-study.html?platform=phone) with sample devices. It works without your private link.
 
 ### From the browser
@@ -955,6 +1002,10 @@ rimokon menu [install|remove]  add a TV submenu to the Omarchy menu (Super+Space
 rimokon web [--port N] [--host ADDR] [--new-token]
                                a remote for phones and tablets on your network: prints a
                                private link (and a QR code with qrencode); Ctrl+C stops it
+rimokon web --guest --tv NAME --expires 3h --max-vol 40
+                               a link for a guest: one TV, until then, no louder than that
+rimokon web --guest-list | --guest-revoke ID
+                               the guest links there are; end one now
 rimokon help <command>         details and options for one command
 rimokon help all               every command, including advanced ones
 rimokon help config            the config file

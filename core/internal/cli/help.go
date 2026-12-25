@@ -136,6 +136,8 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 		fmt.Fprint(b.stdout, mcpHelp)
 	case "mpris":
 		fmt.Fprint(b.stdout, mpris.Help)
+	case "move":
+		fmt.Fprint(b.stdout, moveUsage)
 	case "message":
 		b.logAs = "-"
 		fmt.Fprint(b.stdout, messageHelp())

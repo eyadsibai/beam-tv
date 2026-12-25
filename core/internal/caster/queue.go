@@ -16,6 +16,12 @@ import (
 // ---------- the queue's file ----------
 
 func (p *queuePlayer) loadQueue() {
+	if p.queueFile != "" {
+		if _, err := os.Stat(p.moveFile()); err == nil {
+			p.interrupted = true
+			p.message = "A move was interrupted. Check both TVs before resuming playback."
+		}
+	}
 	data, err := os.ReadFile(p.queueFile)
 	if err != nil {
 		return

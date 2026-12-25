@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -381,7 +382,9 @@ func TestPresentCLIRenderFailureDoesNotTouchTV(t *testing.T) {
 
 func TestPresentCLIInterruptDuringRender(t *testing.T) {
 	f := newFixture(t)
-	f.Stub("ffmpeg", `: > "$HOME/presentation-render-started"; exec /bin/sleep 60`)
+	sleep, err := exec.LookPath("sleep") // Nix has none in /bin
+	must(t, err)
+	f.Stub("ffmpeg", `: > "$HOME/presentation-render-started"; exec `+sleep+` 60`)
 	p := f.Start("present", "living", filepath.Dir(photoPages(t)[0].path))
 	f.Home.Within(10*time.Second, "renderer started", func() bool { return exists(f.Path("presentation-render-started")) })
 	p.Signal(syscall.SIGINT)

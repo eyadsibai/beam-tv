@@ -688,3 +688,43 @@ func TestVolumePolicyUnknownLockAllowsOnlyDirectReduction(t *testing.T) {
 		t.Errorf("direct reduction refused: %t %v", sent, err)
 	}
 }
+
+// The lower of a caller's ceiling and the settings' limit counts, and an inner ceiling can't lift an outer one.
+func TestVolumeCeiling(t *testing.T) {
+	den := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Name: "den", Host: "127.0.0.2"}} // 25 in caps
+	free := AudioTarget{Output: "tv", Info: Info{Kind: "lg", Host: "127.0.0.3"}}
+	volumePolicyHome(t, caps)
+	for _, tc := range []struct {
+		name     string
+		target   AudioTarget
+		ceilings []int
+		most     int
+	}{
+		{"the settings' is lower", den, []int{40}, 25},
+		{"the ceiling is lower", den, []int{10}, 10},
+		{"only a ceiling", free, []int{40}, 40},
+		{"one within another", free, []int{40, 60}, 40},
+		{"a lower one within another", free, []int{40, 30}, 30},
+		{"silence", free, []int{0}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			for _, c := range tc.ceilings {
+				ctx = WithVolumeCeiling(ctx, c)
+			}
+			for to, want := range map[int]bool{tc.most: true, tc.most + 1: false} {
+				sent := false
+				err := tc.target.ChangeVolume(ctx, VolumeChange{To: to}, 1, nil, func(VolumeChange, int, bool) error {
+					sent = true
+					return nil
+				})
+				if sent != want || errors.Is(err, ErrVolumePolicy) == want {
+					t.Errorf("to %d: sent %t, %v", to, sent, err)
+				}
+			}
+			if limited, err := tc.target.HasQuietHours(ctx); err != nil || !limited {
+				t.Errorf("a held key isn't limited: %t, %v", limited, err)
+			}
+		})
+	}
+}

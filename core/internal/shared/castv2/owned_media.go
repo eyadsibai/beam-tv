@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"time"
 )
@@ -273,6 +274,22 @@ func (o *OwnedMedia) checkControlReply(answer Payload) error {
 
 // send does not call MediaCommand or sessionRequest: each selects IDs from
 // current device state. This payload must name the already confirmed instance.
+// Seek keeps the original media session in the outgoing request even
+// if a new sender wins control immediately after the status check.
+func (o *OwnedMedia) Seek(ctx context.Context, second float64) error {
+	if second < 0 || math.IsNaN(second) || math.IsInf(second, 0) {
+		return ErrOwnedMediaUnconfirmed
+	}
+	if err := o.Check(ctx); err != nil {
+		return err
+	}
+	answer, err := o.request(ctx, Payload{"type": "SEEK", "mediaSessionId": o.mediaSession, "sessionId": o.appSession, "currentTime": second, "resumeState": "PLAYBACK_START"})
+	if err != nil {
+		return err
+	}
+	return o.checkControlReply(answer)
+}
+
 func (o *OwnedMedia) send(ctx context.Context, command string) (Payload, error) {
 	return o.request(ctx, Payload{"type": command, "mediaSessionId": o.mediaSession, "sessionId": o.appSession})
 }
@@ -286,7 +303,7 @@ func (o *OwnedMedia) request(ctx context.Context, p Payload) (Payload, error) {
 	id := c.newID()
 	p["requestId"] = id
 	command := Type(p)
-	broadcastReply := command == "LOAD" || command == "PAUSE" || command == "STOP"
+	broadcastReply := command == "SEEK" || command == "LOAD" || command == "PAUSE" || command == "STOP"
 	answer, err := c.Await(ctx, c.request, func(m Message, got Payload) bool {
 		if m.Source != o.transport || m.Namespace != NSMedia || (m.Dest != Sender && !(broadcastReply && m.Dest == "*")) {
 			return false

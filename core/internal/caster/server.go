@@ -77,13 +77,15 @@ func (s *Server) find(token string) *Sent {
 
 // admits says whether an address may ask for anything: a TV that's been let in, or this computer.
 func (s *Server) admits(ip string) bool {
-	if ip == "127.0.0.1" || ip == "::1" {
+	if thisComputer(ip) {
 		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tvs[ip] > 0
 }
+
+func thisComputer(ip string) bool { return ip == "127.0.0.1" || ip == "::1" }
 
 // plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
 func plainIP(s string) string {
@@ -138,9 +140,15 @@ func (s *Server) addRelays(media []Media, page *Page) ([]string, error) {
 // them closes. One an ffmpeg still reads goes when that ffmpeg has ended (#625): asking to stop
 // it isn't its end.
 func (s *Server) ForgetRelays() {
+	s.forgetExcept(nil)
+}
+
+func (s *Server) forgetExcept(keep []string) {
 	s.mu.Lock()
 	for _, r := range s.relays {
-		r.forgotten = true
+		if !slices.Contains(keep, r.address("v", r.url)) {
+			r.forgotten = true
+		}
 	}
 	last := s.dropRelays()
 	s.mu.Unlock()

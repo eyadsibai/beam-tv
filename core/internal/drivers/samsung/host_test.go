@@ -184,6 +184,26 @@ func TestFollowsTheTV(t *testing.T) {
 	}
 }
 
+// A pinned TV that moved is only one that doesn't answer: nothing goes to where it is now.
+func TestAPinnedTVIsntFollowed(t *testing.T) {
+	fresh(t, savedAt(emptied, tvMAC))
+	searches := lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
+	tv := newFakeTV(t)
+	token(t, "12345678")
+	tv.tokens["12345678"] = true
+	d := tv.at(emptied, tvMAC)
+	d.pinned = true
+	if _, err := d.Connect(t.Context(), device.PairNever); err == nil {
+		t.Error("it was found")
+	}
+	if h, err := d.Host(t.Context()); h != emptied || err != nil {
+		t.Errorf("host %q, %v", h, err)
+	}
+	if *searches != 0 || conf(t) != savedAt(emptied, tvMAC) {
+		t.Errorf("%d searches; the config is %q", *searches, conf(t))
+	}
+}
+
 // What answers a search is used only when the neighbour table says that it's the TV saved: what a
 // device says of itself, anything on the network can say while the TV is off.
 func TestDoesntFollowAnotherTV(t *testing.T) {

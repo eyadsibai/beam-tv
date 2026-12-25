@@ -234,6 +234,12 @@ func (b *beam) settingsCommand(cmd string, args []string, snapshot config.Dispat
 	s := snapshot.Values
 	b.settings = s
 	switch cmd {
+	case "web":
+		// A guest link has a TV of its own, so no current one is needed, nor one that's still there
+		if o, _ := parseWeb(args); o.guest.do != "" {
+			b.exportSnapshot(snapshot.Environment, config.NewDict())
+			return exit(b.web(context.Background(), "", args))
+		}
 	case "tvs", "speakers": // they need no current TV: one that's gone marks none
 		if len(args) == 0 {
 			if names, _ := config.TVs(s); cmd == "tvs" && len(names) == 0 {

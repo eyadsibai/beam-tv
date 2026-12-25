@@ -18,6 +18,7 @@ const (
 // ReceiverStatus is the device's RECEIVER_STATUS, as pychromecast reads it: its volume,
 // and the app on it (the first of its applications), if any.
 type ReceiverStatus struct {
+	Inactive    bool    // the receiver explicitly says the display is off or on another input
 	Level       float64 // 0 to 1 (1 when the device doesn't say)
 	VolumeKnown bool    // the receiver explicitly reported a valid level
 	Muted       bool
@@ -65,6 +66,7 @@ func parseReceiverStatus(p Payload) ReceiverStatus {
 	_, known := number(vol["level"])
 	s := ReceiverStatus{Level: level.Value, VolumeKnown: known && level.Value >= 0 && level.Value <= 1}
 	s.Muted, s.MutedKnown = vol["muted"].(bool)
+	s.Inactive = st["isStandBy"] == true || st["isActiveInput"] == false
 	apps, _ := st["applications"].([]any)
 	if len(apps) > 0 {
 		app, _ := apps[0].(map[string]any)

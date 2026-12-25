@@ -50,6 +50,12 @@ var routes = func() map[string]bool {
 	for name := range actions {
 		r["/api/"+name] = true
 	}
+	for _, path := range []string{"/guest", "/guest/owner"} {
+		r[path] = true
+	}
+	for name := range guestCan {
+		r["/guest/api/"+name] = true
+	}
 	return r
 }()
 

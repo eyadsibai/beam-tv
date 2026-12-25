@@ -369,6 +369,7 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a move -d 'Continue playback on another TV'
 complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and speaker'
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
@@ -441,6 +442,12 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at web' -l guest -d "A link for a guest: one TV, for a time"
+complete -c beam -n '__beam_at web' -l tv -x -a '(__beam_tvs)' -d "The guest's TV"
+complete -c beam -n '__beam_at web' -l expires -x -d "When the guest's link ends: 3h, 90m"
+complete -c beam -n '__beam_at web' -l max-vol -x -d "How loud a guest may go, 0 to 100"
+complete -c beam -n '__beam_at web' -l guest-list -d "The guest links there are"
+complete -c beam -n '__beam_at web' -l guest-revoke -x -d "End a guest link, by its ID"
 complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at youtube 0' -a search -d 'Search YouTube (--on-tv: on the TV)'
 complete -c beam -n '__beam_at youtube 0' -l stdin -d 'The link from stdin'

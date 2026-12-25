@@ -54,11 +54,12 @@ const wakeNote = "wake packet sent (needs TV setting: General > Network > Expert
 // Driver is a Samsung TV as set up (BEAM_TV_<name>="samsung <host> mac=..."), or the one
 // SAMSUNGTV_HOST names for this command.
 type Driver struct {
-	info device.Info
-	name string // its name in the settings; "" for none (its token is then samsung.samsung-token)
-	host string // its address as set up
-	mac  string // its MAC address as set up (Wake-on-LAN)
-	sdb  bool   // use an already connected Tizen developer bridge to list apps
+	info   device.Info
+	name   string // its name in the settings; "" for none (its token is then samsung.samsung-token)
+	host   string // its address as set up
+	mac    string // its MAC address as set up (Wake-on-LAN)
+	sdb    bool   // use an already connected Tizen developer bridge to list apps
+	pinned bool   // device.Config.Pinned
 	// The TV's ports (tests change them)
 	infoPort, tlsPort string
 	// The volume and mute, over DLNA (tests change them)
@@ -76,7 +77,7 @@ type Driver struct {
 // New is the driver for a Samsung TV as set up.
 func New(c device.Config) device.Driver {
 	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host,
-		mac: c.Field("mac"), sdb: config.FlagOn(c.Field("sdb")), infoPort: infoPort, tlsPort: tlsPort,
+		mac: c.Field("mac"), pinned: c.Pinned, sdb: config.FlagOn(c.Field("sdb")), infoPort: infoPort, tlsPort: tlsPort,
 		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute, at: &spot{}}
 }
 
