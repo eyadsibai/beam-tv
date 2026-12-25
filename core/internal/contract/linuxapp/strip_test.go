@@ -306,14 +306,26 @@ func TestATitleStandsWhereTheWindowBegins(t *testing.T) {
 			s.says("tv", `{"playing":{"app":"YouTube","title":"A ferry crosses the sea","channel":"Boats","state":"playing","position":61,"duration":300}}`)
 			video := "󰐊  A ferry crosses the sea · Boats"
 			if right {
-				video = "\u200f󰐊  \u2068A ferry crosses the sea\u2069 · \u2068Boats\u2069"
+				video = "\u200f\u2068󰐊\u2069  \u2068A ferry crosses the sea\u2069 · \u2068Boats\u2069"
 			}
 			at("remote", video)
+			// The mark counts as a Latin letter for Qt, and would turn a line that ends in a number around
+			s.says("tv", `{"playing":{"app":"YouTube","title":"A ferry crosses the sea","state":"paused","position":61,"duration":0}}`)
+			paused := "󰏤  A ferry crosses the sea · 1:01"
+			if right {
+				paused = "\u200f\u2068󰏤\u2069  \u2068A ferry crosses the sea\u2069 · 1:01"
+			}
+			at("remote", paused)
 			s.says("cast", `{"state":"playing",`+boats+`}`)
 			const cast = "Boats"
 			at("remote", cast)
 			at("cast", cast)
 			at("cast", "Harbour") // in the queue
+			file := "Videos · 1 MB"
+			if right {
+				file = "\u200f\u2068Videos\u2069 · \u20681 MB\u2069"
+			}
+			at("cast", file) // under a video's name
 			s.quit()
 		})
 	}

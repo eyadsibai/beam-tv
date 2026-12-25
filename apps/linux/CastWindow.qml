@@ -702,8 +702,9 @@ FloatingWindow {
                                            : [v.folder, win.formatSize(v.size)]
                       if (v.subtitles) bits.push(strings.t("cast.subtitles"))
                       if (v.position > 0) bits.push(strings.t("cast.continueAt").arg(win.formatTime(v.position)))
-                      return bits.join(" · ")
+                      return I18n.row(bits)
                     }
+                    horizontalAlignment: Text.AlignLeft
                     color: win.dim
                     font.family: win.fontFamily
                     font.pixelSize: Style.font.caption
