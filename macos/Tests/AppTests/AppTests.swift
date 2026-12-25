@@ -48,6 +48,7 @@ struct AppTests {
         ("a speaker that's gone", speakerGone),
         ("another speaker's answer", anotherSpeakersAnswer),
         ("another TV's answer", anotherTVsAnswer),
+        ("what a schedule does next", comingUp),
         ("the panel for a TV and for a speaker", panel),
         ("the remote window for a speaker", remoteForASpeaker),
         ("the remote window for a TV", remoteForATV),
@@ -171,6 +172,26 @@ struct AppTests {
         remote.selectDevice("tv:living")
         try await until("the other TV's answer") { settled(remote) && !remote.lastError.isEmpty }
         try check(!remote.loaded && remote.volume != 14, "another TV's answer was taken for the one chosen")
+    }
+
+    /// The TV's, or the chosen speaker's, and never another device's.
+    @MainActor
+    static func comingUp() async throws {
+        let store = try await opened()
+        try check(store.comingUp == nil, "something is coming up without a schedule")
+        Fake.answer(volume: 12, schedule: ["id": "1", "at": "2026-12-25T23:00:00Z", "command": "off"])
+        store.refresh()
+        try await until("the TV's schedule") { store.comingUp?.what == "turn off" }
+        var kitchen = Fake.kitchen(volume: 20)
+        kitchen["schedule"] = ["id": "2", "at": "2026-12-25T08:00:00Z", "command": "vol", "level": 20] as [String: Any]
+        Fake.answer(volume: 12, speaker: kitchen, schedule: ["id": "1", "at": "2026-12-25T23:00:00Z", "command": "off"])
+        store.selectDevice("speaker:kitchen")
+        try check(store.comingUp == nil, "the TV's schedule is still shown for the speaker")
+        try await until("the speaker's schedule") { settled(store) && store.comingUp?.what == "volume 20" }
+        Fake.answer(volume: 12)
+        store.refresh()
+        try await until("another device's answer") { settled(store) && !store.lastError.isEmpty }
+        try check(store.comingUp == nil, "a schedule is shown for a speaker that didn't answer")
     }
 
     // MARK: the panel and the window
@@ -330,13 +351,14 @@ enum Fake {
     /// What rimokon status says from now on. The living room's TV is the current one, and the speaker,
     /// if any, isn't linked to it.
     static func answer(tv: String = "living", kind: String = "lg", volume: Int, muted: Bool = false,
-                       speaker: [String: Any] = [:]) {
+                       speaker: [String: Any] = [:], schedule: [String: Any] = [:]) {
         var set: [String: Any] = ["id": tv, "backend": kind, "reachable": true, "on": true, "power": "Active",
                                   "volume": volume, "muted": muted]
         if kind == "lg" {
             set["endpoint"] = "receiver-a:3001"
             set["wake_target"] = ""
         }
+        if !schedule.isEmpty { set["schedule"] = schedule }
         let tvs: [[String: Any]] = [["id": "living", "kind": kind, "host": "tv", "current": true]]
         let speakers: [[String: Any]] = [["id": "kitchen", "kind": "sonos"]]
         let status: [String: Any] = ["setup": ["configured": true] as [String: Any], "tv": set, "speaker": speaker,
