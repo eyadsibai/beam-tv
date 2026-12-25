@@ -470,6 +470,54 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 `rimokon status` shows it (`sleep:   off in 32 min`), and so does `rimokon status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
+### Activities
+
+An activity runs a saved scene and keeps track of what it changed on one
+paired, awake LG TV and its linked speaker. For example, save these lines in
+`scenes/movie` inside the settings folder.
+
+```text
+app Netflix
+wait 1
+vol 20
+```
+
+```sh
+rimokon -t =den activity movie --plan
+rimokon -t =den activity movie
+rimokon -t =den activity status
+rimokon -t =den activity stop
+```
+
+Preview checks the words and named outputs. Startup also checks installed apps,
+available inputs, readable state, limits and startup rules before changing anything.
+Use `app NAME`, `input ID`, absolute `vol N`, `mute`, `unmute`, `wait SECONDS`
+(up to one minute total), `on` first with a reachable TV and `off` last.
+Audio goes to the named linked speaker by default. Use `tv vol N` or `tv mute`
+for the TV itself. Choose one app or input. Set each property once.
+Nested scenes, text, links, keys and launching arbitrary programs are refused.
+
+**Stopping.** Run `rimokon -t =den activity stop`. Rimokon checks each
+setting again in reverse order. If the activity opened a film app and
+you switched to another input, that input stays. If the volume still
+matches the one it set, Rimokon puts back your old level within the
+current limits. It leaves the power alone. Use `activity stop --keep`
+to end the activity and keep everything as it is.
+
+During a wait you can still use the remote, open another app, switch inputs
+and adjust the sound. The volume and mute controls take turns for each
+change. A handheld remote can change a setting between the final check and
+the command. An app cannot tell Rimokon how far you got inside it.
+
+If starting fails, check the list of changes. Rimokon puts back earlier
+changes on its own only when a device can refuse the write if the value
+has just changed. On LG and Sonos you choose `activity stop` yourself.
+If a command lost its reply Rimokon leaves that step alone, even after a
+restart. `activity status` tells you what to check. For a replaced TV or
+speaker, use `activity forget ID` with the ID shown there to remove the
+[private record](configuration.md#activities). The new device gets no command.
+Plain scenes still work as before.
+
 ### Recurring schedules
 
 A Mac, or a Linux computer with a systemd user manager, can run an action at the same local time each day, on weekdays or on weekends. For example, turn the living-room TV off at 23:00 every weekday:

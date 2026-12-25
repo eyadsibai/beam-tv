@@ -163,6 +163,15 @@ A speaker table can be configured on its own. No TV table or default TV is requi
 - Address overrides such as `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST`, `CECTV_ADAPTER` and `CAST_HOST` are intended for individual commands. Existing permitted extension keys can be kept as strings in `[environment]`, including unknown plain settings and proxy variables with their exact (uppercase or lowercase) names. Saved address overrides apply regardless of the selected TV; the converter warns about them and lists preserved extension keys by name. Test and authorization variables and operating-system variables such as `HOME`, `PATH` and `XDG_*` belong in the process environment.
 - Pairing keys and library tokens remain in the private `keys/` directory next to the user config. Keep them out of dotfiles. Restart a running caster with `rimokon cast quit` to apply changed caster settings. After upgrading or moving the checkout, the caster notices its old service and restarts when safe.
 
+### Activities
+
+Activities read existing files under `scenes/`. Save a TV address, pair the TV,
+and for linked audio choose a named speaker. Keep the private activity records
+under `$XDG_STATE_HOME/rimokon/activities` (default `~/.local/state/rimokon/activities`)
+on this machine. They include target fingerprints, observed levels and app or
+input identifiers. Do not share them or change a speaker link to restore an old
+activity to a new device. [Starting and stopping](using-beam.md#activities).
+
 ### Volume limits
 
 You can set the loudest volume for a TV or speaker at certain times, and the volume an app starts with. Without these tables, nothing is limited. The names are those of the TVs and speakers you already set up:

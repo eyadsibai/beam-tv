@@ -37,7 +37,7 @@ _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a 
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos speaker vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu palette web agents mcp youtube test-screen demo message present move"
+  videos gui library screen headless devmode wait-tv firewall scenes activity schedule mpris menu palette web agents mcp youtube test-screen demo message present move"
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
@@ -211,6 +211,10 @@ _beam() {
   local n=$((COMP_CWORD - i))
   case ${COMP_WORDS[i]} in
     help) ((n == 1)) && _beam_reply "$(command beam --complete help 2>/dev/null </dev/null)" ;;
+    activity)
+      if ((n == 1)); then _beam_reply "status stop forget"; _beam_reply_lines "$(_beam_scenes)"
+      elif [[ ${COMP_WORDS[i+1]} == stop ]]; then _beam_reply "--keep"
+      else _beam_reply "--plan"; fi ;;
     schedule)
       if ((n == 1)); then _beam_reply "add list disable remove"
       elif [[ ${COMP_WORDS[i+1]} == add ]] && ((n == 2)); then _beam_reply "daily weekdays weekends"

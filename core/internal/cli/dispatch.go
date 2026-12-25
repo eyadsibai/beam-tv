@@ -68,6 +68,9 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 		b.logAs = "beam"
 		return b.menu(words[1:])
 	}
+	if words[0] == "activity" {
+		return b.activity(ctx, r)
+	}
 	if r.scene {
 		return b.sceneOrUnknown(ctx, words[0], r.tv)
 	}
