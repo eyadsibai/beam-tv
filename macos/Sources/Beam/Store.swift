@@ -49,6 +49,7 @@ final class Store: ObservableObject {
     @Published var controlOnly = false
     @Published private var volumeSteps = false
     @Published var reachable = false
+    @Published var notPaired = false  // the TV answers, but doesn't take keys from this Mac
     @Published var tvOn = false
     @Published var power = ""
     @Published var screenOff = false  // an LG TV in Screen Off: on, the panel dark (the switch turns it off)
@@ -146,6 +147,7 @@ final class Store: ObservableObject {
         if !actionError.shown().isEmpty { return actionError.shown() }
         if !lastError.isEmpty { return lastError }
         if !loaded { return "Looking for the TV…" }
+        if notPaired { return "Not paired: run rimokon pair" }
         if !reachable { return "Can't reach the TV" }
         if !tvOn { return "Off" }
         if screenOff { return "On · screen off" }
@@ -253,7 +255,7 @@ final class Store: ObservableObject {
         tvs = s.list("tvs").map {
             TVEntry(id: $0.str("id").isEmpty ? $0.str("name") : $0.str("id"),
                     kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current"),
-                    controlOnly: $0.bool("control_only"))
+                    controlOnly: !$0.can("cast"))
         }
         speakers = s.list("speakers").map(SpeakerEntry.init).filter { !$0.id.isEmpty }
     }
@@ -276,12 +278,13 @@ final class Store: ObservableObject {
         let tv = s.obj("tv")
         tvID = tv.str("id")
         tvKind = tv.str("backend")
-        controlOnly = tv.bool("control_only")
-        volumeSteps = tv.bool("volume_steps_only")
+        controlOnly = !tv.can("cast")
+        volumeSteps = !tv.can("level") && tv.str("backend") != "cec"  // CEC may say one
         pipeTargetSupported = tv.keys.contains("endpoint") && tv.keys.contains("wake_target")
         tvEndpoint = tv.str("endpoint")
         wakeTarget = tv.str("wake_target")
         reachable = tv.bool("reachable")
+        notPaired = tv["paired"] as? Bool == false
         power = tv.str("power")
         screenOff = tv.bool("screen_off")
         // sleep_at is the deadline itself; sleep_in was sampled before the TV answered

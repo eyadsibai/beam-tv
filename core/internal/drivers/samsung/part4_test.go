@@ -84,7 +84,9 @@ func keysDir(t *testing.T) []string {
 	es, _ := os.ReadDir(config.KeysDir())
 	var names []string
 	for _, e := range es {
-		names = append(names, e.Name())
+		if !strings.HasSuffix(e.Name(), ".said") { // what the TV said to a token (pair.Refused), and none
+			names = append(names, e.Name())
+		}
 	}
 	return names
 }

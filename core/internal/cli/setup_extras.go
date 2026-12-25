@@ -68,7 +68,7 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 		if all[n] == nil {
 			continue
 		}
-		if about := device.About(all[n].Value("kind")); !about.NoNetwork && !about.ControlOnly {
+		if device.About(all[n].Value("kind")).Casts() {
 			tvs = append(tvs, n)
 		}
 	}

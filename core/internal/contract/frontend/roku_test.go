@@ -14,16 +14,16 @@ func TestRokuRemoteControls(t *testing.T) {
 		if strings.Contains(source, `"roku"`) {
 			t.Errorf("%v chooses controls by brand instead of driver capabilities", parts)
 		}
-		for _, want := range []string{"!tv.volume_steps_only", "hasSonos ||", "tvs.map(function(t)", "function nudgeVolume"} {
+		for _, want := range []string{`tvCan("level"`, "hasSonos ||", "tvs.map(function(t)", "function nudgeVolume"} {
 			if !strings.Contains(source, want) {
 				t.Errorf("%v needs %q", parts, want)
 			}
 		}
 	}
 	for _, app := range []struct{ file, want string }{
-		{"Store.swift", `tv.bool("volume_steps_only")`},
+		{"Store.swift", `!tv.can("level")`},
 		{"Store.swift", `["vol", delta > 0 ? "up" : "down"]`},
-		{"Store.swift", `controlOnly: $0.bool("control_only")`},
+		{"Store.swift", `controlOnly: !$0.can("cast")`},
 		{"PanelView.swift", "store.stepVolumeOnly"},
 		{"RemoteView.swift", "store.stepVolumeOnly"},
 		{"CastView.swift", `!$0.controlOnly`},
@@ -32,10 +32,10 @@ func TestRokuRemoteControls(t *testing.T) {
 			t.Errorf("%s misses %q", app.file, app.want)
 		}
 	}
-	if !strings.Contains(read(t, "apps", "linux", "RemoteWindow.qml"), "tv.control_only === true") {
+	if !strings.Contains(read(t, "apps", "linux", "RemoteWindow.qml"), "remoteOnly: !svc.tvCasts") {
 		t.Error("remote offers casting for a control-only device")
 	}
-	if !strings.Contains(read(t, "apps", "linux", "CastWindow.qml"), `!t.control_only`) {
+	if !strings.Contains(read(t, "apps", "linux", "CastWindow.qml"), "svc.castableTvs") {
 		t.Error("broadcast picker offers Roku")
 	}
 }

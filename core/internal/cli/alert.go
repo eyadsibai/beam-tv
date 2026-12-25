@@ -227,7 +227,7 @@ func (b *beam) alert(ctx context.Context, args []string, snapshot config.Dispatc
 }
 
 // explainAlert uses the alert's exact selection rather than the normal
-// prefix and kind resolver. It never reads stdin, a pairing key, or the TV.
+// prefix and kind resolver. It never reads stdin, a pairing key's file, or the TV.
 func (b *beam) explainAlert(args []string, positional string, snapshot config.DispatchSettings) (planning.Plan, int, bool) {
 	var inner beam
 	var outer []string
@@ -300,5 +300,6 @@ func (b *beam) explainAlert(args []string, positional string, snapshot config.Di
 		plan.Notes = append(plan.Notes, wakeNote)
 	}
 	plan.Incomplete("pairing and screen state must be checked when the alert is sent")
+	noPairingKey(&plan, kind, target.Name)
 	return plan, 0, true
 }

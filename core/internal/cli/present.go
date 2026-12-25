@@ -35,7 +35,7 @@ func (b *beam) present(ctx context.Context, args []string, settings *config.Dict
 		return b.die("select a saved TV by its full name")
 	}
 	host, kind := tv.Value("host"), cmp.Or(tv.Value("kind"), config.DefaultKind)
-	if !device.Has(kind) || device.About(kind).NoNetwork {
+	if !device.Has(kind) || !device.About(kind).Casts() {
 		fmt.Fprintf(b.stderr, "%s: this TV cannot receive a photo presentation over DLNA or Cast\n", naming.Command())
 		return 2
 	}

@@ -148,7 +148,7 @@ FloatingWindow {
   readonly property bool queryIsLink: queryLink !== ""
   readonly property bool queryIsYouTube: queryLink === "youtube" || queryLink === "youtubeNoVideo"
   readonly property bool queryHasVideo: queryLink !== "youtubeNoVideo"
-  readonly property bool youTubeApp: queryLink === "youtube" && ["dlna", "cec"].indexOf(String(svc.tv.backend || "")) < 0
+  readonly property bool youTubeApp: queryLink === "youtube" && svc.tvYouTube
 
   readonly property var matches: {
     if (queryIsLink) return []
@@ -168,7 +168,7 @@ FloatingWindow {
   // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
   // A broadcast plays one video, from this computer or a link: no queue, folder or library.
   property var castTo: []
-  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" && !t.control_only }) : []
+  readonly property var castableTvs: svc ? svc.castableTvs : []
   readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
   function castArgs() {
     if (!broadcasting) return []
@@ -585,7 +585,7 @@ FloatingWindow {
             Text {
               textFormat: Text.PlainText
               text: !win.queryHasVideo ? "󰗃  " + win.svc.youTubeNoVideoMessage(win.query)
-                  : win.youTubeApp ? "󰗃  " + strings.t("cast.link.youtubeHint")
+                  : win.youTubeApp ? "󰗃  " + strings.t(win.svc.tvCasts || win.broadcasting ? "cast.link.youtubeHint" : "remote.link.youtube")
                   : "󰌹  " + strings.t("cast.link.hint")
               color: win.queryHasVideo ? win.foreground : win.urgent
               font.family: win.fontFamily
@@ -603,7 +603,7 @@ FloatingWindow {
               onClicked: win.playLink(false)
             }
             Button {
-              visible: win.queryHasVideo && !win.broadcasting
+              visible: win.queryHasVideo && !win.broadcasting && win.svc.tvCasts
               text: strings.t("cast.addToQueue")
               iconText: "󰐕"
               bordered: true

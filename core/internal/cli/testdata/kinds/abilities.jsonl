@@ -1,0 +1,8 @@
+{"row":{"can_cast":true,"kind":"lg"},"tv":{"backend":"lg","can_cast":true,"can_keys":true,"can_level":true,"can_type":true,"can_youtube":true,"can_youtube_search":true,"kind_name":"LG webOS"}}
+{"row":{"can_cast":true,"kind":"samsung"},"tv":{"backend":"samsung","can_cast":true,"can_keys":true,"can_level":true,"can_type":false,"can_youtube":true,"can_youtube_search":false,"kind_name":"Samsung"}}
+{"row":{"can_cast":true,"kind":"androidtv"},"tv":{"backend":"androidtv","can_cast":true,"can_keys":true,"can_level":true,"can_type":true,"can_youtube":true,"can_youtube_search":false,"kind_name":"Android TV"}}
+{"row":{"can_cast":false,"kind":"roku"},"tv":{"backend":"roku","can_cast":false,"can_keys":true,"can_level":false,"can_type":true,"can_youtube":true,"can_youtube_search":false,"kind_name":"Roku"}}
+{"row":{"can_cast":true,"kind":"chromecast"},"tv":{"backend":"chromecast","can_cast":true,"can_keys":false,"can_level":true,"can_type":false,"can_youtube":true,"can_youtube_search":false,"kind_name":"Google Cast"}}
+{"row":{"can_cast":true,"kind":"dlna"},"tv":{"backend":"dlna","can_cast":true,"can_keys":false,"can_level":true,"can_type":false,"can_youtube":false,"can_youtube_search":false,"kind_name":"DLNA"}}
+{"row":{"can_cast":false,"kind":"cec"},"tv":{"backend":"cec","can_cast":false,"can_keys":true,"can_level":false,"can_type":false,"can_youtube":false,"can_youtube_search":false,"kind_name":"HDMI-CEC"}}
+{"row":{"can_cast":true,"kind":"invented"},"tv":{"backend":"invented","can_cast":true,"can_keys":false,"can_level":true,"can_type":false,"can_youtube":false,"can_youtube_search":false,"kind_name":""}}

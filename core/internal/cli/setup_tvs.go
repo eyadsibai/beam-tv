@@ -158,7 +158,7 @@ func (b *beam) saveTV(d discover.Device, name string) error {
 // oncePaired is what a TV that's set up is asked: whatever ends it here, the TV stays.
 func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) error {
 	about := device.About(d.Kind)
-	if !about.Remote || about.NoNetwork || about.ControlOnly {
+	if !about.Remote || !about.Casts() {
 		return nil
 	}
 	if about.NetworkDebugging {

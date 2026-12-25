@@ -74,9 +74,6 @@ type Kind struct {
 	// ControlOnly means this endpoint accepts control requests but not cast media.
 	ControlOnly bool
 
-	// VolumeStepsOnly means the remote must send relative changes, never a target level.
-	VolumeStepsOnly bool
-
 	// MissingAppList explains why a favourite cannot be offered without a verified installed list.
 	MissingAppList string
 
@@ -128,6 +125,7 @@ type Kind struct {
 	OpensApps        bool // Session.Launch
 	ListsApps        bool // Session.Apps: it's asked which apps it has, not taken to have those Rimokon knows
 	SaysApp          bool // Session.Foreground
+	TypesText        bool // TextTyper or Typer
 	QuickPipe        bool // Piper or PowerPoller: a pipe that stays open, so that keys are quick
 	YouTube          bool // YouTubePlayer
 	YouTubeSearch    bool // YouTubeSearcher
@@ -136,12 +134,19 @@ type Kind struct {
 	DevMode          bool // DevModer
 	NetworkDebugging bool // Android's, which its adb field turns on
 
+	// NoLevel is a TV that only takes steps, up and down, and says a level only when a soundbar or a
+	// receiver has the sound (HDMI-CEC), or never does (Roku).
+	NoLevel bool
+
 	// Cast is how it's sent a video.
 	Cast CastBy
 	// LatePlayer is a TV whose own DLNA player comes up some time after it's asked for, and speaks of
 	// the video before until then (LG).
 	LatePlayer bool
 }
+
+// Casts says whether a video can be sent to it: over a network, to more than its remote control.
+func (k Kind) Casts() bool { return !k.NoNetwork && !k.ControlOnly }
 
 // CastBy is how a kind of TV is sent a video.
 type CastBy int

@@ -14,7 +14,14 @@
     "muted": false,
     "sleep_at": null,
     "sleep_in": null,
-    "playing": null
+    "playing": null,
+    "kind_name": "Google Cast",
+    "can_cast": true,
+    "can_keys": false,
+    "can_type": false,
+    "can_youtube": true,
+    "can_youtube_search": false,
+    "can_level": true
   },
   "speaker": {
     "id": "",
@@ -34,6 +41,7 @@
     {
       "id": "kitchen",
       "kind": "chromecast",
+      "can_cast": true,
       "host": "CAST_HOST",
       "speaker": "",
       "sonos": "",

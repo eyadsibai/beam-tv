@@ -162,16 +162,17 @@ struct CastView: View {
         .task(id: castable) { caster.castable = castable.map(\.id) }
     }
 
-    private func groupLine(_ tv: GroupTV) -> String {
-        let name = tv.name.replacingOccurrences(of: "_", with: " ")
-        let why = tv.state == "error" || tv.state == "skipped" ? " · \(tv.message)" : ""
-        return "\(name) · \(tv.state)\(why)"
-    }
-
     // MARK: now playing
 
     private var playingVideo: Video? {
         caster.videos.first { $0.path == caster.src } ?? caster.libSeen[caster.src]
+    }
+
+    /// What the caster says: the state, and why a cast failed or what the TV didn't do
+    private var castLine: some View {
+        Text(caster.status.line)
+            .font(.caption)
+            .foregroundStyle(caster.status.failed ? Color.red : Color.secondary)
     }
 
     private var nowPlaying: some View {
@@ -180,26 +181,25 @@ struct CastView: View {
             if caster.title.isEmpty {
                 Text("Nothing yet. Pick a video or paste a link.")
                     .font(.title3).foregroundStyle(.secondary)
-                // Why a pick didn't start (a refused file name, say) shows here too
-                if !caster.error.isEmpty {
-                    Text(caster.error).font(.caption).foregroundStyle(Color.red)
-                }
+                if caster.status.failed { castLine }
             } else {
                 Thumbnail(path: playingVideo?.thumb ?? "", playing: false)
                     .frame(maxWidth: .infinity)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 Text(caster.title).font(.title3.bold()).lineLimit(2)
-                Text(caster.error.isEmpty ? caster.state.capitalized : caster.error)
-                    .font(.caption)
-                    .foregroundStyle(caster.error.isEmpty ? Color.secondary : Color.red)
+                castLine
+            }
+            // Why something asked for here didn't work: a refused file name, a jump
+            if !caster.error.isEmpty {
+                Text(caster.error).font(.caption).foregroundStyle(Color.red)
             }
             if !caster.group.isEmpty {  // a broadcast: each TV and what it's doing
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(caster.group, id: \.self) { tv in
-                        Text(groupLine(tv))
-                            .font(.caption).lineLimit(1)
-                            .foregroundStyle(tv.state == "error" ? Color.red : Color.secondary)
+                        Text(tv.line)
+                            .font(.caption).lineLimit(3).help(tv.line)
+                            .foregroundStyle(tv.failed ? Color.red : Color.secondary)
                     }
                 }
                 if caster.active {

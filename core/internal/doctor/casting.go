@@ -57,7 +57,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
 		for _, tv := range h.tvs {
-			if tv.Value("host") == "" || (device.About(tv.Value("kind")).NoNetwork || device.About(tv.Value("kind")).ControlOnly) {
+			if tv.Value("host") == "" || !device.About(tv.Value("kind")).Casts() {
 				continue
 			}
 			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
@@ -74,7 +74,7 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered 
 	}
 	for _, tv := range h.tvs {
 		name, host := tv.Value("name"), tv.Value("host")
-		if host == "" || (device.About(tv.Value("kind")).NoNetwork || device.About(tv.Value("kind")).ControlOnly) { // (no network to let through)
+		if host == "" || !device.About(tv.Value("kind")).Casts() { // (no network to let through)
 			continue
 		}
 		title := "firewall lets " + name + " in"

@@ -69,7 +69,7 @@ func init() {
 	device.Register("roku", device.Kind{
 		New: New, Name: "Roku", SetupWords: "Roku: control over ECP", Ports: []int{defaultPort}, PortFields: []string{"api_port"},
 		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, QuickPipe: true,
-		YouTube: true, WakeOnLAN: true, ControlOnly: true, VolumeStepsOnly: true, ConfirmEndpoint: true,
+		YouTube: true, WakeOnLAN: true, ControlOnly: true, NoLevel: true, TypesText: true, ConfirmEndpoint: true,
 		MissingAppList: "the Roku didn't list its installed channels",
 		ScreenLabels:   map[string]string{"home": "Home", "tvinput.dtv": "Live TV", "tvinput.cvbs": "AV"},
 	})

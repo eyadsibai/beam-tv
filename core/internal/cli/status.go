@@ -52,7 +52,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			defer wg.Done()
 			var err error
 			tvStatus, err = c.tvStatusResult(ctx, &lines, io.Discard)
-			reachable, notPaired = err == nil, errors.Is(err, device.ErrNotPaired)
+			reachable, notPaired = err == nil, tvStatus.NotPaired || errors.Is(err, device.ErrNotPaired)
 		}()
 		go func() {
 			defer wg.Done()
@@ -98,13 +98,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
-	facts := device.About(c.kind)
-	if facts.ControlOnly {
-		t.Set("control_only", true)
-	}
-	if facts.VolumeStepsOnly {
-		t.Set("volume_steps_only", true)
-	}
+	about := device.About(or(c.kind, config.DefaultKind))
+	t.Set("kind_name", about.Name).Set("can_cast", about.Casts()).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
+		Set("can_youtube", about.YouTube).Set("can_youtube_search", about.YouTubeSearch).Set("can_level", !about.NoLevel)
 	if notPaired {
 		t.Set("paired", false)
 	}
@@ -181,14 +177,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			link = v
 		}
 		name := d.Value("name")
-		entry := py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
-			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in"))
-		if device.About(d.Value("kind")).ControlOnly {
-			entry.Set("control_only", true)
-		}
-		setNext(entry, "tv", name)
-		tvs = append(tvs, entry)
+		tvs = append(tvs, setNext(py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
+			Set("can_cast", device.About(d.Value("kind")).Casts()).Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")), "tv", name))
 	}
 	speakers := []any{}
 	for _, n := range snames {

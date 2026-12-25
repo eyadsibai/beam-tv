@@ -19,7 +19,7 @@ import (
 )
 
 func init() {
-	device.Register("cec", device.Kind{New: New, NoNetwork: true, ExplicitTarget: ExplicitTarget,
+	device.Register("cec", device.Kind{New: New, NoNetwork: true, NoLevel: true, ExplicitTarget: ExplicitTarget,
 		Name: "HDMI-CEC", SetupWords: "the TV this computer is plugged into: power, input, volume, keys",
 		Remote: true, MediaKeys: true, QuickPipe: true})
 }

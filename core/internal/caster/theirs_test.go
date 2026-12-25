@@ -5,6 +5,7 @@ package caster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -117,27 +118,29 @@ func TestTheQueuesNextVideoLeavesAnothersCastAlone(t *testing.T) {
 // The same for a video that's converted to 1080p, as the device couldn't play it.
 func TestAConvertedVideoLeavesAnothersCastAlone(t *testing.T) {
 	for _, theirs := range []bool{true, false} {
-		k := newTable(t)
-		k.model = "Chromecast Ultra"
-		r := newReceiver(t, k.finder)
-		k.do("play", on("192.0.2.1").Set("via", "chromecast"), k.film("tall.mp4"))
-		k.settle()
-		r.on.says = &looked{state: "STOPPED", why: "ERROR"}
-		k.after(time.Second)
-		if k.state != "preparing" || !k.current().hd {
-			t.Fatalf("it isn't converted: %s, %s", k.state, k.message)
-		}
-		r.on.says = nil
-		if theirs {
-			r.set(map[string]any{"playing": map[string]any{"url": theirVideo}})
-		}
-		k.settle()
-		if theirs {
-			k.is("stopped", elsewhere)
-			r.theirs("the converted video")
-		} else {
-			k.is("starting", "Starting on the TV…")
-		}
+		t.Run(fmt.Sprintf("theirs %t", theirs), func(t *testing.T) {
+			k := newTable(t)
+			k.model = "Chromecast Ultra"
+			r := newReceiver(t, k.finder)
+			k.do("play", on("192.0.2.1").Set("via", "chromecast"), k.film("tall.mp4"))
+			k.settle()
+			r.on.says = &looked{state: "STOPPED", why: "ERROR"}
+			k.after(time.Second)
+			if k.state != "preparing" || !k.current().hd {
+				t.Fatalf("it isn't converted: %s, %s", k.state, k.message)
+			}
+			r.on.says = nil
+			if theirs {
+				r.set(map[string]any{"playing": map[string]any{"url": theirVideo}})
+			}
+			k.settle()
+			if theirs {
+				k.is("stopped", elsewhere)
+				r.theirs("the converted video")
+			} else {
+				k.is("starting", "Starting on the TV…")
+			}
+		})
 	}
 }
 
@@ -160,50 +163,52 @@ func TestAConvertedVideoThatWasRefusedFirstReplacesWhatsOn(t *testing.T) {
 // one: it stops that, from another connection, and nobody else's.
 func TestAStopThatsOwedLeavesAnothersCastAlone(t *testing.T) {
 	for _, theirs := range []bool{true, false} {
-		sim, err := castsim.Start(castsim.Options{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { sim.Close() })
-		all := turns{}
-		connect := func() *inTurn {
-			s, err := chromecast.Connect(t.Context(), sim.Host())
+		t.Run(fmt.Sprintf("theirs %t", theirs), func(t *testing.T) {
+			sim, err := castsim.Start(castsim.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(s.Close)
-			return all.screen("tv", &castScreen{s: s, log: func(string, string) {}}).(*inTurn)
-		}
-		old, next := connect(), connect()
-		if err := old.load(handed{url: "http://192.0.2.9/file/token/a.mp4"}); err != nil {
-			t.Fatal(err)
-		}
-		next.turn.loading <- struct{}{}
-		ctx, cancel := context.WithCancel(context.Background())
-		tried := make(chan error)
-		go func() { tried <- next.load(handed{url: "http://192.0.2.9/file/other/b.mp4", until: ctx}) }()
-		for now := 0; now != 2; time.Sleep(time.Millisecond) {
-			next.turn.mu.Lock()
-			now = next.turn.now
-			next.turn.mu.Unlock()
-		}
-		old.stop() // held back
-		if theirs {
-			if err := sim.Set(map[string]any{"playing": map[string]any{"url": theirVideo}}); err != nil {
+			t.Cleanup(func() { sim.Close() })
+			all := turns{}
+			connect := func() *inTurn {
+				s, err := chromecast.Connect(t.Context(), sim.Host())
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(s.Close)
+				return all.screen("tv", &castScreen{s: s, log: func(string, string) {}}).(*inTurn)
+			}
+			old, next := connect(), connect()
+			if err := old.load(handed{url: "http://192.0.2.9/file/token/a.mp4"}); err != nil {
 				t.Fatal(err)
 			}
-			c := next.screen.(*castScreen)
-			(&receiver{t: t}).until("the newer screen to hear of theirs", func() bool { c.look(); return text(c.last.Get("content")) == theirVideo })
-		}
-		cancel()
-		if err := <-tried; !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-		<-next.turn.loading
-		r := &receiver{t: t, sim: sim}
-		if url, state := r.media(); theirs && (url != theirVideo || state != "PLAYING") || !theirs && url != "" {
-			t.Errorf("theirs %v: on the device: %q %s", theirs, url, state)
-		}
+			next.turn.loading <- struct{}{}
+			ctx, cancel := context.WithCancel(context.Background())
+			tried := make(chan error)
+			go func() { tried <- next.load(handed{url: "http://192.0.2.9/file/other/b.mp4", until: ctx}) }()
+			for now := 0; now != 2; time.Sleep(time.Millisecond) {
+				next.turn.mu.Lock()
+				now = next.turn.now
+				next.turn.mu.Unlock()
+			}
+			old.stop() // held back
+			if theirs {
+				if err := sim.Set(map[string]any{"playing": map[string]any{"url": theirVideo}}); err != nil {
+					t.Fatal(err)
+				}
+				c := next.screen.(*castScreen)
+				(&receiver{t: t}).until("the newer screen to hear of theirs", func() bool { c.look(); return text(c.last.Get("content")) == theirVideo })
+			}
+			cancel()
+			if err := <-tried; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			<-next.turn.loading
+			r := &receiver{t: t, sim: sim}
+			if url, state := r.media(); theirs && (url != theirVideo || state != "PLAYING") || !theirs && url != "" {
+				t.Errorf("theirs %v: on the device: %q %s", theirs, url, state)
+			}
+		})
 	}
 }
 
@@ -417,46 +422,48 @@ func TestTheQueuesNextVideoLeavesAnothersOnADLNATVAlone(t *testing.T) {
 // stop mustn't take somebody else's video, started since the first.
 func TestTheSecondStopLeavesAnothersVideoAlone(t *testing.T) {
 	for _, theirs := range []bool{true, false} {
-		simtest.Alone(t)
-		var seen atomic.Bool
-		held, holds := make(chan bool), make(chan bool)
-		sim, err := simdlna.Start(simdlna.Options{AfterSOAP: func(action, _ string) {
-			if action == "Play" && !seen.Swap(true) {
-				held <- true
-				<-holds
+		t.Run(fmt.Sprintf("theirs %t", theirs), func(t *testing.T) {
+			simtest.Alone(t)
+			var seen atomic.Bool
+			held, holds := make(chan bool), make(chan bool)
+			sim, err := simdlna.Start(simdlna.Options{AfterSOAP: func(action, _ string) {
+				if action == "Play" && !seen.Swap(true) {
+					held <- true
+					<-holds
+				}
+			}})
+			if err != nil {
+				t.Fatal(err)
 			}
-		}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		p, err := dlna.FindPlayer(t.Context(), sim.Host(), 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all := turns{}
-		s := all.screen("tv", &dlnaScreen{p: p})
-		if err := s.load(handed{url: "http://192.0.2.9/file/abcdefghijklmnop/a.mp4", token: "abcdefghijklmnop", mime: "video/mp4"}); err != nil {
-			t.Fatal(err)
-		}
-		<-held
-		s.stop()
-		r := &renderer{t, sim}
-		if theirs {
-			r.takes()
-		} else {
-			sim.Do("Play", "") // its player comes up only now
-		}
-		was := len(sim.State().Actions)
-		holds <- true
-		(&receiver{t: t}).until("the TV to be asked", func() bool { return len(sim.State().Actions) > was })
-		if theirs {
-			time.Sleep(100 * time.Millisecond) // for a stop that mustn't come
-		} else {
-			(&receiver{t: t}).until("the second stop", func() bool { return sim.State().State == "STOPPED" })
-		}
-		if st := sim.State(); theirs && (st.URI != theirVideo || st.State != "PLAYING") {
-			t.Errorf("theirs was stopped: %s, %q", st.State, st.Actions)
-		}
-		sim.Close()
+			p, err := dlna.FindPlayer(t.Context(), sim.Host(), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all := turns{}
+			s := all.screen("tv", &dlnaScreen{p: p})
+			if err := s.load(handed{url: "http://192.0.2.9/file/abcdefghijklmnop/a.mp4", token: "abcdefghijklmnop", mime: "video/mp4"}); err != nil {
+				t.Fatal(err)
+			}
+			<-held
+			s.stop()
+			r := &renderer{t, sim}
+			if theirs {
+				r.takes()
+			} else {
+				sim.Do("Play", "") // its player comes up only now
+			}
+			was := len(sim.State().Actions)
+			holds <- true
+			(&receiver{t: t}).until("the TV to be asked", func() bool { return len(sim.State().Actions) > was })
+			if theirs {
+				time.Sleep(100 * time.Millisecond) // for a stop that mustn't come
+			} else {
+				(&receiver{t: t}).until("the second stop", func() bool { return sim.State().State == "STOPPED" })
+			}
+			if st := sim.State(); theirs && (st.URI != theirVideo || st.State != "PLAYING") {
+				t.Errorf("theirs was stopped: %s, %q", st.State, st.Actions)
+			}
+			sim.Close()
+		})
 	}
 }

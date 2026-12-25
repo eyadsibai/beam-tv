@@ -180,7 +180,7 @@ func TestRemoteAsksBeforeAnotherSpeaker(t *testing.T) {
 	}
 	mark := len(s.calls())
 	s.call("testFailure", "volume35")
-	requireCalls(t, s.smoke, "beam -s =office status --json", "beam -s =office vol 35")
+	requireCalls(t, s.smoke, "beam -s =office status --json --remote-controls", "beam -s =office vol 35")
 	if strings.Contains(s.calls()[mark:], "-s =kitchen") {
 		t.Errorf("on the office, the kitchen was asked something:\n%s", s.calls()[mark:])
 	}
@@ -263,7 +263,7 @@ func TestRemoteOnASpeakerBesideATV(t *testing.T) {
 	s.wantBeam(beam, []string{"-t", "den", "cast", "--window"}, 0, "the caster is controlling den\n", "")
 	s.wantBeam(beam, remote("-s", "=kitchen"), 0, "the remote is controlling kitchen\n", "")
 	s.call("testFailure", "volume")
-	requireCalls(t, s.smoke, "beam -t =den -s =kitchen status --json", "beam -s =kitchen vol 34")
+	requireCalls(t, s.smoke, "beam -t =den -s =kitchen status --json --remote-controls", "beam -s =kitchen vol 34")
 	s.one("testPress", "remote", "Pause")
 	requireCalls(t, s.smoke, "beam -s =kitchen sonos pause")
 	if calls := s.calls(); strings.Contains(calls, "tv pipe") || strings.Contains(calls, "apps --json") || strings.Contains(calls, "tv on") {

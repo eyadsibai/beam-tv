@@ -79,17 +79,18 @@ func TestRemoteCapabilitiesReachTheCurrentTVAndPicker(t *testing.T) {
 	r := h.Run("rimokon", "status", "--json")
 	var status struct {
 		TV struct {
-			ControlOnly bool `json:"control_only"`
-			VolumeSteps bool `json:"volume_steps_only"`
+			Casts bool `json:"can_cast"`
+			Types bool `json:"can_type"`
+			Level bool `json:"can_level"`
 		} `json:"tv"`
 		TVs []struct {
-			ControlOnly bool `json:"control_only"`
+			Casts bool `json:"can_cast"`
 		} `json:"tvs"`
 	}
 	if err := json.Unmarshal([]byte(r.Out), &status); err != nil {
 		t.Fatal(err)
 	}
-	if !status.TV.ControlOnly || !status.TV.VolumeSteps || len(status.TVs) != 1 || !status.TVs[0].ControlOnly {
+	if status.TV.Casts || status.TV.Level || !status.TV.Types || len(status.TVs) != 1 || status.TVs[0].Casts {
 		t.Errorf("status doesn't give the remote and picker the driver's capabilities: %+v", status)
 	}
 }

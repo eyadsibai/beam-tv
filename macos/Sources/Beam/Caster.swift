@@ -53,13 +53,6 @@ struct Video: Identifiable, Hashable {
     }
 }
 
-/// One TV in a broadcast, as `cast watch` lists it
-struct GroupTV: Hashable {
-    let name: String
-    let state: String
-    let message: String
-}
-
 /// The caster's state (`cast watch`), the video library (`cast videos`) and its
 /// thumbnails (`cast thumbs`), and the cast commands.
 @MainActor
@@ -68,16 +61,19 @@ final class Caster: ObservableObject {
 
     init(store: Store) { self.store = store }
 
-    @Published var state = "idle"
-    /// The queue only waits, paused, for someone to go on with it: no TV has its video yet
-    @Published var waiting = false
-    @Published var title = ""
-    @Published var src = ""
-    @Published var position: Double = 0
-    @Published var duration: Double = 0
-    @Published var queue: [String] = []
-    @Published var index = -1
+    /// What the caster said last
+    @Published private(set) var status = CastState()
+    var state: String { status.state }
+    var title: String { status.title }
+    var src: String { status.src }
+    var position: Double { status.position }
+    var duration: Double { status.duration }
+    var queue: [String] { status.queue }
+    var index: Int { status.index }
     @Published var videos: [Video] = []
+    /// Why something asked for here didn't work (a refused file name, a jump, the videos' list).
+    /// It stays until the next thing asked for, or until another cast begins: the caster's lines come
+    /// every second while it plays, and its own reason for a failed cast is in status.message.
     @Published var error = ""
     /// A broadcast: the TVs picked to play on at once (`cast play --to`/`--all`); none, the
     /// current TV. It plays one video from this Mac or a link: no queue, folder or library.
@@ -85,7 +81,7 @@ final class Caster: ObservableObject {
     /// The TVs a video can go to (not one over HDMI-CEC): all of them is `--all`
     var castable: [String] = []
     /// Each TV in the broadcast playing, if one is
-    @Published var group: [GroupTV] = []
+    var group: [GroupTV] { status.group }
     var broadcasting: Bool { !castTo.isEmpty && source.isEmpty }
     private var broadcastArgs: [String] {
         guard broadcasting else { return [] }
@@ -176,10 +172,10 @@ final class Caster: ObservableObject {
     /// The source and query of the search running, so asking again for the same one waits for it
     private var libPending: String?
 
-    var active: Bool { ["preparing", "starting", "playing", "paused"].contains(state) }
+    var active: Bool { status.active }
     var playing: Bool { state == "playing" }
     /// The caster refuses a jump in a video that only waits to start
-    var canSeek: Bool { active && !waiting }
+    var canSeek: Bool { active && !status.waiting }
 
     private var watcher: LineProcess?
     private var thumbs: LineProcess?
@@ -201,20 +197,13 @@ final class Caster: ObservableObject {
     }
 
     private func take(_ line: String) {
-        guard let s = JSON.object(line) else { return }
-        state = s.str("state").isEmpty ? "idle" : s.str("state")
-        waiting = s.bool("waiting")  // an older service doesn't say
-        title = s.str("title")
-        src = s.str("src")
-        position = s.num("position")
-        duration = s.num("duration")
-        index = Int(s.num("index"))
-        queue = s.list("queue").map { $0.str("title") }
-        error = state == "error" ? s.str("error") : ""
-        group = s.list("group").map { GroupTV(name: $0.str("name"), state: $0.str("state"), message: $0.str("message")) }
+        guard let now = CastState(line: line) else { return }
+        if now.begins(after: status.state) { error = "" }
+        status = now
     }
 
     func loadVideos() {
+        error = ""
         Task {
             let r = await Shell.run("cast", ["videos"], timeout: 60)
             guard r.ok else { error = r.reason; return }
@@ -291,6 +280,7 @@ final class Caster: ObservableObject {
 
     func command(_ args: [String], input: String? = nil) {
         store.newAction()
+        error = ""
         Task {
             let r = await Shell.run("cast", args, timeout: 120, input: input)
             if !r.ok { error = r.reason }

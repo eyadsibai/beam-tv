@@ -181,7 +181,7 @@ func TestTheTVList(t *testing.T) {
 	}})
 	h := headers{"Origin": extension, "X-Beam-Token": w.token}
 	jsonEqual(t, w.req("GET", "/tvs", nil, h).object(t), successful(object{
-		"tvs": []object{{"name": "living", "kind": "lg", "current": true}, {"name": "bedroom", "kind": "androidtv", "current": false}}, "pinned": "",
+		"tvs": []object{{"name": "living", "kind": "lg", "current": true, "can_cast": true}, {"name": "bedroom", "kind": "androidtv", "current": false, "can_cast": true}}, "pinned": "",
 	}))
 	for _, odd := range []string{"not json", "5"} {
 		w.answer(object{"beam tvs --json": odd})

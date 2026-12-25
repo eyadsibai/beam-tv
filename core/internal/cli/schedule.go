@@ -26,6 +26,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
 
@@ -109,7 +110,7 @@ func (b *beam) scheduleWorker(ctx context.Context) int {
 	if goruntime.GOOS != "linux" && goruntime.GOOS != "darwin" {
 		return b.die("recurring schedules need Linux with a systemd user manager, or a Mac")
 	}
-	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(pair.ByItself(ctx), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	if goruntime.GOOS == "darwin" { // systemd ends one that hangs by itself (TimeoutStartSec), launchd doesn't
 		var ended context.CancelFunc
@@ -349,7 +350,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 		}
 		a.App = app.Label
 	case "message":
-		if about := device.About(kind); sel.Type != "tv" || about.NoNetwork || about.ControlOnly || len(arg) == 0 {
+		if sel.Type != "tv" || !device.About(kind).Casts() || len(arg) == 0 {
 			return schedule.Action{}, invalid
 		}
 		if arg[0] == "--" {
