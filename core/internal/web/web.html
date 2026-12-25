@@ -226,7 +226,7 @@ header{display:flex;align-items:center;gap:12px}
 "use strict";
 const $ = (id) => document.getElementById(id);
 
-// What a schedule does next: "Next: turn off, tomorrow 23:00", on this phone's clock ("" for nothing)
+// What a schedule does next: "Next: turn off · tomorrow 23:00", on this phone's clock ("" for nothing)
 function nextText(next, today) {
   const at = new Date(next ? next.at : NaN);
   if (isNaN(at)) return "";
@@ -238,7 +238,7 @@ function nextText(next, today) {
   const what = next.scene ? "scene " + next.scene : next.command === "vol" ? "volume " + next.level :
     next.command === "app" ? "open " + next.app :
     { on: "turn on", off: "turn off", "wait-tv": "wait for the TV", message: "show a message" }[next.command] || next.command;
-  return `Next: ${what}, ${day}${clock}`;
+  return `Next: ${what} · ${day}${clock}`;
 }
 // ---- end of what's next
 let state = null, busy = false, toastTimer = 0, view = 0;

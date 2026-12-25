@@ -40,8 +40,8 @@ console.log(JSON.stringify([
 	if err != nil || json.Unmarshal(out, &got) != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	want := []string{"Next: turn off, 23:00", "Next: volume 0, tomorrow 08:05", "Next: scene movie, Monday 23:00", "Next: open Netflix, Sunday 00:00",
-		"Next: mute, 23:00", "Next: show a message, 23:00", "", ""}
+	want := []string{"Next: turn off · 23:00", "Next: volume 0 · tomorrow 08:05", "Next: scene movie · Monday 23:00", "Next: open Netflix · Sunday 00:00",
+		"Next: mute · 23:00", "Next: show a message · 23:00", "", ""}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
