@@ -79,8 +79,12 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 	}
 	var targets []mqtt.Target
 	if mode != "withdraw" {
-		if err := os.Setenv("BEAM_NO_DISCOVERY", "1"); err != nil {
-			return bad(errors.New("cannot turn off discovery"))
+		// For as long as this runs: commands and reads go on side by side
+		for k, v := range map[string]string{"BEAM_NO_DISCOVERY": "1", "BEAM_TV": "", "BEAM_SPEAKER": "", "BEAM_SONOS": "",
+			"LGTV_DEBUG": "0", "BEAM_DEBUG": "0", "BEAM_LOG_DEBUG": "0"} {
+			if err := os.Setenv(k, v); err != nil {
+				return bad(errors.New("cannot turn off discovery"))
+			}
 		}
 		targets, err = mqttTargets(p)
 		if err != nil {

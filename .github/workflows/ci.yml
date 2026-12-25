@@ -471,7 +471,7 @@ jobs:
       - name: gofmt
         if: matrix.shard == 'rest'
         working-directory: core
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)" # not vendor, which stays as it came
       - name: go vet
         if: matrix.shard == 'rest'
         working-directory: core

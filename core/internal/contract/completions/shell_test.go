@@ -184,6 +184,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam test-screen --panel", "--panel-care")
 	matches(t, c, "beam mqt", "mqtt")
 	matches(t, c, "beam mqtt ", "review install remove withdraw")
+	exact(t, "beam mqtt re", c("beam mqtt re"), set{"review": true, "remove": true})
 	matches(t, c, "beam agen", "agents")
 	matches(t, c, "beam agents ", "install status remove")
 	matches(t, c, "beam agents install co", "codex")

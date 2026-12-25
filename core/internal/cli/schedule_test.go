@@ -484,7 +484,7 @@ func TestSchedulePlanWillNotRunAnotherActionAfterWallClockJump(t *testing.T) {
 		}
 		return at
 	}
-	if err := runSchedulePlanWithClock(t.Context(), plan, now); err == nil || sound.State().Volume != 19 || sound.State().Muted {
+	if err := runSchedulePlanWithClock(t.Context(), plan, now, runScheduleAction); err == nil || sound.State().Volume != 19 || sound.State().Muted {
 		t.Fatal("scene continued after its wall-clock deadline")
 	}
 }
