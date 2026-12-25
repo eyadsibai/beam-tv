@@ -1,5 +1,6 @@
 #!/bin/sh
-# A stand-in cast for CI screenshots of the app (thumbnails from shots.swift in /tmp/beamshots)
+# A stand-in cast for CI screenshots of the app (thumbnails from shots.swift in /tmp/beamshots). What's
+# cast is the word in /tmp/beamshots/cast: none, elsewhere (on another TV), or a film on this one without it.
 case "$1" in
   videos) cat <<'JSON'
 [{"path":"/tmp/v/lisbon.mkv","name":"Weekend in Lisbon.mkv","folder":"~/Movies","size":2876134947,"position":0,"thumb":"/tmp/beamshots/0.jpg"},
@@ -8,6 +9,15 @@ case "$1" in
  {"path":"/tmp/v/recital.mov","name":"Piano recital.mov","folder":"~/Videos","size":429241752,"position":0,"thumb":"/tmp/beamshots/3.jpg"}]
 JSON
   ;;
-  watch) echo '{"state":"playing","title":"The Reef - nature documentary","src":"/tmp/v/reef.mp4","position":1312,"duration":3120,"index":0,"queue":[{"title":"The Reef - nature documentary"},{"title":"Mountain hike"},{"title":"Piano recital"}]}'; exec sleep 600 ;;
+  watch)
+    while :; do
+      tv=living_room
+      case $(cat /tmp/beamshots/cast 2>/dev/null) in
+        none) echo '{"state":"idle"}'; sleep 1; continue ;;
+        elsewhere) tv=bedroom ;;
+      esac
+      echo '{"state":"playing","title":"The Reef - nature documentary","src":"/tmp/v/reef.mp4","position":1312,"duration":3120,"index":0,"tv":"'$tv'","queue":[{"title":"The Reef - nature documentary"},{"title":"Mountain hike"},{"title":"Piano recital"}]}'
+      sleep 1
+    done ;;
   *) exit 0 ;;
 esac

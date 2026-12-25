@@ -30,10 +30,15 @@ struct Touchpad: View {
                 .fill(Color.primary.opacity(padOn ? 0.08 : 0.04))
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(padOn || hovering ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: padOn ? 2 : 1)
-            Image(systemName: "hand.point.up.left")
-                .font(.system(size: 44))
-                .foregroundStyle(padOn ? Color.accentColor : Color.primary)
-                .opacity(padOn ? 0.55 : 0.14)
+            GeometryReader { room in
+                if room.size.height >= 104 {   // under that it would touch the hint
+                    Image(systemName: "hand.point.up.left")
+                        .font(.system(size: 44))
+                        .foregroundStyle(padOn ? Color.accentColor : Color.primary)
+                        .opacity(padOn ? 0.55 : 0.14)
+                        .position(x: room.size.width / 2, y: room.size.height / 2)
+                }
+            }
             VStack {
                 HStack {
                     Spacer()

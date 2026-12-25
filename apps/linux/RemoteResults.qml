@@ -28,9 +28,6 @@ ColumnLayout {
   }
 
   visible: youtube.ytShown
-  Layout.fillWidth: true
-  Layout.fillHeight: true
-  Layout.minimumHeight: Style.space(140)
   spacing: Style.space(6)
 
   RowLayout {

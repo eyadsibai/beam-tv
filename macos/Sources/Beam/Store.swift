@@ -93,6 +93,15 @@ final class Store: ObservableObject {
     @Published var sleepEnd: Date?
     /// What a schedule does next to the TV or the speaker that's shown, or nil
     @Published private(set) var comingUp: ComingUp?
+    /// What fits what's on the TV. A Remote's Store asks for it, the panel's doesn't.
+    @Published private(set) var strip = TVStrip()
+    /// The TV's inputs, once asked for (toggleInputs), until something else is on
+    @Published private(set) var inputs: [TVInput] = []
+    private var inputsAsked: UUID?
+    // While something here changes what's on, its keys are gone, and a status asked for before or
+    // during that doesn't bring them back. The next one says what's on.
+    private var changing = Set<UUID>()
+    private var changes = 0
 
     /// Poll every 5 s while open. The panel also polls once a minute when closed.
     var watching = 0 { didSet { schedule() } }
@@ -195,7 +204,9 @@ final class Store: ObservableObject {
         let revision = selectionRevision
         let audioRevision = tvAudioRevision
         let selected = selectedSpeakerID
-        let args = tvArgs(SpeakerOutput.statusArgs(selected) + ["--target"])
+        let asked = changes
+        // An older rimokon ignores --remote-controls
+        let args = tvArgs(SpeakerOutput.statusArgs(selected) + ["--target"]) + (pollWhenIdle || speakerMode ? [] : ["--remote-controls"])
         Task {
             defer {
                 refreshing = false
@@ -223,6 +234,8 @@ final class Store: ObservableObject {
             guard r.ok, let s = JSON.object(r.out) else {
                 tvEndpoint = ""
                 wakeTarget = ""
+                strip = TVStrip()
+                closeInputs()
                 clearTVAudioHolds()
                 audioSnapshotRevision += 1
                 if !r.ok {
@@ -247,7 +260,10 @@ final class Store: ObservableObject {
                     return
                 }
             }
+            let before = source
             apply(s, audioRevision: audioRevision)
+            strip = asked == changes && changing.isEmpty && !speakerMode ? TVStrip(s.obj("contextual")) : TVStrip()
+            if source != before { closeInputs() }
             audioSnapshotRevision += 1
         }
     }
@@ -410,16 +426,75 @@ final class Store: ObservableObject {
         }
     }
 
+    // MARK: what's on the TV
+
+    /// Whether the TV said that this fits what's on it: "search_youtube" or "inputs"
+    func offers(_ action: String) -> Bool {
+        loaded && !speakerMode && !tvID.isEmpty && strip.target == tvID && strip.actions.contains(action)
+    }
+
+    private struct Source: Equatable {
+        let tv: String, kind: String, app: String, strip: TVStrip
+    }
+
+    /// Another app, input or TV is another source, and what was asked of the one before is dropped.
+    private var source: Source { Source(tv: tvID, kind: tvKind, app: app, strip: strip) }
+
+    /// Something here begins to change what's on, until endChange
+    func beginChange() -> UUID {
+        let id = UUID()
+        changing.insert(id)
+        changes += 1
+        strip = TVStrip()
+        closeInputs()
+        return id
+    }
+
+    func endChange(_ id: UUID) {
+        guard changing.remove(id) != nil else { return }
+        changes += 1
+    }
+
+    private func closeInputs() {
+        inputs = []
+        inputsAsked = nil
+    }
+
+    func toggleInputs() {
+        if !inputs.isEmpty || inputsAsked != nil { closeInputs(); return }
+        guard offers("inputs") else { return }
+        newAction()
+        let id = UUID()
+        inputsAsked = id
+        let args = pinned(["tv", "input", "--json"], to: tvID)
+        Task {
+            let r = await Shell.run("beam", args, timeout: 40)
+            guard inputsAsked == id else { return }   // closed, or something else is on
+            inputsAsked = nil
+            guard r.ok else { failed(r.reason); return }
+            inputs = JSON.array(r.out).compactMap(TVInput.init)
+            if inputs.isEmpty { failed("The TV didn't list its inputs") }
+        }
+    }
+
+    func chooseInput(_ input: TVInput) {
+        guard offers("inputs") else { return }
+        beam(pinned(["tv", "input", "--exact", input.id], to: tvID), saying: "Switching to \(input.label)…", changesTV: true)
+    }
+
     // MARK: actions
 
-    /// Runs `beam args...`, saying what it does meanwhile and why it failed after.
-    func beam(_ args: [String], saying: String) {
+    /// Runs `beam args...`, saying what it does meanwhile and why it failed after. changesTV: what's
+    /// on the TV is another once it's done.
+    func beam(_ args: [String], saying: String, changesTV: Bool = false) {
         busy = saying
         lastError = ""
         newAction()
         let revision = selectionRevision
+        let change = changesTV ? beginChange() : nil
         Task {
             let r = await Shell.run("beam", args, timeout: 120)
+            if let change { endChange(change) }
             guard revision == selectionRevision else { return }
             busy = ""
             if !r.ok { failed(r.reason) }
@@ -448,7 +523,7 @@ final class Store: ObservableObject {
         screenOff = false
         if !on { sleepEnd = nil }   // beam tv off cancels the sleep timer
         powerHold = Date().addingTimeInterval(45)
-        beam(tvArgs(["tv", on ? "on" : "off"]), saying: on ? "Turning the TV on…" : "Turning the TV off…")
+        beam(tvArgs(["tv", on ? "on" : "off"]), saying: on ? "Turning the TV on…" : "Turning the TV off…", changesTV: true)
     }
 
     func setVolume(_ value: Double) {
@@ -527,7 +602,7 @@ final class Store: ObservableObject {
         beam(tvArgs(["tv", "off", "--cancel"]), saying: "Cancelling the sleep timer…")
     }
 
-    func runScene(_ scene: Scene) { beam(tvArgs([scene.name]), saying: "\(scene.title)…") }
+    func runScene(_ scene: Scene) { beam(tvArgs([scene.name]), saying: "\(scene.title)…", changesTV: true) }
     /// The independent speaker picker can return to the current TV. Changing the
     /// CLI's TV default remains the existing, separate TV selector.
     func selectDevice(_ selection: String) {
@@ -565,12 +640,16 @@ final class Store: ObservableObject {
         volumeReachable = false
         speakerOutput = nil
         comingUp = nil
+        strip = TVStrip()
+        closeInputs()
+        changing.removeAll()   // a remote that's gone doesn't say when its video has started
+        changes += 1
         busy = ""
         lastError = ""
         newAction()
     }
 
-    func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…") }
+    func useTV(_ tv: TVEntry) { beam(["use", tv.id], saying: "Switching to \(tv.title)…", changesTV: true) }
 
     func playSpeaker(_ action: String) {
         guard let args = speakerOutput?.transportArgs(action), speakerMode else { return }
@@ -579,7 +658,7 @@ final class Store: ObservableObject {
     /// On the TV its button was listed for (refreshApps pins the list the same way), saying
     /// why when it can't
     func openApp(_ app: AppButton) {
-        beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…")
+        beam(pinned(["tv", "app", app.id], to: tvID), saying: "Opening \(app.label)…", changesTV: true)
     }
     func tvKey(_ action: String) {
         newAction()

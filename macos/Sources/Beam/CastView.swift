@@ -7,7 +7,6 @@ struct CastView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var caster: Caster
     @State private var query = ""
-    @State private var seeking: Double?
 
     private var matches: [Video] {
         // The server searched; rows for an older query aren't shown (or played) while it does
@@ -208,21 +207,7 @@ struct CastView: View {
                         .help("Seek every TV to where the first one playing is")
                 }
             }
-            if caster.canSeek && caster.duration > 0 {
-                HStack {
-                    Text(Caster.time(seeking ?? caster.position)).font(.caption.monospacedDigit())
-                    Slider(value: Binding(get: { seeking ?? caster.position }, set: { seeking = $0 }),
-                           in: 0...max(1, caster.duration),
-                           onEditingChanged: { editing in
-                               if !editing, let to = seeking {
-                                   caster.command(["seek", String(Int(to))])
-                                   seeking = nil
-                               }
-                           })
-                    Text(Caster.time(caster.duration)).font(.caption.monospacedDigit())
-                }
-                .foregroundStyle(.secondary)
-            }
+            CastSeekBar(jump: { caster.command(["seek", String($0)]) })
             if caster.active || !caster.queue.isEmpty {
                 HStack(spacing: 14) {
                     Spacer()
@@ -332,6 +317,33 @@ struct VideoRow: View {
         bits.removeAll { $0.isEmpty }
         if video.position > 0 { bits.append("continue at \(Caster.time(video.position))") }
         return bits.joined(separator: " · ")
+    }
+}
+
+/// Where the cast is in its video, to drag to another place: in the Cast window and in the Remote.
+struct CastSeekBar: View {
+    @EnvironmentObject var caster: Caster
+    let jump: (Int) -> Void
+    @State private var seeking: Double?
+
+    init(jump: @escaping (Int) -> Void) { self.jump = jump }
+
+    var body: some View {
+        if caster.canSeek && caster.duration > 0 {
+            HStack {
+                Text(Caster.time(seeking ?? caster.position)).font(.caption.monospacedDigit())
+                Slider(value: Binding(get: { seeking ?? caster.position }, set: { seeking = $0 }),
+                       in: 0...max(1, caster.duration),
+                       onEditingChanged: { editing in
+                           if !editing, let to = seeking {
+                               jump(Int(to))
+                               seeking = nil
+                           }
+                       })
+                Text(Caster.time(caster.duration)).font(.caption.monospacedDigit())
+            }
+            .foregroundStyle(.secondary)
+        }
     }
 }
 

@@ -278,13 +278,19 @@ final class Caster: ObservableObject {
         t.start("cast", ["thumbs"])
     }
 
-    func command(_ args: [String], input: String? = nil) {
+    func command(_ args: [String], input: String? = nil, with tool: String = "cast") {
         store.newAction()
         error = ""
         Task {
-            let r = await Shell.run("cast", args, timeout: 120, input: input)
+            let r = await Shell.run(tool, args, timeout: 120, input: input)
             if !r.ok { error = r.reason }
         }
+    }
+
+    /// The Remote's buttons for the cast: they go to the TV that has it. Next, say, would otherwise
+    /// bring the film to the current TV.
+    func control(_ args: [String]) {
+        if status.tv.isEmpty { command(args) } else { command(pinned(["cast"] + args, to: status.tv), with: "beam") }
     }
 
     /// `cast play|add` with files, folders or links: they go on its stdin, one a

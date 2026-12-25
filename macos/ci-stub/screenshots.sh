@@ -22,8 +22,18 @@ id=$(wid ""); [[ -n $id ]] && screencapture -x -o -l"$id" "$out/panel.png"
 screencapture -x "$out/screen-panel.png"
 click_icon; sleep 1
 
+# The remote, as what's on the TV and what's cast change: it asks every 5 seconds
+echo none > /tmp/beamshots/cast
 open rimokon://remote; sleep 4
-id=$(wid "Rimokon remote"); [[ -n $id ]] && screencapture -x -l"$id" "$out/remote.png"
+remote() {
+  id=$(wid "Rimokon remote"); [[ -n $id ]] && screencapture -x -l"$id" "$out/$1.png"
+}
+remote remote
+echo youtube > /tmp/beamshots/on; sleep 7; remote remote-youtube
+echo input > /tmp/beamshots/on; sleep 7; remote remote-input
+rm /tmp/beamshots/on /tmp/beamshots/cast; sleep 7; remote remote-cast
+echo elsewhere > /tmp/beamshots/cast; sleep 3; remote remote-cast-elsewhere
+rm /tmp/beamshots/cast
 open beam://cast; sleep 5
 id=$(wid "Cast"); [[ -n $id ]] && screencapture -x -l"$id" "$out/cast.png"
 screencapture -x "$out/screen.png"

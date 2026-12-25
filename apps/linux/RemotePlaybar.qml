@@ -9,8 +9,10 @@ ColumnLayout {
   required property var remote   // the RemoteWindow it's in
   readonly property var strings: remote.strings
 
-  visible: remote.playing !== null
-  Layout.fillWidth: true
+  // Not while something else is known to be on here: another input, or a cast
+  readonly property bool shown: remote.playing !== null && remote.svc.contextual.mode !== "hdmi" && !(remote.svc.casting && remote.svc.cs.waiting !== true && remote.svc.castElsewhere === "")
+
+  visible: shown
   spacing: Style.space(2)
 
   Text {

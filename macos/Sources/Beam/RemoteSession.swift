@@ -53,6 +53,7 @@ final class RemoteSession: ObservableObject {
     private var search: LineProcess?
     private var youtube: LineProcess?
     private var linkRun = 0                 // the current video or link: older ones' ends are ignored
+    private var videoChange: UUID?          // while a video starts, the Store's word for it
     /// The TV's kind (beam status's backend), from the view: whether it has a YouTube app
     var tvKind = ""
     weak var store: Store?
@@ -429,9 +430,11 @@ final class RemoteSession: ObservableObject {
         search?.stop()
         ytResults = []
         ytStatus = "Searching in the TV's YouTube app…"
+        let change = store?.beginChange()
         Task {
             // Up to about 140 s: waking the TV, YouTube starting and settling
             let r = await Shell.run("beam", tvArgs(["youtube", "search", "--on-tv", "--stdin"]), timeout: 180, input: q + "\n")
+            if let change { store?.endChange(change) }
             // Its last line says how it went: shown, the viewer left YouTube, or not known
             let said = r.out.split(separator: "\n").last.map(String.init) ?? ""
             ytStatus = !r.ok ? r.reason
@@ -454,6 +457,8 @@ final class RemoteSession: ObservableObject {
         linkRun += 1
         let run = linkRun
         ytStatus = status
+        videoStarted()   // one that a newer video stops doesn't say that it ended
+        videoChange = store?.beginChange()
         let p = LineProcess(onLine: { [weak self] line in
             guard let self, run == self.linkRun else { return }
             if line.contains("turning it on") {
@@ -462,12 +467,18 @@ final class RemoteSession: ObservableObject {
                 self.ytStatus = "Waiting for YouTube on the TV: if it asks who's watching, pick an account"
             }
         }, onExit: { [weak self] code, reason in
+            self?.videoStarted()
             guard let self, run == self.linkRun else { return }
             self.ytStatus = code == 0 ? "" : (reason.isEmpty ? "Couldn't start the video" : reason)
         })
         youtube?.stop()
         youtube = p
         p.start("beam", tvArgs(["tv", "youtube", "--stdin"]), input: input + "\n")  // not in the arguments: see Shell.run
+    }
+
+    private func videoStarted() {
+        if let videoChange { store?.endChange(videoChange) }
+        videoChange = nil
     }
 
     /// A pasted link: a YouTube video in the TV's YouTube app (where the TV has one: tvKind),

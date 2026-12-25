@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -54,30 +53,27 @@ func TestRemoteOffersTheInputsWhileOneIsOn(t *testing.T) {
 		t.Helper()
 		return s.sees("remote", what, func(l looked) bool {
 			return len(l.Keys) > 0 && l.Keys[0].Width > 0 && slices.Contains(l.Buttons, "Netflix") &&
-				!slices.ContainsFunc([]string{"Inputs", "Game Console", "PC (nothing connected)"}, func(b string) bool { return slices.Contains(l.Buttons, b) != slices.Contains(buttons, b) })
+				l.key(inputsKey) == slices.Contains(buttons, "Inputs") &&
+				!slices.ContainsFunc([]string{"Game Console", "PC (nothing connected)"}, func(b string) bool { return slices.Contains(l.Buttons, b) != slices.Contains(buttons, b) })
 		})
 	}
 	before := with("no inputs with an older Rimokon")
 
 	on("living_room", "hdmi", "inputs")
-	if now := with("the inputs' button", "Inputs"); !reflect.DeepEqual(now.Keys, before.Keys) {
-		t.Errorf("the keys moved from\n%v to\n%v", before.Keys, now.Keys)
-	}
-	s.one("testPress", "remote", "Inputs")
-	if now := with("the inputs", "Inputs", "Game Console", "PC (nothing connected)"); !reflect.DeepEqual(now.Keys, before.Keys) {
-		t.Errorf("with the list, the keys moved from\n%v to\n%v", before.Keys, now.Keys)
-	}
+	with("the inputs' key", "Inputs").stays(t, "with the inputs' key", before)
+	s.one("testPress", "remote", inputsKey)
+	with("the inputs", "Inputs", "Game Console", "PC (nothing connected)").stays(t, "with the list", before)
 	s.one("testPress", "remote", "PC (nothing connected)")
 	with("the list closed by a choice", "Inputs")
 	requireCalls(t, s.smoke, "beam -t =living_room tv input --json", "beam -t =living_room tv input --exact HDMI_2")
 
 	// Pressed again, the list closes; what's on changes, it's gone, and a late answer doesn't bring it back
-	s.one("testPress", "remote", "Inputs")
+	s.one("testPress", "remote", inputsKey)
 	with("the inputs again", "Inputs", "Game Console", "PC (nothing connected)")
-	s.one("testPress", "remote", "Inputs")
+	s.one("testPress", "remote", inputsKey)
 	with("the list closed", "Inputs")
 	s.write("hold-inputs", "", 0600)
-	s.one("testPress", "remote", "Inputs")
+	s.one("testPress", "remote", inputsKey)
 	on("living_room", "youtube", "search_youtube")
 	with("no inputs under YouTube")
 	if err := os.Remove(filepath.Join(s.home, "hold-inputs")); err != nil {
@@ -86,18 +82,18 @@ func TestRemoteOffersTheInputsWhileOneIsOn(t *testing.T) {
 	time.Sleep(400 * time.Millisecond)
 	with("no late list")
 	on("living_room", "hdmi", "inputs")
-	with("the button alone, back on an input", "Inputs")
+	with("the key alone, back on an input", "Inputs")
 
 	// A TV that won't say has its own words shown
 	s.write("refuse-inputs", "", 0600)
-	s.one("testPress", "remote", "Inputs")
+	s.one("testPress", "remote", inputsKey)
 	s.sees("remote", "the TV's refusal", func(l looked) bool { return strings.Contains(strings.Join(l.Texts, "\n"), "the TV is busy") })
 	if err := os.Remove(filepath.Join(s.home, "refuse-inputs")); err != nil {
 		t.Fatal(err)
 	}
 
 	// Another TV: the list of the one before goes at once
-	s.one("testPress", "remote", "Inputs")
+	s.one("testPress", "remote", inputsKey)
 	with("the inputs once more", "Inputs", "Game Console", "PC (nothing connected)")
 	s.one("testPress", "remote", "den")
 	s.sees("remote", "the question", func(l looked) bool { return slices.Contains(l.Buttons, "Switch to den") })
