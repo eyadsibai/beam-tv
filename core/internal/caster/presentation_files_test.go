@@ -1,13 +1,17 @@
 package caster
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,7 +49,7 @@ func TestPhotoAlbumBounds(t *testing.T) {
 				f.Close()
 			}
 		}},
-		{"single-size", "20 MiB", func(t *testing.T, dir string) {
+		{"single-size", "40 MiB", func(t *testing.T, dir string) {
 			p := filepath.Join(dir, "a.png")
 			f, err := os.Create(p)
 			if err != nil {
@@ -56,7 +60,7 @@ func TestPhotoAlbumBounds(t *testing.T) {
 			}
 			f.Close()
 		}},
-		{"album-size", "200 MiB", func(t *testing.T, dir string) {
+		{"album-size", "400 MiB", func(t *testing.T, dir string) {
 			for i := 0; i < 11; i++ {
 				f, err := os.CreateTemp(dir, "p-*.png")
 				if err != nil {
@@ -178,5 +182,81 @@ func TestPresentationCastFreshStatusMustProveIdleOrOwner(t *testing.T) {
 	media, err := castPhotoMediaFrom(castv2.Payload{"type": "MEDIA_STATUS", "status": []any{}})
 	if err != nil || media.id != 0 || media.url != "" {
 		t.Fatalf("empty media report: %#v, %v", media, err)
+	}
+}
+
+// writePhotoJPEG writes a w by h JPEG, its left half red and its right half blue. With turned, it's marked
+// as a phone marks an upright photo: stored on its side, to be turned a quarter clockwise.
+func writePhotoJPEG(t *testing.T, path string, w, h int, turned bool) {
+	t.Helper()
+	img := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
+	red, blue := color.YCbCrModel.Convert(color.RGBA{R: 255, A: 255}).(color.YCbCr), color.YCbCrModel.Convert(color.RGBA{B: 255, A: 255}).(color.YCbCr)
+	for y := range h {
+		for x := range w {
+			c := red
+			if x >= w/2 {
+				c = blue
+			}
+			img.Y[img.YOffset(x, y)], img.Cb[img.COffset(x, y)], img.Cr[img.COffset(x, y)] = c.Y, c.Cb, c.Cr
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	data := b.Bytes()
+	if turned {
+		exif := "\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00"
+		data = slices.Concat(data[:2], []byte(exif), data[2:])
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Phones take photos of 24 and 50 megapixels, one of which would otherwise stop the whole album.
+func TestPhotoAlbumTakesPhonePhotos(t *testing.T) {
+	for _, size := range [][2]int{{5712, 4284}, {8160, 6144}} {
+		dir := t.TempDir()
+		writePhotoJPEG(t, filepath.Join(dir, "a.jpg"), size[0], size[1], false)
+		if pages, err := photoAlbum(t.Context(), dir, t.TempDir()); err != nil || len(pages) != 1 {
+			t.Errorf("%d by %d: %d pages, %v", size[0], size[1], len(pages), err)
+		}
+	}
+}
+
+// An upright phone photo is shown upright.
+func TestPhotoClipTurnsAPhonePhoto(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("needs ffmpeg")
+	}
+	dir, scratch := t.TempDir(), t.TempDir()
+	writePhotoJPEG(t, filepath.Join(dir, "a.jpg"), 640, 320, true)
+	pages, err := photoAlbum(t.Context(), dir, scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip, err := photoClip(t.Context(), scratch, pages[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", clip, "-frames:v", "1", "-f", "image2", "-c:v", "png", "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		where string
+		x, y  int
+		red   bool
+		blue  bool
+	}{{"top", 960, 200, true, false}, {"bottom", 960, 880, false, true}, {"side", 200, 540, false, false}} {
+		r, _, b, _ := img.At(c.x, c.y).RGBA()
+		if (r > 0x8000) != c.red || (b > 0x8000) != c.blue {
+			t.Errorf("%s: red %#x, blue %#x", c.where, r, b)
+		}
 	}
 }

@@ -22,9 +22,9 @@ import (
 
 const (
 	photoLimit  = 100
-	photoBytes  = 20 << 20
-	albumBytes  = 200 << 20
-	photoPixels = 24_000_000
+	photoBytes  = 40 << 20
+	albumBytes  = 400 << 20
+	photoPixels = 64_000_000 // a phone's 50 megapixels fit
 	photoSide   = 8192
 	clipBytes   = 16 << 20
 )
@@ -70,11 +70,11 @@ func photoAlbum(ctx context.Context, folder, scratch string) ([]string, error) {
 				return nil, fmt.Errorf("a presentation can contain at most %d photos", photoLimit)
 			}
 			if info.Size() > photoBytes {
-				return nil, errors.New("a photo exceeds the 20 MiB size limit")
+				return nil, errors.New("a photo exceeds the 40 MiB size limit")
 			}
 			recordedBytes += info.Size()
 			if recordedBytes > albumBytes {
-				return nil, errors.New("the photos exceed the 200 MiB album limit")
+				return nil, errors.New("the photos exceed the 400 MiB album limit")
 			}
 			photos = append(photos, photo{name, info})
 		}
@@ -106,7 +106,7 @@ func photoAlbum(ctx context.Context, folder, scratch string) ([]string, error) {
 		}
 		if info.Size() > photoBytes {
 			file.Close()
-			return nil, errors.New("a photo exceeds the 20 MiB size limit")
+			return nil, errors.New("a photo exceeds the 40 MiB size limit")
 		}
 		data, err := io.ReadAll(io.LimitReader(file, photoBytes+1))
 		closeErr := file.Close()
@@ -114,11 +114,11 @@ func photoAlbum(ctx context.Context, folder, scratch string) ([]string, error) {
 			return nil, errors.New("couldn't read a photo")
 		}
 		if len(data) > photoBytes {
-			return nil, errors.New("a photo exceeds the 20 MiB size limit")
+			return nil, errors.New("a photo exceeds the 40 MiB size limit")
 		}
 		total += len(data)
 		if total > albumBytes {
-			return nil, errors.New("the photos exceed the 200 MiB album limit")
+			return nil, errors.New("the photos exceed the 400 MiB album limit")
 		}
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil || format != "jpeg" && format != "png" {
@@ -129,7 +129,7 @@ func photoAlbum(ctx context.Context, folder, scratch string) ([]string, error) {
 			return nil, errors.New("a photo's format does not match its file extension")
 		}
 		if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > photoSide || cfg.Height > photoSide || cfg.Width > photoPixels/cfg.Height {
-			return nil, errors.New("a photo exceeds the 24 megapixel or 8192 pixel side limit")
+			return nil, errors.New("a photo exceeds the 64 megapixel or 8192 pixel side limit")
 		}
 		// Decode the bounded local bytes before any receiver is touched.
 		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {

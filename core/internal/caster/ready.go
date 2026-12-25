@@ -204,9 +204,6 @@ func (p *preparer) link(it item, l *found, target Target, resume int, encoder fu
 	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, page: l.page, uhd: r.UHD}
 }
 
-// fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
-// can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
-// adds the token: no other program's command line or environment ever holds it.
 // resolveLibrary checks a saved queue entry against the current server before
 // touching a renderer. Its return value belongs only to this playback attempt.
 func (p *preparer) resolveLibrary(ctx context.Context, it item, note func(string)) (*LibraryVideo, error) {
@@ -226,6 +223,9 @@ func (p *preparer) resolveLibrary(ctx context.Context, it item, note func(string
 	return p.library.Playable(ctx, it.Src)
 }
 
+// fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
+// can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
+// adds the token: no other program's command line or environment ever holds it.
 func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
 	found := it.resolved
 	if found == nil {
@@ -250,11 +250,11 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 			v.subs = srt
 		}
 	}
-	// A Cast device goes by the file's extension: the one its container's type has
 	if found.Resource != nil && found.TVURL != "" && !it.Transcode && resume == 0 && v.subs == "" && TVCanReach(found.TVURL) {
 		v.remote, v.mime = found.TVURL, found.MIME
 		return v, nil
 	}
+	// A Cast device goes by the file's extension: the one its container's type has
 	j := Job{Ext: extOf(found.MIME), Transcode: it.Transcode, Stream: found.Info == nil || !TVCanReach(found.TVURL)}
 	if found.Info != nil {
 		j.Info = *found.Info

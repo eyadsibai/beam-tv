@@ -124,6 +124,7 @@ func PresentPhotos(ctx context.Context, host string, useCast, lg bool, folder st
 			err = errors.Join(err, errors.New("couldn't remove presentation files"))
 		}
 	}()
+	fmt.Fprintln(out, "Checking the photos…") // a large album takes a while
 	pages, err := photoAlbum(ctx, folder, scratch)
 	if err != nil {
 		return err
