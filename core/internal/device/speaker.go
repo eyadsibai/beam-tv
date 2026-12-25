@@ -26,6 +26,12 @@ type SpeakerConfig struct {
 // Field is one of the k=v fields, "" when it isn't set.
 func (c SpeakerConfig) Field(k string) string { return c.Fields[k] }
 
+// ActivityEndpoint binds undo to the currently answering speaker. The
+// identity must distinguish a replacement under the same room name.
+type ActivityEndpoint interface {
+	ActivityIdentity(context.Context) (string, error)
+}
+
 // SpeakerAudioOutput resolves a speaker's actual output before a multi-step
 // operation. The returned speaker keeps that destination (e.g. HEOS PID)
 // for every subsequent write and read.
@@ -115,6 +121,8 @@ type SpeakerKind struct {
 	// Knock is whether a receiver that gives no id takes a connection at the config's Host: it's known by its MAC
 	// address alone then (follow.Known). It's the driver's to do where one takes a single connection at a time.
 	Knock func(ctx context.Context, c SpeakerConfig) bool
+	// ActivityAudio reports absolute levels and explicit mute on a single named output.
+	ActivityAudio bool
 	// Transport: Rimokon plays, pauses and stops it itself (SonosCommander).
 	Transport bool
 }

@@ -89,6 +89,8 @@ type Kind struct {
 	WakeOnLAN bool
 	// DirectedWake first asks the TV over its existing control channel, before any LAN fallback.
 	DirectedWake bool
+	// Activities covers app, input and audio readback in the reversible scene runner.
+	Activities bool
 
 	// Ports are those it's controlled on, the main one first: one that takes a connection is a TV
 	// that's on. With none, whether it answers is only seen when it's cast to.

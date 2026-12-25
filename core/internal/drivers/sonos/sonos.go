@@ -6,6 +6,7 @@ package sonos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -18,7 +19,7 @@ import (
 )
 
 func init() {
-	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, Transport: true})
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, ActivityAudio: true, Transport: true})
 }
 
 const defaultPort = 1400 // UPnP
@@ -65,6 +66,19 @@ func New(c device.SpeakerConfig) (device.Speaker, error) {
 }
 
 func (s *Speaker) Info() device.Info { return s.info }
+
+// ActivityIdentity deliberately identifies this physical endpoint rather
+// than the transport group's current coordinator.
+func (s *Speaker) ActivityIdentity(ctx context.Context) (string, error) {
+	uid, err := s.uid(ctx)
+	if err != nil {
+		return "", err
+	}
+	if uid == "" {
+		return "", errors.New("the speaker did not confirm its ID")
+	}
+	return strconv.Itoa(s.port) + "/" + uid, nil
+}
 
 // master is the arguments of a RenderingControl action on the speaker's own volume.
 func master(more ...arg) []arg {
