@@ -476,10 +476,10 @@ func (d *Driver) youtubeTVOn(ctx context.Context, host string, foreground bool) 
 		return false, ""
 	}
 	power, app := peekPower(ctx, d.conf, host, d.port, foreground)
-	switch power {
-	case "Active", "Screen Off":
+	switch {
+	case powerOn(power):
 		return true, app
-	case "": // it won't say (no key used lately: DIAL needs none): ask DIAL again before waking
+	case power == "": // it won't say (no key used lately: DIAL needs none): ask DIAL again before waking
 		for i := 0; i < dialRetries; i++ {
 			if sleepCtx(ctx, dialRetryWait) != nil {
 				break
@@ -514,7 +514,12 @@ func (d *Driver) wokenUp(ctx context.Context, host string, foreground bool) bool
 		return false
 	}
 	power, _ := peekPower(ctx, d.conf, host, d.port, false)
-	return power == "Active" || power == "Screen Off"
+	return powerOn(power)
+}
+
+// powerOn is whether an LG is on in this power state: with its panel dark (#131) or its screen saver up too.
+func powerOn(power string) bool {
+	return power == "Active" || power == "Screen Off" || power == "Screen Saver"
 }
 
 // wakeWait is how long a TV that's woken has to answer, asked wakeEvery (tests change them).

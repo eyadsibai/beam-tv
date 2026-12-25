@@ -77,7 +77,7 @@ func TestPipeWakesOnOpenByTheFirstStateAlone(t *testing.T) {
 	for _, tc := range []struct {
 		first string
 		wakes int
-	}{{"Active Standby", 1}, {"Suspend", 1}, {"Active", 0}, {"Screen Off", 0}} {
+	}{{"Active Standby", 1}, {"Suspend", 1}, {"Active", 0}, {"Screen Off", 0}, {"Screen Saver", 0}} {
 		t.Run(tc.first, func(t *testing.T) {
 			noPeriodicPointerPing(t, time.Hour)
 			pointer, _ := pointerPeer(t)
