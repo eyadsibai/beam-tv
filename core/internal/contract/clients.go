@@ -44,7 +44,7 @@ var ClientLinks = []ClientLink{
 	{"http://[::1", false, true, false, true, true},
 	{"https://a b", false, false, false, false, true},
 	{"https://example.com/a b", false, false, true, false, true},
-	{"https://a.example\nhttps://b.example", false, false, true, false, true},
+	{"https://a.example\nhttps://b.example", false, false, true, false, false},
 	{"https://a.example\u2028b", false, false, false, false, true},
 	{"https://a.example/\x01", false, true, true, false, true},
 	{"http://x\uff0fy/", false, true, false, true, true}, // a slash's look-alike

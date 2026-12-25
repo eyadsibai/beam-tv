@@ -372,6 +372,26 @@ func (h *home) connectCalls() [][]string {
 
 func (h *home) shell(cmd string) []string { return []string{"-s", h.serial(), "shell", cmd} }
 
+// wantTyped is that adb typed this, and that its arguments had none of it: any program can read those.
+func (h *home) wantTyped(texts ...string) {
+	h.t.Helper()
+	var got, want []string
+	for _, l := range h.adbLines("script") {
+		var script []string
+		must(h.t, json.Unmarshal([]byte(l), &script))
+		got = append(got, script...)
+	}
+	calls := h.connectCalls()
+	for _, text := range texts {
+		want = append(want, "input text "+text+" </dev/null; exit $?\n")
+		calls = append(calls, h.shell("sh"))
+	}
+	if !slices.Equal(got, want) {
+		h.t.Errorf("the TV's shell was given %q, want %q", got, want)
+	}
+	h.wantADB(calls...)
+}
+
 // adbLines are the lines the adb stub has written to one of its files so far: one it's still
 // writing (the file made, its line not yet all there) isn't one yet.
 func (h *home) adbLines(name string) []string {

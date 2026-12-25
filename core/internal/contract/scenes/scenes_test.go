@@ -19,13 +19,14 @@ func TestMain(m *testing.M) { contract.Main(m, nil) }
 const tvs = "  box            dlna       127.0.0.9\n  kitchen        chromecast 127.0.0.10\n"
 
 // newHome is a home with two TVs, box (the current one) and kitchen, two speakers, and a cast
-// that notes each run in the file runs: "cast [<tv> <kind> <host> <speaker>] <args>". It prints
-// a line on stdout and one on stderr, and exits $STUB_EXIT.
+// that notes each run in the file runs: "cast [<tv> <kind> <host> <speaker>] <args>", with what came on
+// its stdin in <>. It prints a line on stdout and one on stderr, and exits $STUB_EXIT.
 func newHome(t *testing.T) *contract.Home {
 	t.Helper()
 	t.Parallel()
 	h := contract.New(t)
-	h.Stub("cast", `echo "cast [$BEAM_TV $BEAM_TV_KIND $BEAM_TV_HOST $BEAM_SPEAKER] $*" >>'`+h.Path("runs")+`'
+	h.Stub("cast", `in=; for a; do [ "$a" = --stdin ] && in=$(cat); done; in=${in:+ <$in>}
+echo "cast [$BEAM_TV $BEAM_TV_KIND $BEAM_TV_HOST $BEAM_SPEAKER] $*$in" >>'`+h.Path("runs")+`'
 echo "out of cast"; echo "err of cast" >&2; exit "${STUB_EXIT:-0}"`)
 	h.ConfigTOML("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '127.0.0.9'\n[tv.kitchen]\nkind = 'chromecast'\nhost = '127.0.0.10'\n[speaker.arc]\nkind = 'sonos'\nhost = '127.0.0.11'\n[speaker.den]\nkind = 'sonos'\nhost = '127.0.0.12'\n")
 	return h

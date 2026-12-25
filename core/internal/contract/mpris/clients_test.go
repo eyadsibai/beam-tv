@@ -12,8 +12,8 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 )
 
-// The links that every client is given, as a desktop's player gives them. What's taken is one word of rimokon
-// cast's command line, whatever is in it; the log has none of it.
+// The links that every client is given, as a desktop's player gives them. What's taken goes on cast's stdin, and
+// neither its command line nor the log has any of it.
 func TestOpenUri_TheLinksThatEveryClientIsGiven(t *testing.T) {
 	d := newDesk(t, dlnaTV)
 	d.stubCast()
@@ -30,7 +30,7 @@ func TestOpenUri_TheLinksThatEveryClientIsGiven(t *testing.T) {
 		if file, ok := strings.CutPrefix(target, "file://"); ok {
 			target, _ = url.PathUnescape(file)
 		}
-		want = append(want, strings.Split("play\t"+target, "\n")...)
+		want = append(want, "play\t--stdin\t<"+target+">")
 	}
 	slices.Sort(want)
 	for end := time.Now().Add(20 * time.Second); len(d.castRuns()) < len(want) && time.Now().Before(end); {

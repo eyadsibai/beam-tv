@@ -2,11 +2,13 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -284,6 +286,59 @@ func pastOptions(words []string) []string {
 	return words
 }
 
+// A scene's line may have a link with a token in it, or a text to type. Any program on the computer can read a
+// command line, so the rimokon that runs the line has its words from its environment, which only the user's
+// own programs can.
+const (
+	sceneLineArg  = "--scene-line"
+	sceneWordsEnv = "BEAM_SCENE_WORDS" // JSON, each word in base64: a file's name can be any bytes
+)
+
+// ofScene is whether this program's words are a scene's line (SceneWords).
+var ofScene bool
+
+// SceneWords are the words this program runs: args, or those of a scene's line. The variable goes, so that
+// nothing that's run from here has it.
+func SceneWords(args []string) []string {
+	private := os.Getenv(sceneWordsEnv)
+	os.Unsetenv(sceneWordsEnv)
+	var words [][]byte
+	if len(args) != 1 || args[0] != sceneLineArg || json.Unmarshal([]byte(private), &words) != nil {
+		return args
+	}
+	ofScene, args = true, nil
+	for _, w := range words {
+		args = append(args, string(w))
+	}
+	return args
+}
+
+// webAddress is what cast takes for a link.
+var webAddress = regexp.MustCompile(`(?i)^https?://`)
+
+// linksOnStdin is what cast play or add is run with in a scene: from the first link on, what's to play goes on
+// its stdin, a line each. What's before it stays, so that the order does.
+func linksOnStdin(args []string) (rest []string, input string) {
+	var lines strings.Builder
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--stdin" || a == "--library":
+			return args, ""
+		case a == "--to" && i+1 < len(args):
+			i++
+			rest = append(rest, a, args[i])
+		case strings.HasPrefix(a, "--") || lines.Len() == 0 && !webAddress.MatchString(a):
+			rest = append(rest, a)
+		default:
+			lines.WriteString(a + "\n")
+		}
+	}
+	if lines.Len() == 0 {
+		return args, ""
+	}
+	return append(rest, "--stdin"), lines.String()
+}
+
 // sceneLine runs a scene's line, as a run of beam of its own, and returns its exit code. The
 // bash beam ran the lines for the scene's TV in itself, and the others as their own runs: here
 // each is its own, and those for the scene's TV are told it (BEAM_TV), and which TV the scene
@@ -294,8 +349,16 @@ func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict
 	if exe == "" {
 		return b.die("can't run rimokon for the scene's line: executable not found")
 	}
-	cmd := exec.Command(exe, words...)
-	drop := []string{"BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES"}
+	var bytes [][]byte
+	for _, w := range words {
+		bytes = append(bytes, []byte(w))
+	}
+	private, err := json.Marshal(bytes)
+	if err != nil {
+		return b.die(fmt.Sprintf("can't run rimokon for the scene's line: %v", err))
+	}
+	cmd := exec.Command(exe, sceneLineArg)
+	drop := []string{"BEAM_SCENE_TV", "BEAM_TV", "BEAM_SCENES", sceneWordsEnv}
 	if b.wantSp != "" {
 		drop = append(drop, "BEAM_SPEAKER", "BEAM_SONOS")
 	}
@@ -314,7 +377,7 @@ func (b *beam) sceneLine(scene string, words []string, own bool, tv *config.Dict
 	if !own {
 		cmd.Env = append(cmd.Env, "BEAM_SCENE_TV="+b.wantTV)
 	}
-	cmd.Env = append(cmd.Env, "BEAM_SCENES="+strings.Join(append(slices.Clone(b.scenes), scene), "\n"))
+	cmd.Env = append(cmd.Env, sceneWordsEnv+"="+string(private), "BEAM_SCENES="+strings.Join(append(slices.Clone(b.scenes), scene), "\n"))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, b.stdout, b.stderr
 	if ll, ok := b.stderr.(*rimokonlog.LastLine); ok { // its own stderr, a terminal's, not a pipe
 		cmd.Stderr = ll.W
