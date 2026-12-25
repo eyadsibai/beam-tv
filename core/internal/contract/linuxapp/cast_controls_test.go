@@ -19,6 +19,7 @@ import (
 // how many switches and boxes to type in, and the remote's keys and groups of keys.
 type looked struct {
 	Texts, Buttons  []string
+	Tips            []string // of the buttons, as many: one without words has only that
 	Switches, Boxes int
 	Bars            []float64
 	Keys, Groups    []struct{ Width, Height, Radius, X, Y float64 } // where they are, in the window
@@ -95,19 +96,18 @@ func (s *smoke) withLook() {
       return all
     }
     function testLook(surface: string): string {
-      let name = item => item.text || (item.tooltipText ? "tip: " + item.tooltipText : "") // a button without words goes by its tooltip
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
       let shape = function(item, round) {
         let at = item.mapToItem(null, 0, 0)
         return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y }
       }
-      let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
+      let found = { texts: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
         else if (item.checked !== undefined && item.toggled !== undefined) found.switches++
         else if (item.placeholderText !== undefined) found.boxes++
-        else if (item.iconText !== undefined) found.buttons.push(name(item))
+        else if (item.iconText !== undefined) { found.buttons.push(item.text || ""); found.tips.push(item.tooltipText || "") }
         else if (isKey(item)) found.keys.push(shape(item, children.find(c => c.radius !== undefined)))
         else if (item.radius !== undefined && children.some(row => Array.from(row.children).some(isKey))) found.groups.push(shape(item, item))
         else if (typeof item.text === "string" && item.font !== undefined) found.texts.push(item.text)
@@ -121,8 +121,7 @@ func (s *smoke) withLook() {
       return boxes.length
     }
     function testPress(surface: string, words: string): int {
-      let name = item => item.text || (item.tooltipText ? "tip: " + item.tooltipText : "")
-      let named = testAll(surface).filter(item => item.iconText !== undefined && name(item) === words)
+      let named = testAll(surface).filter(item => item.iconText !== undefined && (item.text === words || !item.text && item.tooltipText === words))
       named.forEach(item => item.clicked())
       return named.length
     }
@@ -388,7 +387,7 @@ func TestSeekBarsTimeFollowsTheVideoAgain(t *testing.T) {
 // such button.
 func TestAVideoCanBeStartedOver(t *testing.T) {
 	en := appWords(t, "en")
-	word := func(key string) string { return "tip: " + en["cast.tip."+key].(string) }
+	word := func(key string) string { return en["cast.tip."+key].(string) }
 	resume := strings.Replace(word("resumeAt"), "%1", "41:10", 1)
 	for _, c := range []struct {
 		position int
@@ -410,14 +409,14 @@ func TestAVideoCanBeStartedOver(t *testing.T) {
 			})
 			s.sees("cast", "the video", func(l looked) bool { return l.text("Holiday") })
 			s.one("testLeaveBox", "cast")
-			l := s.sees("cast", "the video's buttons", func(l looked) bool { return slices.Contains(l.Buttons, c.has[0]) })
+			l := s.sees("cast", "the video's buttons", func(l looked) bool { return slices.Contains(l.Tips, c.has[0]) })
 			for _, b := range c.has {
-				if !slices.Contains(l.Buttons, b) {
-					t.Errorf("no button %q; it has %q", b, l.Buttons)
+				if !slices.Contains(l.Tips, b) {
+					t.Errorf("no button %q; it has %q", b, l.Tips)
 				}
 			}
 			for _, b := range c.not {
-				if slices.Contains(l.Buttons, b) {
+				if slices.Contains(l.Tips, b) {
 					t.Errorf("it has the button %q", b)
 				}
 			}
