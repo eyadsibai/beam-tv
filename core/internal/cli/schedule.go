@@ -294,7 +294,7 @@ func targetOf(d *config.Dict, sel schedule.Selection) schedule.Target {
 		if mac == "" {
 			mac = follow.MACOf(identity.Kind, sel.Name, identity.Host)
 		}
-		if identity.Kind != "cec" && mac != "" {
+		if !device.About(identity.Kind).NoNetwork && mac != "" {
 			target.MACRevision = digest(identity.Kind, mac)
 		}
 	}
@@ -311,7 +311,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 		return schedule.Action{}, errors.New("choose an exact saved TV or speaker with -t =NAME or -s =NAME")
 	}
 	kind, host := d.Value("kind"), d.Value("host")
-	if host == "" || strings.ContainsFunc(host, unicode.IsControl) || kind == "cec" && host == "auto" {
+	if host == "" || strings.ContainsFunc(host, unicode.IsControl) || device.About(kind).NoNetwork && host == "auto" {
 		return schedule.Action{}, errors.New("the scheduled device needs a saved address or explicit CEC adapter")
 	}
 	if sel.Type == "tv" && !device.Has(kind) || sel.Type == "speaker" && !device.HasSpeaker(kind) {
@@ -328,7 +328,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 	invalid := errors.New("unsupported scheduled action; see rimokon help schedule")
 	switch a.Command {
 	case "on", "off":
-		if sel.Type != "tv" || kind == "dlna" || kind == "chromecast" || len(arg) != 0 {
+		if sel.Type != "tv" || !device.About(kind).Remote || len(arg) != 0 {
 			return schedule.Action{}, invalid
 		}
 	case "mute", "unmute":
@@ -336,7 +336,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 			return schedule.Action{}, invalid
 		}
 	case "play", "pause", "stop":
-		if sel.Type != "tv" || kind == "dlna" || len(arg) != 0 {
+		if sel.Type != "tv" || !device.About(kind).MediaKeys || len(arg) != 0 {
 			return schedule.Action{}, invalid
 		}
 	case "vol", "volume":
@@ -361,7 +361,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 			a.Level = secs
 		}
 	case "app":
-		if sel.Type != "tv" || len(arg) == 0 || kind != "lg" && kind != "samsung" && kind != "androidtv" {
+		if sel.Type != "tv" || len(arg) == 0 || !device.About(kind).OpensApps {
 			return schedule.Action{}, invalid
 		}
 		app := apps.Find(strings.Join(arg, " "))
@@ -701,7 +701,7 @@ func runScheduleAction(ctx context.Context, d *config.Dict, a schedule.Action) e
 			_, err := p.TurnOffPaired(ctx)
 			return err
 		}
-		if cfg.Kind == "cec" {
+		if device.About(cfg.Kind).NoNetwork { // nothing to pair with first
 			if p, ok := drv.(device.PowerOff); ok {
 				_, err := p.TurnOff(ctx)
 				return err
@@ -741,10 +741,9 @@ func waitScheduledTV(ctx context.Context, drv device.Driver, wait time.Duration)
 		}
 		s, err := drv.Connect(ctx, device.PairNever)
 		if err == nil {
-			// CEC and DLNA construct lazy sessions without contacting the TV.
-			// Other drivers already require a receiver's reply when connecting.
-			switch drv.Info().Kind {
-			case "cec", "dlna":
+			// HDMI-CEC's and DLNA's sessions are made without contacting the TV: they have no port to
+			// connect to. Other drivers already require a receiver's reply when connecting.
+			if len(device.About(drv.Info().Kind).Ports) == 0 {
 				_, err = s.Status(ctx)
 			}
 			s.Close()
@@ -771,8 +770,9 @@ func scheduledApp(ctx context.Context, session device.Session, kind, name string
 		}
 		return session.Launch(ctx, a, nil)
 	}
-	if kind == "androidtv" {
-		return session.Launch(ctx, device.App{ID: app.AndroidTV, Name: app.Label}, nil)
+	about, ids := device.About(kind), app.IDs(kind)
+	if about.OpensApps && !about.ListsApps && len(ids) > 0 {
+		return session.Launch(ctx, device.App{ID: ids[0], Name: app.Label}, nil)
 	}
 	installed, err := session.Apps(ctx)
 	if err != nil {

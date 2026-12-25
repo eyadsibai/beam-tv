@@ -99,6 +99,8 @@ type SpeakerKind struct {
 	// doesn't answer. Nil is a kind that has nothing of the sort.
 	ID     func(ctx context.Context, c SpeakerConfig) (id string, said bool)
 	Search string // the UPnP device type it answers a search for
+	// Transport: Rimokon plays, pauses and stops it itself (SonosCommander).
+	Transport bool
 }
 
 var speakers = newRegistry[SpeakerKind]("speaker drivers")

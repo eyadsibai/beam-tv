@@ -1,4 +1,4 @@
-#; `pair.Paired(kind, tv)` says whether they are there | `config.AddressVariable`, `config.OtherAddress` | the variable that gives a kind of TV another address for one command (`LGTV_HOST`, ...), and what it says: a new kind's goes in that table Adding a driver to the Go beam
+# Adding a driver to the Go beam
 
 A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cast`, ...) inside the one Go `beam`. This page says how to add one. Read [docs/go-redesign.md](../docs/go-redesign.md) first for why the code is shaped this way. Read `internal/drivers/lg` for a complete example.
 
@@ -11,14 +11,20 @@ The [v0.12 remote design](../docs/design/remote-controls.md#a-small-shared-contr
 `internal/drivers/<kind>/`, registered from `init`:
 
 ```go
-func init() { device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001}) }
+func init() {
+	device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001,
+		Name: "Samsung", SetupWords: "Samsung: full control", Key: tokenKey,
+		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, YouTube: true})
+}
 
 func New(c device.Config) device.Driver { ... } // c: kind, host and fields from [tv.<name>]
 ```
 
-`device.Kind` is what Rimokon has to know of the kind without opening a TV: facts that are the same for each TV of the kind. `device.About(kind)` reads them. What takes the open TV, or its settings, is an interface (section 2). `internal/drivers/kinds_test.go` holds the facts against what the driver does.
+`device.Kind` is what Rimokon has to know of the kind without opening a TV: facts that are the same for each TV of the kind. `device.About(kind)` reads them. What takes the open TV, or its settings, is an interface (section 2). A yes or no there (`Alerts`, `YouTube`, `QuickPipe`, ...) says that the driver or its session has the interface, for the commands that have to know before there is one: set it with the interface. One that's left out means "no", so a kind that doesn't say `Remote` is something to cast to, and no more. `Key` or `SharedKeys` names what pairing leaves on this computer (`device.Paired`). `internal/drivers/kinds_test.go` holds the facts against what the driver does.
 
 `cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it, and the kind to `OwnKinds` and `TVKinds` in `shared/config`. A test that asks about a kind has to import its driver: `About` stops it otherwise.
+
+No other code asks which kind a TV is: it asks `device.About(kind)` what it can do. The few places that still name one are listed with their reasons in `internal/ci/kind_names_test.go`, which fails for a new one.
 
 Build only on what's shared, and add to `shared/` whatever a second driver would also need:
 
@@ -33,6 +39,7 @@ Build only on what's shared, and add to `shared/` whatever a second driver would
 | `shared/wol`, `shared/discover` | Wake-on-LAN, and BEAM_NO_DISCOVERY's switch: `discover.Off()` turns off mDNS (`discover.MDNS`) and any search for a device Beam wasn't given the address of; `discover.Allowed(addr)` gates broadcasts (`wol.Send` sends only to loopback when it's off). Neither gates a unicast connection to an address that's set up: the driver's own WebSocket and REST, `dlna`'s SSDP and SOAP. A driver that adds a search or a broadcast must check them itself |
 | `shared/follow` | finds a device whose address changed. `Way.Use` for one that proves who it is while connecting (LG, Samsung, Android TV); `Known` for one that only gives an id: it's followed when the id and the MAC address both match, and `Known.Where` is asked before anything is sent. Status passes `look` false: it never searches |
 | `shared/pair`, `config.WritePrivate` | `pair.Path(kind, tv, what)` for keys and tokens, written 0600 |
+| `config.AddressVariable`, `config.OtherAddress` | the variable that gives a kind of TV another address for one command (`LGTV_HOST`, ...), and what it says: a new kind's goes in that table |
 | `shared/connect`, `shared/previous`, `shared/image` | staggered connect, the "what was on before" store, screenshots |
 | `shared/youtube` | pasted YouTube links (`ParseID`, `Start`, tvcommon's rules), the `yt-dlp` search, and YouTube's lounge: `PlayOn(screen, ...)` tells the app with that screen id what to play, until it says it plays (LG); `PlayOnce(screen, vid)` tells it once, as casttube did (Google Cast). Finding the screen id is the driver's (LG: DIAL; Google Cast: MDX) |
 | `shared/urlopen` | HTTP as the Python tools' `urllib.request.urlopen`: its error words (`HTTP Error 404: Not Found`, `<urlopen error ...>`), a per-operation timeout, never the link in an error (`Scrub`), and urllib's redirects (a POST isn't sent again on a 307 or 308), except that a request with a query, a body or a header of its own is never followed to another scheme, host or port |
@@ -123,7 +130,7 @@ A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets i
 
 ```go
 func init() {
-	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search})
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, Transport: true})
 }
 
 func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]

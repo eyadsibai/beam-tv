@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search})
+	device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: Search, Transport: true})
 }
 
 const defaultPort = 1400 // UPnP
