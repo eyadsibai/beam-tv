@@ -99,7 +99,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var v *Sent
 	if len(parts) > 1 {
 		v = s.find(parts[1])
-		if v != nil && len(v.only) > 0 && !slices.Contains(v.only, from) {
+		if v != nil && len(v.only) > 0 && !thisComputer(from) && !slices.Contains(v.only, from) {
 			webserve.Error(w, r, 403, "")
 			return
 		}

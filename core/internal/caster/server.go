@@ -77,13 +77,15 @@ func (s *Server) find(token string) *Sent {
 
 // admits says whether an address may ask for anything: a TV that's been let in, or this computer.
 func (s *Server) admits(ip string) bool {
-	if ip == "127.0.0.1" || ip == "::1" {
+	if thisComputer(ip) {
 		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.tvs[ip] > 0
 }
+
+func thisComputer(ip string) bool { return ip == "127.0.0.1" || ip == "::1" }
 
 // plainIP is an address as a connection's is written: an IPv4 one never as IPv6, and no zone.
 func plainIP(s string) string {
