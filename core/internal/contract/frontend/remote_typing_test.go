@@ -11,6 +11,7 @@ import (
 // with a recorder in place of the pipe. No commands are sent to any device.
 func TestRemoteTypingPipeRecovery(t *testing.T) {
 	source := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteWindow.qml")...)
+	typing := readLinkSource(t, append(append([]string{}, linkServicePath[:len(linkServicePath)-1]...), "RemoteTyping.qml")...)
 	block := func(text, start, end string) string {
 		t.Helper()
 		at := strings.Index(text, start)
@@ -28,11 +29,11 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	field := block(source, "            id: typeBox", "\n          }")
 	var functions strings.Builder
 	// Include the implementation functions, not equivalents in the fixture.
-	for _, name := range []string{"send", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "playLink", "searchOnTv", "rebind", "endHold"} {
-		start := "  function " + name + "("
-		if strings.Contains(source, start) {
-			functions.WriteString(block(source, start, "\n  }") + "\n")
-		}
+	for _, name := range []string{"send", "playLink", "searchOnTv", "rebind", "endHold"} {
+		functions.WriteString(block(source, "  function "+name+"(", "\n  }") + "\n")
+	}
+	for _, name := range []string{"hear", "sendTyping", "syncText", "invalidateTyping", "startFreshTyping", "fieldCleared", "pipeEnded", "changeTv"} {
+		functions.WriteString(block(typing, "  function "+name+"(", "\n  }") + "\n")
 	}
 	canSearch := block(source, "readonly property bool canSearchOnTv: ", "\n")
 	functions.WriteString("Object.defineProperty(globalThis, \"canSearchOnTv\", {get: () => (" +
@@ -44,7 +45,7 @@ func TestRemoteTypingPipeRecovery(t *testing.T) {
 	functions.WriteString("function acceptText() " + strings.TrimPrefix(block(field, "onAccepted: {", "\n            }"), "onAccepted: ") + "\n")
 	functions.WriteString("var textKey = " + strings.TrimPrefix(block(field, "Keys.onPressed: function(event)", "\n            }"), "Keys.onPressed: ") + "\n")
 	const mock = `
-var win = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false;
+var win = globalThis, typing = globalThis, remote = globalThis, connected = false, visible = true, live = true, rebinding = false, everConnected = false;
 var tvKeyboard = false, tvGrid = "", tvInfo = true, gridLeft = 0, gridError = "";
 var error = "", keyError = "", pipeErrors = "", playing = null, restarting = false;
 var backspaceDeletes = false, sentText = "", typingUncertain = false, typingSent = false;
@@ -56,6 +57,7 @@ var pipe = {running: false, forTarget:"den", write(line) { lines.push(line.trimE
 var command = ["beam", "tv", "pipe"], svc = {target:"den", canControlTV: true, observed:[], applyTvVolume(level, muted) {this.observed.push([this.target,level,muted]);}, beam(args) {return ["beam", "-t", "den"].concat(args);}, clearBarVolume() {}, logFailure() {}}, strings = {t(x) {return x;}};
 var reconnect = {restart() {}, stop() {}}, autoWake = () => {}, leaveTextBox = () => {};
 var typeBox = {get text() {return draft;}, set text(v) { if (draft !== v) { draft = v; syncText(v); } }, forceActiveFocus() {}};
+var child = pipe, box = typeBox;
 Object.defineProperties(globalThis, {
   running: {get: () => pipe.running}, text: {get: () => draft, set: v => {typeBox.text = v;}},
   typed: {get: () => draft.trim()}, typedIsLink: {get: () => /^https?:\/\/\S+$/i.test(draft.trim())},

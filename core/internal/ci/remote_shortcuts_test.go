@@ -36,7 +36,7 @@ func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
               iconText: "\u{F0625}"`,
 		`function toggleHelp() {
     leaveTextBox()
-    backspaceDeletes = false
+    typing.backspaceDeletes = false
     helpShown = !helpShown
   }`,
 	)

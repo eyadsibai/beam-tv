@@ -134,7 +134,6 @@ FloatingWindow {
 
   property bool connected: false
   onConnectedChanged: if (!connected) endHold()
-  property bool tvKeyboard: false
   // The TV-specific Info command is available on i only if the pipe reports support.
   // The on-screen Info button opens keyboard shortcuts for every TV.
   property bool tvInfo: true
@@ -142,18 +141,8 @@ FloatingWindow {
   property string keyError: ""
   property string pipeErrors: ""   // all it said there, for when it ends
   Timer { id: keyErrorClear; interval: 5000; onTriggered: win.keyError = "" }
-  property string tvGrid: ""      // "Prime Video" or "Shahid" while that app is on screen
-  property string gridError: ""
-  property int gridLeft: 0        // keystrokes still being walked on the app's letters
-  // Just after leaving the box with Enter or for the touchpad, Backspace still
-  // deletes letters (fixing a typo shouldn't send the TV Back out of its search);
-  // using the remote, or the touchpad, makes it Back again.
-  property bool backspaceDeletes: false
-  readonly property bool typingToGrid: tvGrid !== "" && !tvKeyboard
   property string error: ""
-  property string sentText: ""   // optimistic baseline for this pipe's edits
-  property bool typingSent: false // even deleting all text may have left a queued edit
-  property bool typingUncertain: false
+  readonly property RemoteTyping typing: RemoteTyping { remote: win; child: pipe; box: typeBox }
   // With the touchpad on (c), plain mouse movement over it moves the TV's
   // pointer; no button needs holding. Off, it moves only while dragging.
   property bool padOn: false
@@ -242,7 +231,7 @@ FloatingWindow {
   function playLink(add) {
     if (!typedIsLink) return
     playLinkText(typed, add)
-    fieldCleared()
+    typing.fieldCleared()
     typeBox.text = ""
   }
   // The cast search's box: a link pasted there plays too, rather than matching no video
@@ -287,12 +276,12 @@ FloatingWindow {
   }
   // Shift+Enter (or the button): the TV's own YouTube app searches, and its results fill
   // the TV's screen. The remote goes back to its keys, so the arrows pick one there.
-  readonly property bool canSearchOnTv: searchesOnTv && typed !== "" && !typedIsLink && !tvKeyboard && !typingToGrid && !typingUncertain
+  readonly property bool canSearchOnTv: searchesOnTv && typed !== "" && !typedIsLink && !typing.tvKeyboard && !typing.typingToGrid && !typing.typingUncertain
   function searchOnTv() {
     if (!canSearchOnTv || !svc.canControlTV) return
     var q = typed
     closeYouTube()
-    fieldCleared()
+    typing.fieldCleared()
     typeBox.text = ""
     ytFailed = false
     ytStatus = strings.t("remote.yt.searchingOnTv")
@@ -361,7 +350,7 @@ FloatingWindow {
   }
   function toggleHelp() {
     leaveTextBox()
-    backspaceDeletes = false
+    typing.backspaceDeletes = false
     helpShown = !helpShown
   }
   function closeYouTube() {
@@ -564,64 +553,6 @@ FloatingWindow {
     send("seek " + secs)
   }
 
-  // The pipe has no per-edit receipt. Losing it may leave any prefix of the
-  // optimistic edits on the TV, even when sentText is now empty.
-  function invalidateTyping() {
-    if (typingSent || sentText !== "") typingUncertain = true
-    typingSent = false
-    sentText = ""
-  }
-
-  // The user has checked and cleared the TV field. Drop the local draft while
-  // incremental edits are still frozen; a fresh session starts from empty.
-  function startFreshTyping() {
-    if (!typingUncertain || !connected || !pipe.running) return
-    sentText = ""
-    typingSent = false
-    typeBox.text = ""
-    backspaceDeletes = false
-    typingUncertain = false
-    typeBox.forceActiveFocus()
-  }
-
-  // The TV's field is known empty (Enter, a search, a played link): a later
-  // disconnect leaves nothing on it to check.
-  function fieldCleared() {
-    sentText = ""
-    typingSent = false
-  }
-
-  function sendTyping(line) {
-    if (typingUncertain || !connected || !pipe.running || rebinding || !svc.canControlTV) return false
-    typingSent = true
-    send(line)
-    // A write can end the process before the rest of a replacement is sent.
-    if (typingUncertain || !connected || !pipe.running || rebinding || !svc.canControlTV) {
-      invalidateTyping()
-      return false
-    }
-    return true
-  }
-
-  // Type the difference between this pipe's optimistic baseline and the box.
-  function syncText(now) {
-    if (/^https?:\/\/\S+$/i.test(now.trim())) now = ""  // a link: take back anything typed
-    if (typingUncertain) return
-    // Before ready the draft waits and is sent then. It pauses typing only if
-    // this pipe session had already sent something.
-    if (!connected || !pipe.running) {
-      invalidateTyping()
-      return
-    }
-    var common = 0
-    while (common < now.length && common < sentText.length && now[common] === sentText[common]) common++
-    var removed = sentText.length - common
-    var added = now.slice(common).replace(/\n/g, " ")
-    if (removed > 0 && !sendTyping("del " + removed)) return
-    if (added !== "" && !sendTyping("text " + added)) return
-    sentText = now
-  }
-
   Component.onCompleted: {
     // From here on fitHeight sets these, not what the controls need at any moment
     asked = [tvHeight, implicitHeight]
@@ -644,7 +575,7 @@ FloatingWindow {
         if (pipe.forTarget !== svc.target || !win.live || !pipe.running) return
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.holdKeys = m.hold_keys || []; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
+          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.holdKeys = m.hold_keys || []; win.tvInfo = m.info !== false; typing.syncText(typeBox.text) }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -652,12 +583,9 @@ FloatingWindow {
             // Back on: a pointer socket opened in standby (or Screen Off) is dead, so start afresh
             if (wasDark && !win.tvOff && !win.screenOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
           }
-          if (m.keyboard !== undefined) win.tvKeyboard = m.keyboard === true
+          typing.hear(m)
           // The TV's own volume, changed on the TV: never a linked speaker's
           if (m.volume !== undefined && win.connected && !win.rebinding) svc.applyTvVolume(m.volume, m.muted === true)
-          if (m.grid !== undefined) { win.tvGrid = m.grid || ""; win.gridError = "" }
-          if (m.grid_error !== undefined) win.gridError = m.grid_error || ""
-          if (m.grid_left !== undefined) win.gridLeft = m.grid_left
           if (m.playing !== undefined) {
             // On a change only: the line that comes each second would otherwise
             // undo a press of play/pause until the TV has caught up with it
@@ -678,7 +606,7 @@ FloatingWindow {
     }
     onRunningChanged: {
       if (running) { pipe.forTarget = svc.target; win.error = ""; win.pipeErrors = "" }
-      else { win.connected = false; win.invalidateTyping(); svc.clearBarVolume() }
+      else { win.connected = false; typing.invalidateTyping(); svc.clearBarVolume() }
     }
     onExited: function(code) {
       if (pipe.forTarget !== svc.target || win.speakerMode) {
@@ -688,13 +616,10 @@ FloatingWindow {
       }
       if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
       win.connected = false
-      win.invalidateTyping()
+      typing.pipeEnded()
       svc.clearBarVolume()
-      win.tvKeyboard = false
       win.tvInfo = true
       win.keyError = ""
-      win.tvGrid = ""
-      win.gridLeft = 0
       win.playing = null
       if (code === 78) {
         // Settings migration needs the user. Do not attempt to wake or reconnect.
@@ -758,19 +683,10 @@ FloatingWindow {
     pad.primed = false
     pad.travelled = 1000
     lit = ""
-    // A deliberate room switch discards the old room's draft without deleting
-    // anything on either TV, and starts the new pipe with an empty baseline.
     connected = false
-    typingUncertain = true
-    typeBox.text = ""
-    fieldCleared()
-    typingUncertain = false
+    typing.changeTv()
     everConnected = false
     power = ""
-    tvKeyboard = false
-    tvGrid = ""
-    gridError = ""
-    gridLeft = 0
     playing = null
     paused = false
     seekPreview = -1
@@ -812,19 +728,19 @@ FloatingWindow {
       // The keyboard's own repeats would come too fast for a TV, and power, mute or play would flip
       // back and forth: only the volume, letters deleted and the list of results follow them
       function repeats(event) {
-        return "+=-".indexOf(event.text || " ") >= 0 || event.key === Qt.Key_Backspace && win.backspaceDeletes && typeBox.text !== ""
+        return "+=-".indexOf(event.text || " ") >= 0 || event.key === Qt.Key_Backspace && typing.backspaceDeletes && typeBox.text !== ""
           || (event.key === Qt.Key_Up || event.key === Qt.Key_Down) && win.ytShown && win.ytResults.length > 0
       }
       function keyDown(event) {
         if (event.isAutoRepeat && !repeats(event)) { event.accepted = true; return }
         if (!event.isAutoRepeat) win.endHold()
         var k = event.key
-        if (k === Qt.Key_Backspace && win.backspaceDeletes && typeBox.text !== "") {
+        if (k === Qt.Key_Backspace && typing.backspaceDeletes && typeBox.text !== "") {
           typeBox.text = typeBox.text.slice(0, -1)
           event.accepted = true
           return
         }
-        win.backspaceDeletes = false
+        typing.backspaceDeletes = false
         if (win.speakerMode && !win.speakerKey(event)) { event.accepted = true; return }
         if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
@@ -1179,9 +1095,9 @@ FloatingWindow {
             foreground: win.foreground
             font.family: win.fontFamily
             font.pixelSize: Style.font.body
-            placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
-            onTextChanged: win.syncText(text)
-            onActiveFocusChanged: if (activeFocus) { win.endHold(); win.backspaceDeletes = false }
+            placeholderText: typing.typingToGrid ? strings.t("remote.type.searchApp").arg(typing.tvGrid) : strings.t("remote.type.placeholder")
+            onTextChanged: typing.syncText(text)
+            onActiveFocusChanged: if (activeFocus) { win.endHold(); typing.backspaceDeletes = false }
             Tip {
               visible: typeBox.hovered && !typeBox.activeFocus
               text: win.shortcutTip(strings.t("remote.help.type"), "/  t")
@@ -1191,29 +1107,29 @@ FloatingWindow {
               if (win.typedIsLink) { win.playLink(false); return }
               // The desktop search (yt-dlp) never touches the TV's field, so it
               // runs even while live typing is paused.
-              if (!win.tvKeyboard && !win.typingToGrid && win.typed !== "") {
+              if (!typing.tvKeyboard && !typing.typingToGrid && win.typed !== "") {
                 let q = win.typed
-                win.fieldCleared()
+                typing.fieldCleared()
                 text = ""
                 win.searchYouTube(q)
                 return
               }
-              if (win.typingUncertain) return
+              if (typing.typingUncertain) return
               // The app searches as you type, so Enter means done: back to the remote
               // keys to pick a result. The box keeps mirroring what the TV holds.
-              if (win.typingToGrid) {
+              if (typing.typingToGrid) {
                 win.leaveTextBox()
-                win.backspaceDeletes = true
+                typing.backspaceDeletes = true
                 return
               }
               win.send("enter")
-              win.fieldCleared()
+              typing.fieldCleared()
               text = ""
             }
             Keys.onPressed: function(event) {
               if (event.key === Qt.Key_Escape) {
-                if (!win.typingUncertain) {
-                  win.sentText = ""
+                if (!typing.typingUncertain) {
+                  typing.sentText = ""
                   text = ""
                 }
                 win.leaveTextBox()
@@ -1232,7 +1148,7 @@ FloatingWindow {
             }
           }
           RowLayout {
-            visible: !win.keysOnly && win.typingUncertain
+            visible: !win.keysOnly && typing.typingUncertain
             Layout.fillWidth: true
             spacing: Style.space(8)
             Text {
@@ -1250,7 +1166,7 @@ FloatingWindow {
               foreground: win.foreground
               fontFamily: win.fontFamily
               bordered: true
-              onClicked: win.startFreshTyping()
+              onClicked: typing.startFreshTyping()
             }
           }
           RowLayout {
@@ -1314,21 +1230,21 @@ FloatingWindow {
             font.pixelSize: Style.font.caption
           }
           Text {
-            visible: !win.keysOnly && !win.typingUncertain && !win.typedIsLink && (typeBox.activeFocus || win.tvKeyboard || win.typingToGrid || win.backspaceDeletes)
+            visible: !win.keysOnly && !typing.typingUncertain && !win.typedIsLink && (typeBox.activeFocus || typing.tvKeyboard || typing.typingToGrid || typing.backspaceDeletes)
             textFormat: Text.PlainText
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: win.tvKeyboard
+            text: typing.tvKeyboard
               ? "󰌌  " + strings.t("remote.hint.tvKeyboard")
-              : win.typingToGrid && win.gridError !== "" ? "󰀦  " + win.gridError
-              : win.typingToGrid && win.gridLeft > 0
+              : typing.typingToGrid && typing.gridError !== "" ? "󰀦  " + typing.gridError
+              : typing.typingToGrid && typing.gridLeft > 0
                 ? "󰔟  " + strings.t(typeBox.activeFocus ? "remote.hint.gridLeftFocused" : "remote.hint.gridLeft")
-                    .arg(I18n.formatNumber(win.gridLeft))
-              : win.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(win.tvGrid)
-              : win.typingToGrid ? "󰑔  " + strings.t(win.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
+                    .arg(I18n.formatNumber(typing.gridLeft))
+              : typing.typingToGrid && typeBox.activeFocus ? "󰌌  " + strings.t("remote.hint.gridTyping").arg(typing.tvGrid)
+              : typing.typingToGrid ? "󰑔  " + strings.t(typing.backspaceDeletes ? "remote.hint.keysBackspace" : "remote.hint.keys")
               : strings.t(win.searchesOnTv ? "remote.hint.defaultLg" : "remote.hint.default")
-            color: win.typingToGrid && win.gridError !== "" ? win.urgent
-                 : win.tvKeyboard || win.typingToGrid ? win.accent : win.dim
+            color: typing.typingToGrid && typing.gridError !== "" ? win.urgent
+                 : typing.tvKeyboard || typing.typingToGrid ? win.accent : win.dim
             font.family: win.fontFamily
             font.pixelSize: Style.font.caption
           }
@@ -1569,11 +1485,11 @@ FloatingWindow {
               onExited: primed = false
               // Reaching for the pad means typing is over, so c and the arrows are
               // the remote's again rather than letters in the box.
-              onEntered: if (typeBox.activeFocus) { win.leaveTextBox(); win.backspaceDeletes = true }
+              onEntered: if (typeBox.activeFocus) { win.leaveTextBox(); typing.backspaceDeletes = true }
 
               onPressed: function(mouse) {
                 win.leaveTextBox()
-                win.backspaceDeletes = false
+                typing.backspaceDeletes = false
                 lastX = mouse.x; lastY = mouse.y; lastT = Date.now(); travelled = 0; primed = true
               }
               onPositionChanged: function(mouse) {
