@@ -592,8 +592,8 @@ Panel {
           PanelSeparator { visible: remoteRow.visible; foreground: root.foreground }
 
           ActionRow {
-            // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
-            visible: media.canControlTV && !media.speakerMode && (media.tv.backend !== "cec" || media.screenActive)
+            // The wireless screen streams over the network, as a cast does; a TV over HDMI-CEC is on the cable already
+            visible: media.canControlTV && !media.speakerMode && (media.tvCasts || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")
@@ -647,7 +647,7 @@ Panel {
             glyph: "󰑔"
             label: strings.t("panel.remote")
             detail: root.windowProblem || strings.t(media.speakerMode ? "panel.speakerControls"
-                : media.tv.backend === "cec" ? "panel.remoteDetailCec" : "panel.remoteDetail")
+                : media.tvCasts ? "panel.remoteDetail" : "panel.remoteDetailCec")
             onActivated: root.openRemote()
           }
         }

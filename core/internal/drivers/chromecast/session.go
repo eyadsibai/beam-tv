@@ -71,7 +71,9 @@ func (s *Session) Gone() bool {
 //
 //	{"cmd": "load", "url": ..., "mime": ..., "title": ..., "subs": <vtt url>, "start": secs, "live": bool}
 //	{"cmd": "status"}  -> {"state": "PLAYING", "position": ..., ...}
-//	{"cmd": "stop_ours"}  -> {"left": true} if what's on isn't known to be ours: a stop nobody asked for
+//	{"cmd": "stop_ours", "given": [urls]}  -> {"left": true} if what's on isn't known to be ours: a stop
+//	    nobody asked for. given is what other connections had it play
+//	{"cmd": "others", "given": [urls]}  -> {"others": bool}: what's on is known to be another sender's
 //	play, pause, stop; seek {"t": secs}; volume {"level": 0-100}; mute {"on": bool}; youtube {"video": id}
 func (s *Session) Do(wait time.Duration, req *jsonv.Object) (*jsonv.Object, error) {
 	if s.Gone() {

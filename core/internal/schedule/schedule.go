@@ -169,6 +169,7 @@ type Action struct {
 	Command string `json:"command"`
 	Level   int    `json:"level,omitempty"`
 	App     string `json:"app,omitempty"`
+	Text    string `json:"text,omitempty"` // a message's: private, so neither listed nor logged
 }
 type Selection struct {
 	Type string `json:"type,omitempty"`
@@ -183,6 +184,11 @@ type Plan struct {
 
 var ErrChanged = errors.New("scheduled target or scene changed; review it and add the schedule again")
 var ErrUnavailable = errors.New("scheduled settings or scene temporarily unavailable")
+
+const tvOffResult = "TV off"
+
+// ErrTVOff is a message for a TV that was off, or couldn't be reached: nothing was shown.
+var ErrTVOff = errors.New(tvOffResult)
 
 // expired reports whether an occurrence already observed by this worker is
 // past its grace period. A backwards wall-clock step cannot expire it.

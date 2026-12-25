@@ -24,6 +24,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
@@ -38,6 +39,7 @@ func Help() string { return usage }
 
 // command is one run of cast.
 type command struct {
+	ctx            context.Context
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	library        Library // nil while Beam's media libraries aren't in Go
@@ -49,6 +51,11 @@ type command struct {
 // Main runs cast with its arguments (without the program name) and returns the exit code. play
 // makes the service's player.
 func Main(args []string, library Library, play func(s *Service, stateDir string) player) int {
+	return MainContext(context.Background(), args, library, play)
+}
+
+// MainContext ties a supervised demo service to its control-channel lifetime.
+func MainContext(ctx context.Context, args []string, library Library, play func(s *Service, stateDir string) player) int {
 	// The compatibility executable cannot plan; don't log, start a service,
 	// or send a command that the caller believed would be read-only.
 	if HasPlanFlag(args) {
@@ -63,7 +70,7 @@ func Main(args []string, library Library, play func(s *Service, stateDir string)
 		}
 	}
 	tool := rimokonlog.StartTool("cast", word)
-	c := &command{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
+	c := &command{ctx: ctx, stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, library: library, stateDir: stateDir()}
 	if err := c.run(args, play); err != nil {
 		fmt.Fprintf(os.Stderr, "cast: %s\n", rimokonlog.HideSecrets(err.Error()))
 		code := 1
@@ -121,7 +128,13 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 	case "thumbs":
 		return c.thumbs()
 	}
-	dir, err := runtime.Dir("cast")
+	var dir string
+	var err error
+	if demo := demomode.Active(); demo != nil {
+		dir, err = demo.CasterDir(cmd == "daemon")
+	} else {
+		dir, err = runtime.Dir("cast")
+	}
 	if err != nil {
 		return err
 	}
@@ -133,7 +146,11 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		if err := os.MkdirAll(c.stateDir, 0o700); err != nil {
 			return err
 		}
-		err = newService(dir, n, &serviceLog{w: c.stderr}).Run(func(s *Service) player { return play(s, c.stateDir) })
+		ctx := c.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		err = newService(dir, n, &serviceLog{w: c.stderr}).RunContext(ctx, func(s *Service) player { return play(s, c.stateDir) })
 		if errors.Is(err, errAnother) {
 			return nil // the client that started this one finds it
 		}
@@ -454,6 +471,12 @@ func tvTarget(ctx context.Context) (name, host string, err error) {
 // tvHost is a TV's address: its driver tells a Cast device's and an Android TV's, and `beam tv host`
 // any other's. An error is a noTV.
 func tvHost(ctx context.Context, name string) (string, error) {
+	if demo := demomode.Active(); demo != nil {
+		if name != "" && name != "demo_tv" {
+			return "", demomode.ErrOutside
+		}
+		return demo.Endpoints().LGTLS.Addr().String(), nil
+	}
 	if host := os.Getenv(config.CastAddressVariable); host != "" {
 		return host, nil
 	}

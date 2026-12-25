@@ -39,6 +39,29 @@ func (c *Conn) Load(ctx context.Context, app ReceiverStatus, v Video) (OurMedia,
 	return ours, nil
 }
 
+// OnMedia asks the app that's on for the addresses of what it has: none when that's nothing.
+func (c *Conn) OnMedia(ctx context.Context, app ReceiverStatus) (contents []string, err error) {
+	asking, enough := context.WithTimeout(ctx, ownAskWait)
+	defer enough()
+	o := &OwnedMedia{conn: c, transport: app.TransportID, appSession: app.SessionID}
+	answer, err := o.request(asking, Payload{"type": "GET_STATUS"})
+	if err != nil {
+		return nil, err
+	}
+	rows, isList := answer["status"].([]any)
+	if Type(answer) != "MEDIA_STATUS" || !isList {
+		return nil, ErrOwnedMediaUnconfirmed
+	}
+	for _, row := range rows {
+		for _, media := range mediaRecords(asPayload(row)) {
+			if content := str(media, "contentId"); content != "" {
+				contents = append(contents, content)
+			}
+		}
+	}
+	return contents, nil
+}
+
 // StopOurs stops what's on the device if it's one of these, and otherwise leaves it alone (ErrOtherMedia).
 // The STOP names our own session, so if another sender's comes after the device has said what's on it, the
 // device refuses that. For the same reason it's sent, too, when the device says nothing, or nothing clear.

@@ -2,11 +2,13 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // appWithStartupVolume keeps setting and confirming the startup level and
@@ -26,7 +28,6 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 	if !found {
 		return launch(ctx)
 	}
-	change := device.VolumeChange{To: level}
 	if name != "" {
 		_, speakers := config.Speakers(c.settings)
 		cfg, ok := speakerOf(speakers[name])
@@ -48,17 +49,22 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 			}
 		}
 		return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
-			if err := speaker.SetVolume(ctx, change); err != nil {
-				return err
-			}
-			actual, err := speaker.Volume(ctx)
-			if err != nil {
-				return err
-			}
-			if !actual.Known || actual.Level != level {
-				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; speaker did not confirm that level", level))
-			}
-			return launch(ctx)
+			return c.launchAt(ctx, level, speaker.Volume, func(ctx context.Context, level int) (int, error) {
+				if err := speaker.SetVolume(ctx, device.VolumeChange{To: level}); err != nil {
+					return unknownLevel, err
+				}
+				actual, err := speaker.Volume(ctx)
+				if err != nil {
+					return unknownLevel, err
+				}
+				if !actual.Known {
+					actual.Level = unknownLevel
+				}
+				if actual.Level != level {
+					return actual.Level, device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; speaker did not confirm that level", level))
+				}
+				return level, nil
+			}, launch)
 		})
 	}
 	if session == nil {
@@ -73,28 +79,60 @@ func (c *command) appWithStartupVolume(ctx context.Context, session device.Sessi
 		}
 	}
 	return target.WithVolumePolicy(ctx, func(ctx context.Context) error {
-		if leveler, ok := session.(device.Leveler); ok {
-			actual, err := leveler.SetLevel(device.ExactVolume(ctx), level)
-			if err != nil {
-				return err
+		return c.launchAt(ctx, level, session.Volume, func(ctx context.Context, level int) (int, error) {
+			if leveler, ok := session.(device.Leveler); ok {
+				actual, err := leveler.SetLevel(device.ExactVolume(ctx), level)
+				if err != nil {
+					return unknownLevel, err
+				}
+				if actual != level {
+					return actual, device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV reached %d", level, actual))
+				}
+				return level, nil
 			}
-			if actual != level {
-				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV reached %d", level, actual))
-			}
-		} else {
-			if err := session.SetVolume(device.ExactVolume(ctx), change); err != nil {
-				return err
+			if err := session.SetVolume(device.ExactVolume(ctx), device.VolumeChange{To: level}); err != nil {
+				return unknownLevel, err
 			}
 			actual, err := session.Volume(ctx)
 			if err != nil {
-				return err
+				return unknownLevel, err
 			}
-			if !actual.Known || actual.Level != level {
-				return device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV did not confirm that level", level))
+			if !actual.Known {
+				actual.Level = unknownLevel
 			}
-		}
-		return launch(ctx)
+			if actual.Level != level {
+				return actual.Level, device.Errorf(device.ErrCantDo, fmt.Sprintf("can't set app startup volume to %d; TV did not confirm that level", level))
+			}
+			return level, nil
+		}, launch)
 	})
+}
+
+const unknownLevel = -1
+
+// launchAt sets the volume an app starts with, and opens the app once set has confirmed it: set gives the
+// level that was reached. When the app doesn't open, the volume that read gave before is put back, unless
+// somebody has changed it meanwhile. That's a change like any other, so a limit that has begun by now
+// refuses to turn it up. After no answer the app may be open, and its volume stays.
+func (c *command) launchAt(ctx context.Context, level int, read func(context.Context) (device.Volume, error),
+	set func(ctx context.Context, level int) (reached int, err error), launch func(context.Context) error) error {
+	before, unread := read(ctx)
+	reached, err := set(ctx, level)
+	if err == nil {
+		if err = launch(ctx); err == nil || errors.Is(err, device.ErrNoAnswer) {
+			return err
+		}
+	}
+	if ctx.Err() != nil || unread != nil || !before.Known || reached == unknownLevel || before.Level == reached {
+		return err
+	}
+	if now, e := read(ctx); e != nil || !now.Known || now.Level != reached {
+		return err
+	}
+	if _, e := set(ctx, before.Level); e != nil {
+		fmt.Fprintf(c.stderr, "%s: the volume is still %d; it was %d before\n", naming.Command(), reached, before.Level)
+	}
+	return err
 }
 
 func (c *command) startupTVTarget(ctx context.Context, session device.Session) (device.AudioTarget, error) {

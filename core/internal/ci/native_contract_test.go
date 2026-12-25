@@ -72,7 +72,8 @@ func TestLinuxGoJobChecksExternalSourceWithoutResultCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "go")
-	const want = "RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 go test -timeout 25m -race -count=1 ./..."
+	// The planner's own test checks that this is go test -race -count=1 of every package
+	const want = `RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 go run ./cmd/contract-shards linux run race "${{ matrix.shard }}"`
 	if !strings.Contains(job, "run: "+want) {
 		t.Fatalf("the Linux Go job must check external source without result caching: want %s", want)
 	}

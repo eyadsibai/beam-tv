@@ -26,6 +26,8 @@ type screen interface {
 	// stopOurs is for a stop that nobody asked for: what another sender has put on the TV since plays on,
 	// where the TV can tell (#744).
 	stopOurs()
+	// others says whether something that's known to be another sender's is on the TV.
+	others() bool
 	pause()
 	// play isn't waited for: an LG TV answers it when its player has opened, some 30 s later.
 	play(wait time.Duration)
@@ -47,6 +49,7 @@ type handed struct {
 	seekable, live         bool
 	app                    string          // instead of all that: a YouTube video for the TV's YouTube app
 	until                  context.Context // it isn't to be sent once this is done; nil for never
+	token                  string          // the part of url that only this service has; "" for a link elsewhere
 }
 
 // looked is what a TV is doing, in DLNA's words: PLAYING, PAUSED_PLAYBACK, TRANSITIONING,
@@ -379,7 +382,11 @@ type dlnaScreen struct {
 	unlessOver func(play, stop func())
 	answered   func(level, line string) // CAST_DEBUG: the TV's answers to Play (nil: not logged)
 	said       atomic.Pointer[toPlay]   // to the last one (nil: there was none)
+	gave       *given
+	log        func(level, line string) // (nil: a test's)
 }
+
+func (s *dlnaScreen) knows(g *given) { s.gave = g }
 
 // notTaken is a TV that didn't take a video at all: it refused it or didn't answer, and Play
 // wasn't sent. why is for the log.
@@ -388,6 +395,7 @@ type notTaken struct{ why string }
 func (e *notTaken) Error() string { return "The TV refused the video" }
 
 func (s *dlnaScreen) load(v handed) error {
+	s.gave.add(v.url, v.token)
 	if err := s.p.Load(context.Background(), dlna.Video{Title: v.title, URL: v.url, MIME: v.mime, Subs: v.subs, Seekable: v.seekable}); err != nil {
 		return &notTaken{dlna.Why(err)}
 	}
@@ -398,9 +406,34 @@ func (s *dlnaScreen) load(v handed) error {
 func (s *dlnaScreen) stop()  { s.p.Stop(context.Background()) }
 func (s *dlnaScreen) pause() { s.p.Pause(context.Background()) }
 
-// stopOurs stops whatever is on: DLNA's Stop can't say which video it's for. Asking for the address first
-// would leave a video that comes between the two, and a TV may give ours in another form.
-func (s *dlnaScreen) stopOurs() { s.stop() }
+// sayWait is how long a TV has to say what's on it, before a stop or a load of the caster's own: less than
+// a service that ends gives it (endWait).
+const sayWait = 2 * time.Second
+
+// stopOurs asks the TV what's on it first, as DLNA's Stop can't say which video it's for. A video that
+// comes between the two is stopped all the same. One that the TV doesn't name so that it's surely ours is
+// left alone: if it's ours after all, there's nothing more for the TV to fetch (takeBack).
+func (s *dlnaScreen) stopOurs() {
+	ctx, cancel := context.WithTimeout(context.Background(), sayWait)
+	defer cancel()
+	if uri, err := s.p.MediaURI(ctx); err == nil && s.gave.ours(uri) {
+		s.stop()
+	} else if s.log != nil {
+		s.log("INFO", "what's on the TV isn't known to be ours: it's left alone")
+	}
+}
+
+func (s *dlnaScreen) others() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), sayWait)
+	defer cancel()
+	uri, err := s.p.MediaURI(ctx)
+	if err != nil || s.gave.ours(uri) {
+		return false
+	}
+	state := s.p.State(ctx) // it may name what has ended, too
+	return state == "PLAYING" || state == "PAUSED_PLAYBACK" || loading(state)
+}
+
 func (s *dlnaScreen) play(wait time.Duration) {
 	waits := &toPlay{none: true}
 	s.said.Store(waits)
@@ -414,7 +447,7 @@ func (s *dlnaScreen) play(wait time.Duration) {
 			s.said.CompareAndSwap(waits, &toPlay{why: why}) // unless there's been another since
 		}
 		logAnswer(s.answered, "Play", why, asked)
-	}, s.stop)
+	}, s.stopOurs)
 }
 func (s *dlnaScreen) played() toPlay {
 	if said := s.said.Load(); said != nil {
@@ -454,7 +487,10 @@ type castScreen struct {
 	log      func(level, line string)
 	answered func(level, line string) // CAST_DEBUG: its answers to load and Play (nil: not logged)
 	last     *py.Object               // the last look's answer
+	gave     *given
 }
+
+func (c *castScreen) knows(g *given) { c.gave = g }
 
 func (c *castScreen) ask(wait time.Duration, cmd string, fields ...any) (*py.Object, error) {
 	req := py.NewObject().Set("cmd", cmd)
@@ -479,6 +515,7 @@ func (c *castScreen) ask(wait time.Duration, cmd string, fields ...any) (*py.Obj
 func seconds(t float64) py.Number { return py.Number(py.FloatRepr(t)) }
 
 func (c *castScreen) load(v handed) error {
+	c.gave.add(cmp.Or(v.app, v.url), v.token)
 	if v.app != "" {
 		_, err := c.ask(30*time.Second, "youtube", "video", v.app)
 		return err
@@ -493,9 +530,14 @@ func (c *castScreen) load(v handed) error {
 func (c *castScreen) stop() { c.ask(castWait, "stop") }
 
 func (c *castScreen) stopOurs() {
-	if answer, _ := c.ask(castWait, "stop_ours"); py.Truthy(answer.Get("left")) {
+	if answer, _ := c.ask(castWait, "stop_ours", "given", c.gave.urls()); py.Truthy(answer.Get("left")) {
 		c.log("INFO", "what's on the Cast device isn't known to be ours: it's left alone")
 	}
+}
+
+func (c *castScreen) others() bool {
+	answer, _ := c.ask(castWait, "others", "given", c.gave.urls())
+	return py.Truthy(answer.Get("others"))
 }
 
 func (c *castScreen) pause()                       { c.ask(castWait, "pause") }
@@ -581,7 +623,7 @@ func newFinder(port func() int, log func(level, line string), debug bool) *finde
 			if err != nil {
 				return nil, err
 			}
-			return &dlnaScreen{p: p, answered: answers}, nil
+			return &dlnaScreen{p: p, answered: answers, log: log}, nil
 		},
 		cast: func(ctx context.Context, host string) (screen, string, error) {
 			s, err := chromecast.Connect(ctx, host)

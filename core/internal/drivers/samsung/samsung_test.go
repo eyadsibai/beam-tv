@@ -48,6 +48,7 @@ type fakeTV struct {
 	opens    int      // remote WebSocket connections asked for
 	closes   int      // and of those it took, the ones that ended
 	noToken  bool     // lets a new client in without issuing a token
+	silent   bool     // keeps its prompt open, or is slow: says nothing to a client
 	shown    []string // the tokens its remote WebSocket was sent
 	onPrompt func()   // run as the TV asks, before it lets the client in
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
@@ -167,6 +168,9 @@ func (tv *fakeTV) open(c *wstest.Conn, r *http.Request) {
 	data := map[string]any{"clients": []any{}}
 	if !tv.tokens[token] {
 		tv.prompts++
+		if tv.silent {
+			return
+		}
 		if tv.deny != "" {
 			from := "host"
 			if tv.from != "" {

@@ -110,6 +110,7 @@ type Kind struct {
 	OpensApps        bool // Session.Launch
 	ListsApps        bool // Session.Apps: it's asked which apps it has, not taken to have those Rimokon knows
 	SaysApp          bool // Session.Foreground
+	TypesText        bool // TextTyper or Typer
 	QuickPipe        bool // Piper or PowerPoller: a pipe that stays open, so that keys are quick
 	YouTube          bool // YouTubePlayer
 	YouTubeSearch    bool // YouTubeSearcher
@@ -117,6 +118,10 @@ type Kind struct {
 	Alerts           bool // Alerter
 	DevMode          bool // DevModer
 	NetworkDebugging bool // Android's, which its adb field turns on
+
+	// NoLevel is a TV that only takes steps, up and down, and says a level only when a soundbar or a
+	// receiver has the sound (HDMI-CEC).
+	NoLevel bool
 
 	// Cast is how it's sent a video.
 	Cast CastBy

@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 )
 
 func init() {
@@ -33,6 +34,9 @@ type Speaker struct {
 // Port is the UPnP port: 1400, Sonos's own, or BEAM_SONOS_PORT (for tests; one port for
 // every Sonos, as sonos.py had it).
 func Port() (int, error) {
+	if demo := demomode.Active(); demo != nil {
+		return int(demo.Endpoints().Speaker.Port()), nil
+	}
 	v := os.Getenv("BEAM_SONOS_PORT")
 	if v == "" {
 		return defaultPort, nil
@@ -46,6 +50,9 @@ func Port() (int, error) {
 
 // New is the Sonos at c.Host. Its error is a BEAM_SONOS_PORT that isn't a port.
 func New(c device.SpeakerConfig) (device.Speaker, error) {
+	if demo := demomode.Active(); demo != nil && c.Host != demo.Endpoints().Speaker.Addr().String() {
+		return nil, demomode.ErrOutside
+	}
 	port, err := Port()
 	if err != nil {
 		return nil, err

@@ -80,6 +80,7 @@ var garbled = map[string]string{
 // Options: which speaker, and where. The zero value is Den, at volume 25, on 1400, on an
 // address of its own.
 type Options struct {
+	Demo    bool   // use a free port and omit test routes and event callbacks
 	Host    string // "": on Linux an address of its own in 127.0.0.0/8, elsewhere 127.0.0.1
 	Port    int    // 0: 1400; FreePort: one nobody has, which Port says
 	Name    string // the room's ("": Den)
@@ -143,6 +144,7 @@ type State struct {
 
 // Sim is a running simulated Sonos.
 type Sim struct {
+	demo   bool
 	host   string
 	port   int
 	uid    string
@@ -168,6 +170,15 @@ type Sim struct {
 
 // Start starts the speaker; it's listening once Start returns.
 func Start(opts Options) (*Sim, error) {
+	if opts.Demo {
+		if opts.Host == "" {
+			opts.Host = "127.0.0.1"
+		}
+		if err := simkit.CheckDemoHost(opts.Host); err != nil {
+			return nil, err
+		}
+		opts.Port = FreePort
+	}
 	if opts.Name == "" {
 		opts.Name = "Den"
 	}
@@ -208,7 +219,7 @@ func start(opts Options, volume int) (*Sim, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Sim{host: opts.Host, port: l.Addr().(*net.TCPAddr).Port, done: make(chan struct{}), name: opts.Name,
+	s := &Sim{demo: opts.Demo, host: opts.Host, port: l.Addr().(*net.TCPAddr).Port, done: make(chan struct{}), name: opts.Name,
 		volume: volume, playback: "PLAYING", errors: py.NewObject(), silent: []string{}, garbled: py.NewObject(),
 		actions: []Action{}, unknown: []string{}}
 	mac := s.mac()

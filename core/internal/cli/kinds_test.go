@@ -287,7 +287,7 @@ func schedules(t *testing.T, named string, answer func(what, said string)) {
 		}
 		return fmt.Sprintf("%s %d %q, its MAC address counts: %v", a.Command, a.Level, a.App, a.Target.MACRevision != "")
 	}
-	for _, words := range [][]string{{"on"}, {"off"}, {"mute"}, {"play"}, {"vol", "20"}, {"wait-tv"}, {"app", "netflix"}} {
+	for _, words := range [][]string{{"on"}, {"off"}, {"mute"}, {"play"}, {"vol", "20"}, {"wait-tv"}, {"app", "netflix"}, {"message", "hello"}} {
 		answer("schedule: "+strings.Join(words, " "), take("127.0.0.9", words...))
 	}
 	answer("schedule, host = 'auto': mute", take("auto", "mute")) // an adapter to be found, or a TV of that name
@@ -357,14 +357,14 @@ func TestWhatThePlayerAndThePageHearOfEachKind(t *testing.T) {
 		remote, asked bool
 		page          web.Kind
 	}{
-		{"lg", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
-		{"samsung", true, true, web.Kind{Apps: true, YouTube: true}},
-		{"androidtv", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}},
-		{"chromecast", false, false, web.Kind{YouTube: true}},
-		{"dlna", false, false, web.Kind{}},
+		{"lg", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}},
+		{"samsung", true, true, web.Kind{Apps: true, YouTube: true, Cast: true}},
+		{"androidtv", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}},
+		{"chromecast", false, false, web.Kind{YouTube: true, Cast: true}},
+		{"dlna", false, false, web.Kind{Cast: true}},
 		{"cec", true, false, web.Kind{Pipe: true}},
-		{"", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true}}, // an LG, when nothing says it
-		{"toaster", false, false, web.Kind{}},                             // a kind that nobody knows
+		{"", true, true, web.Kind{Pipe: true, Apps: true, YouTube: true, Cast: true}}, // an LG, when nothing says it
+		{"toaster", false, false, web.Kind{Cast: true}},                               // a kind that nobody knows
 	} {
 		config := ""
 		if c.kind != "" {

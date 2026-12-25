@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -92,6 +93,9 @@ func TestFirewall_TheWirelessScreensPortsClosedAgain(t *testing.T) {
 	h.ufw(rule+tcpRule+udpRule, false)
 	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 8765)\nremoving: rimokon screen (tcp 47984,47989,48010)\nremoving: rimokon screen (udp 47998:48000)\n",
 		asksFor(deleted, delTCP, delUDP), deleted, delTCP, delUDP)
+	// Also from a TV whose kind can't show it (it was set up as another once)
+	h.firewall([]string{"-t", "kitchen", "firewall", "remove"}, 0, regexp.MustCompile(`removing: rimokon screen \(udp 47998:48000\)\n\z`),
+		asksFor(deleted, delTCP, delUDP), deleted, delTCP, delUDP)
 	h.ufw("", false)
 	h.firewall([]string{"firewall", "remove"}, 0, "", asksFor())
 }
@@ -129,6 +133,58 @@ func TestFirewall_ClosedAgainAfterThePortsChanged(t *testing.T) {
 	h.firewall([]string{"firewall", "remove"}, 0, "removing: rimokon cast (tcp+udp 9000)\nremoving: rimokon screen (tcp 49995,50000,50021)\n"+
 		"removing: rimokon screen (udp 50009:50011)\nremoving: rimokon screen (tcp 47984,47989,48010)\n",
 		asksFor(other(deleted), other(delTCP), other(delUDP), delTCP), other(deleted), other(delTCP), other(delUDP), delTCP)
+}
+
+// CAST_HOST is where a cast goes, whatever TV is picked, so the casting rule is for it. The wireless screen
+// stays with the TV, and so do its rules (#855).
+func TestFirewall_CastingToAnotherAddress(t *testing.T) {
+	h := newScreenFirewall(t)
+	other := strings.NewReplacer("192.0.2.9", "192.0.2.77").Replace
+	to := h.with("CAST_HOST=192.0.2.77")
+	fw, remove := []string{"firewall"}, []string{"firewall", "remove"}
+	const addsCast = "adding:   rimokon cast (tcp+udp 8765)\ndone. 192.0.2.77 can now reach this machine for casting.\n"
+	h.ufw(rule+tcpRule+udpRule, false)
+	to.firewall(fw, 0, addsCast+okTCP+okUDP, asksFor(other(shown)), other(add))
+	h.ufw(other(rule), false)
+	to.firewall(fw, 0, okCast+notDone, asksFor())
+	// Everything from the one says nothing of the other
+	h.ufw("### tuple ### allow any any 0.0.0.0/0 any 192.0.2.77 in\n", false)
+	to.firewall(fw, 0, "the firewall already allows everything from 192.0.2.77\n"+notDone, asksFor())
+	// What goes again is what the same command adds
+	h.ufw(rule+other(rule)+tcpRule+other(tcpRule), false)
+	to.firewall(remove, 0, "removing: rimokon cast (tcp+udp 8765)\nremoving: rimokon screen (tcp 47984,47989,48010)\n",
+		asksFor(other(deleted), delTCP), other(deleted), delTCP)
+	// The TV's own address there is the usual case
+	h.ufw(rule+tcpRule+udpRule, false)
+	h.with("CAST_HOST=192.0.2.9").firewall(fw, 0, okCast+okTCP+okUDP, asksFor())
+	// A TV that isn't found keeps nobody from casting
+	h.write("default = 'box'\n[tv.box]\nkind = 'lg'\n")
+	h.ufw("", false)
+	to.firewall(fw, 1, addsCast, regexp.MustCompile(`(?s)\A(lgtv|beam): .*beam: can't tell the TV's address\n`), other(add))
+	// Each other kind. An LG TV isn't looked for: nothing is cast to it
+	must(t, os.Remove(h.Path(screenConf)))
+	h.ufw("", false)
+	for _, tv := range []string{"kind = 'lg'", "kind = 'samsung'\nhost = '192.0.2.9'", "kind = 'dlna'\nhost = '192.0.2.9'",
+		"kind = 'chromecast'\nhost = '192.0.2.9'", "kind = 'cec'\nhost = 'auto'"} {
+		h.write("default = 'box'\n[tv.box]\n" + tv + "\n")
+		to.firewall(fw, 0, addsCast, asksFor(other(shown)), other(add))
+	}
+}
+
+// A TV's own variable gives this command another TV: casting and the wireless screen both go there.
+func TestFirewall_AnotherTVForOneCommand(t *testing.T) {
+	h := newScreenFirewall(t)
+	other := strings.NewReplacer("192.0.2.9", "192.0.2.77").Replace
+	h.ufw(other(rule+tcpRule+udpRule), false)
+	h.with("ANDROIDTV_HOST=192.0.2.77").firewall([]string{"firewall"}, 0, okCast+okTCP+okUDP, asksFor())
+	h.services("firewalld")
+	const firewalld = "firewalld is running, and Rimokon only changes ufw: there, let "
+	h.with("ANDROIDTV_HOST=192.0.2.77").firewall([]string{"firewall"}, 0,
+		firewalld+"192.0.2.77 reach TCP and UDP 8765 for casting, and "+allPorts+" for the wireless screen.\n", "")
+	h.with("CAST_HOST=192.0.2.77").firewall([]string{"firewall"}, 0,
+		firewalld+"192.0.2.77 reach TCP and UDP 8765 for casting; there, let 192.0.2.9 reach "+allPorts+" for the wireless screen.\n", "")
+	h.with("CAST_HOST=192.0.2.77", "DLNA_PORT=0").firewall([]string{"firewall"}, 0, "firewalld is running, and Rimokon only changes ufw: "+
+		"casting picks a free port each time, which no rule can follow (set cast.dlna_port); there, let 192.0.2.9 reach "+allPorts+" for the wireless screen.\n", "")
 }
 
 // The offer is for a wireless screen that's in use, on a TV that can show it.

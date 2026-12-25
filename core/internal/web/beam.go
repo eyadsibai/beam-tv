@@ -41,8 +41,9 @@ type Beam struct {
 	Scenes      string                 // the folder of the scenes
 	IsCommand   func(string) bool      // whether beam has a command of this name, which it runs over a scene called so
 
-	run1 func(argv []string, timeout time.Duration, input string) (bool, string) // for the tests (run)
-	now  func() time.Time                                                        // theirs too
+	run1    func(argv []string, timeout time.Duration, input string) (bool, string) // for the tests (run)
+	demoRun DemoExecutor
+	now     func() time.Time // theirs too
 
 	ctx     context.Context // the server's: once it's done, what runs is ended (Serve sets it)
 	running atomic.Int32    // the commands that run
@@ -111,6 +112,15 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 func (b *Beam) runWith(env, argv []string, timeout time.Duration, input string) (ok bool, out string) {
 	b.running.Add(1)
 	defer b.running.Add(-1)
+	if b.demoRun != nil {
+		ctx := b.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return b.demoRun(ctx, argv, input)
+	}
 	if b.run1 != nil {
 		return b.run1(argv, timeout, input)
 	}
@@ -231,6 +241,7 @@ type Kind struct {
 	Pipe    bool // beam tv pipe: one connection that stays open, so keys are quick
 	Apps    bool // it opens apps
 	YouTube bool // it plays YouTube links itself, and isn't cast them
+	Cast    bool // it can be sent a video
 }
 
 // kindNow is the kind of the TV that commands go to.
@@ -373,7 +384,8 @@ func (b *Beam) tvList() answer {
 	}
 	tvs := []object{}
 	for _, row := range rows {
-		tvs = append(tvs, object{"name": row["name"], "kind": word(row, "kind"), "current": row["current"] == true})
+		tvs = append(tvs, object{"name": row["name"], "kind": word(row, "kind"), "current": row["current"] == true,
+			"can_cast": b.About(word(row, "kind")).Cast})
 	}
 	return answer{ok: true, data: object{"tvs": tvs, "pinned": b.TV}}
 }
@@ -404,6 +416,9 @@ const pipeWait = 2 * time.Second
 // openPipe starts one. Of what it says, only the answers to the lines it's given are read: the page asks
 // for the status.
 func (b *Beam) openPipe() bool {
+	if b.demoRun != nil {
+		return false
+	}
 	if b.closed {
 		return false
 	}
