@@ -57,6 +57,7 @@ func TestItKeepsToItsTVAndSpeaker(t *testing.T) {
 	equals(t, w.env()["BEAM_TV"], "bedroom")
 	equals(t, w.api("status", nil)["data"].(object)["pinned"], true)
 	equals(t, w.refused("use", object{"tv": "living"}), "this page is pinned to bedroom (rimokon -t)")
+	equals(t, w.refused("move", object{"from": "bedroom", "to": "living"}), "this rimokon web is pinned to bedroom (rimokon -t)")
 	const why = "this rimokon web is pinned to bedroom (rimokon -t)"
 	equals(t, w.refused("link", object{"url": "https://a/", "all": true}), why)
 	h := plus(jsonHeader, headers{"X-Beam-Token": w.token})

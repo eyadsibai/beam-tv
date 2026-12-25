@@ -28,6 +28,8 @@ struct PanelView: View {
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
                 if let next = store.comingUp { comingUp(next) }
                 if store.tvs.count > 1 { tvPicker }
+                if (store.tvOn || caster.active) && !store.moveTargets.isEmpty { moveMenu }
+                if !store.moveSaid.isEmpty { moveSaid }
                 DevicePicker()
                 volume
                 if !store.scenes.isEmpty { scenes }
@@ -113,6 +115,22 @@ struct PanelView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+    }
+
+    /// What's on this TV goes on on another one
+    private var moveMenu: some View {
+        Menu("Move to…") {
+            ForEach(store.moveTargets) { tv in Button(tv.title) { store.moveTo(tv) } }
+        }
+        .disabled(store.moving)
+        .help("Go on watching on another TV")
+    }
+
+    private var moveSaid: some View {
+        Text(store.moveSaid)
+            .font(.callout)
+            .foregroundStyle(store.moveFailed ? Color.red : Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var volume: some View {

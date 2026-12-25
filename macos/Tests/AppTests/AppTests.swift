@@ -49,6 +49,7 @@ struct AppTests {
         ("another speaker's answer", anotherSpeakersAnswer),
         ("another TV's answer", anotherTVsAnswer),
         ("what a schedule does next", comingUp),
+        ("moving to another TV", move),
         ("the panel for a TV and for a speaker", panel),
         ("the remote window for a speaker", remoteForASpeaker),
         ("the remote window for a TV", remoteForATV),
@@ -236,6 +237,29 @@ struct AppTests {
         try await until("the pipe to end with the window") { kill(pid, 0) != 0 }
     }
 
+    /// The other TVs are offered, and all that the move said is shown.
+    @MainActor
+    static func move() async throws {
+        Fake.answer(volume: 12)
+        let alone = try await opened()
+        try check(alone.moveTargets.isEmpty, "a move is offered with one TV")
+        Fake.answer(volume: 12, others: ["den", "guest_room"])
+        let store = try await opened()
+        try check(store.moveTargets.map(\.id) == ["den", "guest_room"], "it offers \(store.moveTargets.map(\.id))")
+        Fake.move(0, "Moving playback from living to den…\nNetflix is open on den. living is paused.\n")
+        store.moveTo(store.tvs[0])
+        store.moveTo(store.moveTargets[0])
+        try check(store.moving && store.moveSaid == "Moving to Den… Living goes on until it plays there.", "it says \(store.moveSaid)")
+        store.moveTo(store.moveTargets[1]) // one at a time
+        try await until("the move") { !store.moving }
+        try check(Fake.actions() == ["-t =living move =den"], "it ran \(Fake.actions())")
+        try check(store.moveSaid == "Netflix is open on den. living is paused." && !store.moveFailed, "it says \(store.moveSaid)")
+        Fake.move(1, "")
+        store.moveTo(store.moveTargets[1])
+        try await until("the refusal") { !store.moving }
+        try check(store.moveFailed && store.moveSaid == "exited with 1", "it says \(store.moveSaid)")
+    }
+
     // MARK: helpers
 
     @MainActor
@@ -351,7 +375,7 @@ enum Fake {
     /// What rimokon status says from now on. The living room's TV is the current one, and the speaker,
     /// if any, isn't linked to it.
     static func answer(tv: String = "living", kind: String = "lg", volume: Int, muted: Bool = false,
-                       speaker: [String: Any] = [:], schedule: [String: Any] = [:]) {
+                       speaker: [String: Any] = [:], schedule: [String: Any] = [:], others: [String] = []) {
         var set: [String: Any] = ["id": tv, "backend": kind, "reachable": true, "on": true, "power": "Active",
                                   "volume": volume, "muted": muted]
         if kind == "lg" {
@@ -360,11 +384,18 @@ enum Fake {
         }
         if !schedule.isEmpty { set["schedule"] = schedule }
         let tvs: [[String: Any]] = [["id": "living", "kind": kind, "host": "tv", "current": true]]
+            + others.map { id -> [String: Any] in ["id": id, "kind": kind, "host": id, "current": false] }
         let speakers: [[String: Any]] = [["id": "kitchen", "kind": "sonos"]]
         let status: [String: Any] = ["setup": ["configured": true] as [String: Any], "tv": set, "speaker": speaker,
                                      "tvs": tvs, "speakers": speakers, "scenes": [String]()]
         write("status.json", status)
         write("status-code", "0")
+    }
+
+    /// How the next moves go: the exit code, and what's said.
+    static func move(_ code: Int, _ says: String) {
+        write("move-says", says)
+        write("move-code", String(code))
     }
 
     /// rimokon status fails from now on, as for a speaker that was removed.

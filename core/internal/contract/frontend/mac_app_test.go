@@ -25,6 +25,7 @@ case "$*" in
     ;;
   'speakers --json') cat "$HOME/speakers.json" ;;
   'tvs --json') cat "$HOME/tvs.json" ;;
+  *' move ='*) cat "$HOME/move-says"; exit "$(cat "$HOME/move-code")" ;;
   *'apps --json') echo '{"checked": true, "apps": []}' ;;
   *'tv pipe'*)
     echo '{"target": {"id": "living", "endpoint": "receiver-a:3001"}}'
@@ -47,6 +48,9 @@ func TestMacFake(t *testing.T) {
 	h.File("status-code", "2", 0o600)
 	h.Run("rimokon", "status", "--json", "--target").Want(2, "", "")
 	h.Run("rimokon", "-t", "=living", "mute").Want(0, "", "")
+	h.File("move-says", "moved\n", 0o600)
+	h.File("move-code", "1", 0o600)
+	h.Run("rimokon", "-t", "=living", "move", "=den").Want(1, "moved\n", "")
 	p := h.Run("rimokon", "-t", "=living", "tv", "pipe", "--target") // its stdin has ended
 	if p.Code != 0 || strings.Count(p.Out, "\n") != 3 {
 		t.Errorf("the pipe: exit %d, %q", p.Code, p.Out)
@@ -58,7 +62,7 @@ func TestMacFake(t *testing.T) {
 	if _, err := strconv.Atoi(strings.TrimSpace(string(pid))); err != nil {
 		t.Error(err)
 	}
-	const want = "-s =kitchen status --json --target\nstatus --json --target\n-t =living mute\n-t =living tv pipe --target\n"
+	const want = "-s =kitchen status --json --target\nstatus --json --target\n-t =living mute\n-t =living move =den\n-t =living tv pipe --target\n"
 	if got := written(t, h.Path("calls")); got != want {
 		t.Errorf("it wrote down %q", got)
 	}

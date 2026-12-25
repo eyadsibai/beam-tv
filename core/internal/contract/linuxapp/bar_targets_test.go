@@ -45,17 +45,17 @@ func barScript(t *testing.T, scenario string) string {
 const later = []; const Qt = { callLater(f) { later.push(f) } };
 const strings = { t(k) { return k + " %1" } };
 const timer = () => ({ running: false, restart() { this.running = true }, stop() { this.running = false } });
-const volumeDebounce = timer(), powerSettle = timer(), screenSettle = timer(), statusClear = timer(), errorHold = timer(), delayedRefresh = timer();
+const volumeDebounce = timer(), powerSettle = timer(), screenSettle = timer(), statusClear = timer(), errorHold = timer(), delayedRefresh = timer(), moveClear = timer();
 const actionProcess = { running: false, command: null }, volumeProcess = { running: false, command: null };
 const statusProcess = { running: false, command: null, forSelected: "", forSpeaker: "", exited: false };
-const volumeErr = { text: "" }, statusErr = { text: "" };
+const actionOut = { text: "" }, actionErr = { text: "" }, volumeErr = { text: "" }, statusErr = { text: "" };
 const root = { loaded: true, missingCli: false, migrationPending: false, selected: "", tv: { id: "den" }, sonos: {}, tvs: [{ id: "den", kind: "lg", default: true }, { id: "bedroom", kind: "lg", default: false }],
-  _volume: -1, _muted: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
+  moveSaid: "", moveFailed: false, _volume: -1, _muted: -1, _tvPower: -1, _screenActive: -1, sleepEnd: 0, lastError: "", heldError: "", actionStatus: "", runningLabel: "", actionKind: "",
   _refreshAgain: false, _volumeFor: "", _volumeSpeakerFor: "", _pendingVolume: null, _steps: [], speakerBrand: "Sonos",
   speakers: [], pickedSpeaker: "", speakerChosen: false, speakerGone: false, setup: { configured: true },
   logFailure() {}, log() {}, statusFailure() {}, applyStatus() {} };
 `)
-	for _, name := range []string{"tvReachable", "canControlTV", "sonosReachable", "speakerMode", "playback", "canPlayPause", "canPlay", "canPause", "standaloneSpeaker", "canControlAudio", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel"} {
+	for _, name := range []string{"tvReachable", "canControlTV", "sonosReachable", "speakerMode", "playback", "canPlayPause", "canPlay", "canPause", "standaloneSpeaker", "canControlAudio", "sonosMuted", "hasSonos", "muted", "target", "defaultTv", "canMakeDefault", "targetLabel", "tvOn", "moveTargets"} {
 		m := regexp.MustCompile(`(?m)^  readonly property \S+ ` + name + `: (.*)$`).FindStringSubmatch(src)
 		if m == nil {
 			t.Fatalf("no binding %s", name)
@@ -63,7 +63,7 @@ const root = { loaded: true, missingCli: false, migrationPending: false, selecte
 		b.WriteString("Object.defineProperty(root, " + `"` + name + `"` + ", { get() { with (root) { return (" + m[1] + ") } } });\n")
 	}
 	b.WriteString("with (root) {\n")
-	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "brandOf", "speakerLabel", "selectTv", "selectSpeaker", "takeSpeaker", "askedSpeaker", "speakerPlay", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "rollbackVolume", "holdError", "nextStep"} {
+	for _, name := range []string{"targetedFor", "targeted", "tvLabel", "brandOf", "speakerLabel", "selectTv", "selectSpeaker", "takeSpeaker", "askedSpeaker", "speakerPlay", "makeDefault", "refresh", "run", "setTvPower", "setVolume", "toggleMute", "runVolume", "rollbackVolume", "holdError", "nextStep", "moveTo", "moveEnded"} {
 		fn := qmlBlock(t, src, "  function "+name+"(", "  ")
 		b.WriteString("root." + name + " = " + strings.TrimSpace(fn) + "\n")
 	}
@@ -75,6 +75,8 @@ const root = { loaded: true, missingCli: false, migrationPending: false, selecte
 	b.WriteString("function fireDebounce() { volumeDebounce.running = false; " + debounce[1] + " }\n")
 	volumeExit := qmlBlock(t, src[strings.Index(src, "id: volumeProcess"):], "onExited: function(code) {", "    ")
 	b.WriteString("const volumeExited = function(code) { with (volumeProcess) { (" + strings.TrimPrefix(volumeExit, "onExited: ") + ").call(volumeProcess, code) } }\n")
+	actionExit := qmlBlock(t, src[strings.Index(src, "id: actionProcess"):], "onExited: function(code) {", "    ")
+	b.WriteString("const actionExited = function(code) { with (actionProcess) { running = false; (" + strings.TrimPrefix(actionExit, "onExited: ") + ").call(actionProcess, code) } }\n")
 	statusExit := qmlBlock(t, src[strings.Index(src, "id: statusProcess"):], "onExited: function(code) {", "    ")
 	b.WriteString("const statusExited = function(code) { with (statusProcess) { (" + strings.TrimPrefix(statusExit, "onExited: ") + ").call(statusProcess, code) } }\n")
 	b.WriteString(`const want = (what, got, expected) => { if (JSON.stringify(got) !== JSON.stringify(expected)) throw Error(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(expected)) };
@@ -118,6 +120,32 @@ want("power names the TV", actionProcess.command, ["beam", "-t", "=bedroom", "tv
 actionProcess.running = false;
 root.makeDefault();
 want("Make default", actionProcess.command, ["beam", "use", "=bedroom"]);
+`))
+}
+
+// The panel offers the other TVs, and shows all that the move said, not as an error of the TV's.
+func TestBarMovesToAnotherTV(t *testing.T) {
+	runNode(t, barScript(t, `
+const ids = () => root.moveTargets.map((t) => t.id);
+want("the other TV", ids(), ["bedroom"]);
+root.tv = { id: "den", on: false };
+want("none from one that's off", ids(), []);
+root.tv = { id: "den", on: true };
+root.moveTo("den"); root.moveTo("attic");
+want("only to those", actionProcess.command, null);
+root.moveTo("bedroom");
+want("the move", actionProcess.command, ["beam", "-t", "=den", "move", "=bedroom"]);
+want("while it runs", [root.moveSaid, root.actionStatus], ["service.moving den", "service.running service.action.move bedroom"]);
+actionOut.text = "Moving playback from den to bedroom…\nIt plays on bedroom.\n";
+actionExited(0);
+want("moved", [root.moveSaid, root.moveFailed, root.actionStatus, root.lastError, moveClear.running], ["It plays on bedroom.", false, "", "", true]);
+root.moveTo("bedroom");
+want("it stays while the next one runs", moveClear.running, false);
+actionErr.text = "rimokon: den shows live TV\n";
+actionExited(1);
+want("refused", [root.moveSaid, root.moveFailed, root.lastError], ["den shows live TV", true, ""]);
+root.moveTo("bedroom"); actionErr.text = ""; actionExited(1);
+want("no reason given", root.moveSaid, "service.failed service.action.move bedroom");
 `))
 }
 
@@ -320,10 +348,10 @@ want("word of the speaker isn't the TV's", applied, 0);
 `))
 }
 
-// The bar and the app take the same turns with a speaker.
+// The bar and the app take the same turns with a speaker, and move to another TV in the same way.
 func TestSpeakersAreTheSameEverywhere(t *testing.T) {
 	app := readSource(t, "apps", "linux", "Service.qml")
-	for _, start := range []string{"  function brandOf(", "  function speakerLabel(", "  function takeSpeaker(", "  function askedSpeaker(", "  function speakerPlay(", "  readonly property var devices: {"} {
+	for _, start := range []string{"  function brandOf(", "  function speakerLabel(", "  function takeSpeaker(", "  function askedSpeaker(", "  function speakerPlay(", "  readonly property var devices: {", "  readonly property var moveTargets:", "  function moveTo(", "  function moveEnded("} {
 		if a, b := qmlBlock(t, app, start, "  "), qmlBlock(t, barService(t), start, "  "); a != b {
 			t.Errorf("the bar and the app differ:\n%s\n%s", a, b)
 		}

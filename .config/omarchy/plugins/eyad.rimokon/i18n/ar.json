@@ -1,6 +1,8 @@
 {
   "panel.makeDefault": "اجعل %1 التلفاز الافتراضي",
   "panel.makeDefaultDetail": "الآن تبدأ الطرفية وأجهزة التحكم الجديدة على %1",
+  "panel.move": "انقل إلى…",
+  "panel.moveDetail": "أكمل المشاهدة على تلفاز آخر",
   "panel.install": "ثبّت ريموكون (Enter)",
   "panel.installDetail": "تحتاج هذه الأداة إلى أمر rimokon (أو beam في الإصدارات القديمة) · يثبّته في نافذة طرفية",
   "panel.mute": "كتم الصوت (m)",
@@ -48,6 +50,8 @@
   "service.action.headlessOn": "جارٍ إنشاء شاشة افتراضية",
   "service.action.mirror": "جارٍ عرض الشاشة على التلفاز",
   "service.action.scene": "مشهد: %1",
+  "service.action.move": "النقل إلى %1",
+  "service.moving": "يستمر %1 إلى أن يبدأ العرض هناك",
   "service.action.screenOff": "جارٍ إيقاف شاشة التلفاز اللاسلكية",
   "service.action.screenOn": "جارٍ تشغيل شاشة التلفاز اللاسلكية",
   "service.action.tvOff": "جارٍ إطفاء التلفاز",

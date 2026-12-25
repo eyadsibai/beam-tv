@@ -57,6 +57,10 @@ case "$*" in
     while [ -e "$HOME/hold-inputs" ]; do sleep 0.05; done
     if [ -e "$HOME/refuse-inputs" ]; then echo "beam: the TV is busy" >&2; exit 1; fi
     echo '[{"id":"HDMI_1","label":"Game Console","connected":true},{"id":"HDMI_2","label":"PC","connected":false}]' ;;
+  "move ="*)
+    while [ -e "$HOME/hold-move" ]; do sleep 0.05; done
+    if [ -e "$HOME/refuse-move" ]; then echo "rimokon: $tv shows HDMI 1, which can't be moved" >&2; exit 1; fi
+    printf 'Moving playback…\nNetflix is open there. %s is paused.\n' "$tv" ;;
   "tv off"|"mute"|"unmute"|"vol 34"|"vol 35")
     if [ -e "$HOME/hold-actions" ]; then
       : > "$HOME/action-started"
