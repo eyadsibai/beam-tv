@@ -65,7 +65,7 @@ for_macs() {
 for_release() {
   case $1 in
     '' | \"*) return 0 ;;
-    .github/workflows/release.yml | .github/workflows/ci.yml) return 0 ;;
+    .github/workflows/release.yml | .github/release-files.sh | .github/workflows/ci.yml) return 0 ;;
   esac
   return 1
 }

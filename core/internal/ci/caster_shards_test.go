@@ -7,20 +7,29 @@ import (
 	"testing"
 )
 
-const casterContractMatrix = "    strategy:\n      fail-fast: false\n      matrix:\n        shard: [\"other\", \"caster-1\", \"caster-2\"]\n"
+// goShards are the parts of each Linux job that runs Go tests, by the planner's mode.
+var goShards = []struct{ job, mode, shards string }{
+	{"contract-go", "normal", `"other", "caster"`},
+	{"contract-one-loopback", "loopback", `"other", "caster"`},
+	{"go", "race", `"contracts", "rest"`},
+}
+
+func goShardMatrix(shards string) string {
+	return "    strategy:\n      fail-fast: false\n      matrix:\n        shard: [" + shards + "]\n"
+}
 
 const (
 	casterContractRun = "go run ./cmd/contract-shards linux run " // and the mode
 	fixedPortsRun     = `go test -count=1 -p 1 -v -run "$selected" ./internal/contract/lg ./internal/contract/dlna`
 )
 
-func validateCasterContractMatrix(job, mode string) error {
+func validateCasterContractMatrix(job, mode, shards string) error {
 	_, strategy, present := strings.Cut(job, "    strategy:\n")
 	if end := regexp.MustCompile(`(?m)^    [^ ]`).FindStringIndex(strategy); end != nil {
 		strategy = strategy[:end[0]]
 	}
-	if !present || "    strategy:\n"+strategy != casterContractMatrix {
-		return fmt.Errorf("need the exact three independent contract runners")
+	if !present || "    strategy:\n"+strategy != goShardMatrix(shards) {
+		return fmt.Errorf("need the exact shards on independent runners")
 	}
 	header, _, ok := strings.Cut(job, "    steps:\n")
 	if !ok || strings.Contains(header, "\n    continue-on-error:") || strings.Contains(header, "\n    name:") {
@@ -34,9 +43,13 @@ func validateCasterContractMatrix(job, mode string) error {
           RIMOKON_BIN="$GITHUB_WORKSPACE/.local/bin/beam" RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 \
             go run ./cmd/contract-shards linux run normal "${{ matrix.shard }}"`
 	case "loopback":
-
 		want = `        working-directory: core
         run: RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 RIMOKON_TEST_ONE_LOOPBACK=1 go run ./cmd/contract-shards linux run loopback "${{ matrix.shard }}"`
+	case "race":
+		want = `        working-directory: core
+        # -race: some tests (the YouTube lounge's lock) catch their bug only with it; ~15 s more
+        # Every package once: the contracts in one shard, all others in the other
+        run: RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1 go run ./cmd/contract-shards linux run race "${{ matrix.shard }}"`
 	default:
 		return fmt.Errorf("unknown mode %s", mode)
 	}
@@ -52,6 +65,17 @@ func validateCasterContractMatrix(job, mode string) error {
 	if strings.TrimSpace(step) != strings.TrimSpace(want) {
 		return fmt.Errorf("every matrix runner must execute its exact strict command")
 	}
+	if mode == "race" {
+		// What isn't a test of a shard's own runs once, on the one that tests the code it checks
+		for _, name := range []string{"gofmt", "go vet", "Proxy DNS lookup in the Linux release build", "Cross-compile"} {
+			if !strings.Contains(job, "      - name: "+name+"\n        if: matrix.shard == 'rest'\n") {
+				return fmt.Errorf("%s must run on one shard, exactly once", name)
+			}
+		}
+		if n := strings.Count(job, "        if:"); n != 4 {
+			return fmt.Errorf("%d steps have a condition, want 4", n)
+		}
+	}
 	if mode == "normal" {
 		_, fixed, err := findStep(job, fixedPortsRun)
 		if err != nil || !strings.HasPrefix(fixed, "        if: needs.plan.outputs.twice != 'false' && matrix.shard == 'other'\n") {
@@ -63,9 +87,9 @@ func validateCasterContractMatrix(job, mode string) error {
 
 func TestLinuxCasterContractMatrices(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	for _, tc := range []struct{ name, mode string }{{"contract-go", "normal"}, {"contract-one-loopback", "loopback"}} {
-		t.Run(tc.name, func(t *testing.T) {
-			if err := validateCasterContractMatrix(w.jobs[tc.name], tc.mode); err != nil {
+	for _, tc := range goShards {
+		t.Run(tc.job, func(t *testing.T) {
+			if err := validateCasterContractMatrix(w.jobs[tc.job], tc.mode, tc.shards); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -74,17 +98,18 @@ func TestLinuxCasterContractMatrices(t *testing.T) {
 
 func TestLinuxCasterContractMatrixRefusesDroppedOrSkippedRunners(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/ci.yml")
-	for _, tc := range []struct{ name, mode string }{{"contract-go", "normal"}, {"contract-one-loopback", "loopback"}} {
-		t.Run(tc.name, func(t *testing.T) {
-			job := w.jobs[tc.name]
+	for _, tc := range goShards {
+		t.Run(tc.job, func(t *testing.T) {
+			job := w.jobs[tc.job]
+			first, last, _ := strings.Cut(tc.shards, ", ")
 			for _, change := range []struct{ name, from, to string }{
-				{"missing shard", `"other", "caster-1", "caster-2"`, `"other", "caster-1"`},
-				{"duplicate shard", `"other", "caster-1", "caster-2"`, `"other", "caster-1", "caster-1"`},
-				{"matrix exclusion", `"other", "caster-1", "caster-2"]`, `"other", "caster-1", "caster-2"]` + "\n        exclude:\n          - shard: caster-2"},
+				{"missing shard", tc.shards, first},
+				{"duplicate shard", tc.shards, first + ", " + first},
+				{"matrix exclusion", tc.shards + "]", tc.shards + "]\n        exclude:\n          - shard: " + last},
 				{"cancel other tests", "fail-fast: false", "fail-fast: true"},
 				{"ignore failed matrix", "    strategy:\n", "    continue-on-error: true\n    strategy:\n"},
-				{"skip execution", "        working-directory: core\n        run: ", "        if: matrix.shard != 'caster-2'\n        working-directory: core\n        run: "},
-				{"wrong shard", `"${{ matrix.shard }}"`, `"other"`},
+				{"skip execution", "        working-directory: core\n", "        if: matrix.shard != " + last + "\n        working-directory: core\n"},
+				{"wrong shard", `"${{ matrix.shard }}"`, first},
 				{"disable strict contracts", "RIMOKON_CONTRACT_STRICT=1 RIMOKON_TEST_OWN_NETWORK=1", "RIMOKON_CONTRACT_STRICT=0 RIMOKON_TEST_OWN_NETWORK=1"},
 			} {
 				t.Run(change.name, func(t *testing.T) {
@@ -100,7 +125,7 @@ func TestLinuxCasterContractMatrixRefusesDroppedOrSkippedRunners(t *testing.T) {
 					if target == job {
 						t.Fatalf("plant didn't change workflow: %q", change.from)
 					}
-					if err := validateCasterContractMatrix(target, tc.mode); err == nil {
+					if err := validateCasterContractMatrix(target, tc.mode, tc.shards); err == nil {
 						t.Fatal("unsafe workflow edit passed")
 					}
 				})

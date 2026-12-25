@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
@@ -167,65 +169,148 @@ func casterSelector(names []string) string {
 	return "^(" + strings.Join(quoted, "|") + ")$"
 }
 
+// linuxShards are the parts of each mode. caster is caster-1 and caster-2 at once: they mostly wait,
+// and each has a network of its own. contracts and rest are the race detector's run of every package.
+var linuxShards = map[string][]string{
+	"normal":   {"other", "caster", "caster-1", "caster-2"},
+	"loopback": {"other", "caster", "caster-1", "caster-2"},
+	"race":     {"contracts", "rest"},
+}
+
+func goList(pattern string) ([]string, error) {
+	cmd := exec.Command("go", "list", pattern)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("discover Go packages: %w", err)
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// otherContracts are the contract packages but the caster's.
+func otherContracts() ([]string, error) {
+	packages, err := goList("./internal/contract/...")
+	if err != nil {
+		return nil, err
+	}
+	return nonCasterPackages(packages)
+}
+
+// outsideContracts are the module's packages that otherContracts and the caster's halves leave.
+func outsideContracts() ([]string, error) {
+	packages, err := goList("./...")
+	if err != nil {
+		return nil, err
+	}
+	rest := slices.DeleteFunc(packages, func(name string) bool {
+		return name == rootPackage || strings.HasPrefix(name, rootPackage+"/")
+	})
+	if len(rest) == 0 {
+		return nil, fmt.Errorf("found no Go package outside the contracts")
+	}
+	return rest, nil
+}
+
+func casterHalves(mode string) ([][]string, error) {
+	tests, err := discoverCasterTests()
+	if err != nil {
+		return nil, err
+	}
+	return casterPlan(tests, casterTimings, mode)
+}
+
 func runLinux(args []string) error {
-	if len(args) != 3 || args[0] != "list" && args[0] != "run" ||
-		args[1] != "normal" && args[1] != "loopback" ||
-		args[2] != "other" && args[2] != "caster-1" && args[2] != "caster-2" {
-		return fmt.Errorf("usage: contract-shards linux list|run normal|loopback other|caster-1|caster-2")
+	if len(args) != 3 || args[0] != "list" && args[0] != "run" || !slices.Contains(linuxShards[args[1]], args[2]) {
+		return fmt.Errorf("usage: contract-shards linux list|run normal|loopback other|caster|caster-1|caster-2, or linux list|run race contracts|rest")
 	}
 	action, mode, shard := args[0], args[1], args[2]
 	if os.Getenv("RIMOKON_CONTRACT_STRICT") != "1" || os.Getenv("RIMOKON_TEST_OWN_NETWORK") != "1" {
 		return fmt.Errorf("Linux contract shards need RIMOKON_CONTRACT_STRICT=1 and RIMOKON_TEST_OWN_NETWORK=1")
 	}
-	loopback := mode == "loopback"
-	if loopback != (os.Getenv("RIMOKON_TEST_ONE_LOOPBACK") == "1") {
+	if (mode == "loopback") != (os.Getenv("RIMOKON_TEST_ONE_LOOPBACK") == "1") {
 		return fmt.Errorf("Linux contract mode %s disagrees with RIMOKON_TEST_ONE_LOOPBACK", mode)
 	}
 	artifact := os.Getenv("RIMOKON_BIN")
-	if (!loopback || artifact != "") && (!filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact))) {
+	if (mode == "normal" || artifact != "") && (!filepath.IsAbs(artifact) || !naming.IsCommand(filepath.Base(artifact))) {
 		return fmt.Errorf("release-style contracts need RIMOKON_BIN set to the absolute path of the built beam")
 	}
-	flags := []string{"test", "-count=1", "-v"}
-	if loopback {
-		flags = append(flags, "-timeout", "40m")
-	}
+	flags := map[string][]string{
+		"normal":   {"test", "-count=1", "-v"},
+		"loopback": {"test", "-count=1", "-v", "-timeout", "40m"},
+		"race":     {"test", "-timeout", "25m", "-race", "-count=1"},
+	}[mode]
+
 	var selected []string
-	if shard == "other" {
-		cmd := exec.Command("go", "list", "./internal/contract/...")
-		cmd.Stderr = os.Stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return fmt.Errorf("discover Go contract packages: %w", err)
-		}
-		selected, err = nonCasterPackages(strings.Fields(string(out)))
-		if err != nil {
-			return err
-		}
-		flags = append(flags, selected...)
-	} else {
-		discovered, err := discoverCasterTests()
+	var commands [][]string
+	add := func(names []string, args ...string) {
+		selected = append(selected, names...)
+		commands = append(commands, slices.Concat(flags, args))
+	}
+	switch shard {
+	case "other", "contracts":
+		packages, err := otherContracts()
 		if err != nil {
 			return err
 		}
-		shards, err := casterPlan(discovered, casterTimings, mode)
+		args := packages
+		if shard == "contracts" {
+			args = append([]string{"-p", "3"}, packages...) // beside the caster's halves
+		}
+		add(packages, args...)
+	case "rest":
+		packages, err := outsideContracts()
 		if err != nil {
 			return err
 		}
-		index := 0
-		if shard == "caster-2" {
-			index = 1
+		add(packages, packages...)
+	}
+	if strings.HasPrefix(shard, "caster") || shard == "contracts" {
+		planned := mode
+		if mode == "race" {
+			planned = "normal"
 		}
-		selected = shards[index]
-		flags = append(flags, "-run", casterSelector(selected), casterPackage)
+		halves, err := casterHalves(planned)
+		if err != nil {
+			return err
+		}
+		for i, half := range halves {
+			if name := fmt.Sprintf("caster-%d", i+1); shard == name || shard == "caster" || shard == "contracts" {
+				add(half, "-run", casterSelector(half), casterPackage)
+			}
+		}
 	}
 	if action == "list" {
 		fmt.Println(strings.Join(selected, "\n"))
 		return nil
 	}
-	cmd := exec.Command("go", flags...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := sideBySide(commands); err != nil {
 		return fmt.Errorf("Linux %s contract shard %s: %w", mode, shard, err)
 	}
 	return nil
+}
+
+// sideBySide runs go with each of these at once, to the end of all. One alone shows what it says as it
+// goes; of several, each is shown whole as it ends.
+func sideBySide(commands [][]string) error {
+	if len(commands) == 1 {
+		cmd := exec.Command("go", commands[0]...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		return cmd.Run()
+	}
+	var ending sync.WaitGroup
+	var showing sync.Mutex
+	failed := make([]error, len(commands))
+	for i, args := range commands {
+		ending.Add(1)
+		go func() {
+			defer ending.Done()
+			said, err := exec.Command("go", args...).CombinedOutput()
+			failed[i] = err
+			showing.Lock()
+			defer showing.Unlock()
+			os.Stdout.Write(said)
+		}()
+	}
+	ending.Wait()
+	return errors.Join(failed...)
 }

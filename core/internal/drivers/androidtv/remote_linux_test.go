@@ -199,6 +199,8 @@ func TestKeysFrom(t *testing.T) {
 	}
 	sim.Close()
 	eventually(t, "a key that fails", func() bool { _, err := run("h"); return errors.Is(err, device.ErrUnreachable) })
+	// Until the session knows, a line is still tried, and rightly said to be lost
+	eventually(t, "the end", func() bool { return s.gone() != nil })
 	_, err := run("t", "h", "\r")
 	says(t, err, device.ErrUnreachable, "the connection to the TV closed")
 }
