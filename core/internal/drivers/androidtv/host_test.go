@@ -181,6 +181,7 @@ func TestNotFollowed(t *testing.T) {
 		},
 		"an address given": func(t *testing.T, _ *Driver) int { t.Setenv("ANDROIDTV_HOST", emptied); return 0 },
 		"the search off":   func(t *testing.T, _ *Driver) int { t.Setenv("BEAM_NO_DISCOVERY", "1"); return 0 },
+		"pinned":           func(_ *testing.T, d *Driver) int { d.pinned = true; return 0 },
 		"another MAC":      func(_ *testing.T, d *Driver) int { d.fields["mac"] = otherMAC; return 1 },
 	} {
 		t.Run(name, func(t *testing.T) {

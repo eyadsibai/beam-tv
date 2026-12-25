@@ -30,13 +30,16 @@ func debug(msg string) {
 
 // tvConf is the LG TV as set up: its name, address and MAC. It's empty when the TV beam
 // picked isn't an LG, or there's none: then LGTV_HOST, or mDNS, finds one.
-type tvConf struct{ name, host, mac string }
+type tvConf struct {
+	name, host, mac string
+	pinned          bool // device.Config.Pinned
+}
 
 func confOf(c device.Config) tvConf {
 	if c.Kind != "lg" {
 		return tvConf{}
 	}
-	return tvConf{c.Name, c.Host, c.Field("mac")}
+	return tvConf{c.Name, c.Host, c.Field("mac"), c.Pinned}
 }
 
 // override is LGTV_HOST: an LG TV given by address, for this command.
@@ -133,13 +136,17 @@ func (c tvConf) withHost(ctx context.Context, use func(string) error) error {
 		}
 		return use(found)
 	}
-	return follow.Way{Saved: c.host, Answers: func() bool { return knock(c.host) }, Find: func(context.Context) string {
-		found := lookUp(mdnsName)
-		if found == "" || found == c.host || config.NormMAC(c.mac) == "" || !sameTV(found, c.mac) {
-			return ""
+	way := follow.Way{Saved: c.host, Answers: func() bool { return knock(c.host) }}
+	if !c.pinned {
+		way.Find = func(context.Context) string {
+			found := lookUp(mdnsName)
+			if found == "" || found == c.host || config.NormMAC(c.mac) == "" || !sameTV(found, c.mac) {
+				return ""
+			}
+			return found
 		}
-		return found
-	}}.Use(ctx, use)
+	}
+	return way.Use(ctx, use)
 }
 
 // A caller that needs only the host doesn't open an SSAP socket. Check the
