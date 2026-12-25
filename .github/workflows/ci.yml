@@ -93,6 +93,10 @@ jobs:
       - name: Documents say Rimokon, not Beam
         run: go -C core test -count=1 ./internal/ci -run '^(TestDocumentsSayRimokon|TestDocumentsOldNameCheckFindsAPlantedBeam)$'
 
+      # A change to the documentation alone gets no other test of it.
+      - name: Commands written out in the documents and the website
+        run: go -C core test -count=1 ./internal/cli -run '^(TestExamplesWork|TestExamplesThatWouldNotWork)$'
+
       - name: Go test discovery guard
         run: go -C core test -count=1 ./internal/ci -run '^(TestEveryGoTestPackageDisablesDiscovery|TestDiscoveryGuardFixtures)$'
 
