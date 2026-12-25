@@ -35,7 +35,6 @@ import (
 func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, withControls bool) int {
 	var (
 		wg          sync.WaitGroup
-		lines       strings.Builder
 		reachable   bool
 		tvStatus    device.Status
 		notPaired   bool
@@ -52,7 +51,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		go func() {
 			defer wg.Done()
 			var err error
-			tvStatus, err = c.tvStatusResult(ctx, &lines, io.Discard)
+			tvStatus, err = c.tvStatusResult(ctx, io.Discard, io.Discard)
 			reachable, notPaired = err == nil, tvStatus.NotPaired || errors.Is(err, device.ErrNotPaired)
 		}()
 		go func() {
@@ -65,15 +64,8 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		slp = c.sleeping(ctx)
 	}()
 	wg.Wait()
-	field := func(name string) string { // sed -n "s/^$1: *//p" | head -1 | sed 's/ *$//'
-		for _, line := range strings.Split(lines.String(), "\n") {
-			if rest, ok := strings.CutPrefix(line, name+":"); ok {
-				return strings.TrimRight(strings.TrimLeft(rest, " "), " ")
-			}
-		}
-		return ""
-	}
-	power, app, tvvol := field("power"), field("app"), field("volume")
+	answers := answersOf(tvStatus)
+	power, app := oneLine(answers.power), oneLine(answers.app)
 	appName, appBuiltin := c.screenName(app)
 	sleepOf := func(name, key string) any {
 		if o := py.AsObject(py.AsObject(slp).Get(name)); o != nil && o.Get(key) != nil && o.Get(key) != false {
@@ -81,22 +73,29 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		}
 		return nil
 	}
-	level, _, _ := strings.Cut(tvvol, " ")
-	var playing any // what plays: only the TVs whose status says (an Android TV with ADB)
-	if state := field("state"); state != "" {
-		var position any
-		if d, _, ok := parseClock(field("position")); ok {
-			position = py.Number(strconv.Itoa(int(d / time.Second)))
+	var level any // null when the TV didn't say one
+	muted := false
+	if v := answers.volume; v != nil {
+		if v.Known && v.Level >= 0 {
+			level = py.Number(strconv.Itoa(v.Level))
 		}
-		playing = py.NewObject().Set("app", app).Set("title", field("title")).Set("channel", field("channel")).
-			Set("state", state).Set("position", position).Set("duration", nil)
+		muted = v.Muted && !c.voice().plainVolume // (which has never said that it's muted)
+	}
+	var playing any // what plays: only the TVs whose status says (an Android TV with ADB)
+	if p := answers.playing; p != nil && oneLine(p.State) != "" {
+		var position any
+		if secs := int(p.Position / time.Second); secs >= 0 {
+			position = py.Number(strconv.Itoa(secs))
+		}
+		playing = py.NewObject().Set("app", app).Set("title", oneLine(p.Title)).Set("channel", oneLine(p.Channel)).
+			Set("state", oneLine(p.State)).Set("position", position).Set("duration", nil)
 	}
 	t := py.NewObject().
 		Set("id", c.tv).Set("backend", or(c.kind, config.DefaultKind)).Set("reachable", reachable).
-		Set("power", power).Set("app", app).Set("name", field("tv")).
+		Set("power", power).Set("app", app).Set("name", oneLine(answers.name)).
 		Set("app_name", appName).Set("app_builtin", appBuiltin).
 		Set("on", reachable && powerOn(power)).Set("screen_off", reachable && asciiLower(power) == "screen off").
-		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
+		Set("volume", level).Set("muted", muted).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
 	via := route.Unknown
@@ -235,6 +234,12 @@ func controlsHost(info device.Info, connected string) string {
 	return info.Host
 }
 
+// oneLine is what a TV said as the JSON has it: its first line, with no spaces around it.
+func oneLine(s string) string {
+	s, _, _ = strings.Cut(s, "\n")
+	return strings.Trim(s, " ")
+}
+
 // noSpaces is tr -d '[:space:]'.
 func noSpaces(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -265,20 +270,6 @@ func asciiLower(s string) string {
 		}
 	}
 	return string(b)
-}
-
-var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
-
-// num is jq's `if test("^[0-9]+$") then tonumber else null end`.
-func num(s string) any {
-	if !digitsOnly.MatchString(s) {
-		return nil
-	}
-	t := strings.TrimLeft(s, "0")
-	if t == "" {
-		t = "0"
-	}
-	return py.Number(t)
 }
 
 // valueOrNull is a field of a TV or speaker as jq reads it from tvcommon's JSON: null
