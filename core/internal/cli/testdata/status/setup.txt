@@ -1,0 +1,873 @@
+the default
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    exit 0
+the default, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "living",
+        "backend": "lg",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [
+        {
+          "id": "living",
+          "kind": "lg",
+          "can_cast": true,
+          "host": "127.0.0.9",
+          "speaker": "",
+          "sonos": "",
+          "current": true,
+          "default": true,
+          "sleep_at": null,
+          "sleep_in": null
+        },
+        {
+          "id": "den",
+          "kind": "roku",
+          "can_cast": false,
+          "host": "127.0.0.8",
+          "speaker": "hall",
+          "sonos": "hall",
+          "current": false,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        }
+      ],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": false
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "contextual": {
+        "mode": "hdmi",
+        "target": "living",
+        "route": "tv",
+        "controls": [
+          {
+            "action": "inputs",
+            "enabled": true
+          }
+        ]
+      }
+    }
+    exit 0
+another than the default, with a receiver
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    denon-avr: volume -34.5 dB, power on, input CD, STEREO
+    exit 0
+another than the default, with a receiver, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "den",
+        "backend": "roku",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "Roku",
+        "can_cast": false,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": false,
+        "can_level": false,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [
+        {
+          "id": "living",
+          "kind": "lg",
+          "can_cast": true,
+          "host": "127.0.0.9",
+          "speaker": "",
+          "sonos": "",
+          "current": false,
+          "default": true,
+          "sleep_at": null,
+          "sleep_in": null
+        },
+        {
+          "id": "den",
+          "kind": "roku",
+          "can_cast": false,
+          "host": "127.0.0.8",
+          "speaker": "hall",
+          "sonos": "hall",
+          "current": true,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        }
+      ],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": true
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "contextual": {
+        "mode": "basic",
+        "target": "den",
+        "controls": []
+      }
+    }
+    exit 0
+another than the default, with a receiver that's gone
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    denon-avr: volume ?
+    exit 0
+another than the default, with a receiver that's gone, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "den",
+        "backend": "roku",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "Roku",
+        "can_cast": false,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": false,
+        "can_level": false,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": null,
+        "volume_minimum": false,
+        "power": "",
+        "input": "",
+        "sound_mode": ""
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [
+        {
+          "id": "living",
+          "kind": "lg",
+          "can_cast": true,
+          "host": "127.0.0.9",
+          "speaker": "",
+          "sonos": "",
+          "current": false,
+          "default": true,
+          "sleep_at": null,
+          "sleep_in": null
+        },
+        {
+          "id": "den",
+          "kind": "roku",
+          "can_cast": false,
+          "host": "127.0.0.8",
+          "speaker": "hall",
+          "sonos": "hall",
+          "current": true,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        }
+      ],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": true
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": null,
+        "volume_minimum": false,
+        "power": "",
+        "input": "",
+        "sound_mode": ""
+      },
+      "contextual": {
+        "mode": "basic",
+        "target": "den",
+        "controls": []
+      }
+    }
+    exit 0
+no default, the first
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    exit 0
+no default, the first, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "living",
+        "backend": "lg",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [
+        {
+          "id": "living",
+          "kind": "lg",
+          "can_cast": true,
+          "host": "127.0.0.9",
+          "speaker": "",
+          "sonos": "",
+          "current": true,
+          "default": true,
+          "sleep_at": null,
+          "sleep_in": null
+        },
+        {
+          "id": "den",
+          "kind": "roku",
+          "can_cast": false,
+          "host": "127.0.0.8",
+          "speaker": "hall",
+          "sonos": "hall",
+          "current": false,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        }
+      ],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": false
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "contextual": {
+        "mode": "hdmi",
+        "target": "living",
+        "route": "tv",
+        "controls": [
+          {
+            "action": "inputs",
+            "enabled": true
+          }
+        ]
+      }
+    }
+    exit 0
+a default that isn't there
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    exit 0
+a default that isn't there, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "living",
+        "backend": "lg",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [
+        {
+          "id": "living",
+          "kind": "lg",
+          "can_cast": true,
+          "host": "127.0.0.9",
+          "speaker": "",
+          "sonos": "",
+          "current": true,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        },
+        {
+          "id": "den",
+          "kind": "roku",
+          "can_cast": false,
+          "host": "127.0.0.8",
+          "speaker": "hall",
+          "sonos": "hall",
+          "current": false,
+          "default": false,
+          "sleep_at": null,
+          "sleep_in": null
+        }
+      ],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": false
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "contextual": {
+        "mode": "hdmi",
+        "target": "living",
+        "route": "tv",
+        "controls": [
+          {
+            "action": "inputs",
+            "enabled": true
+          }
+        ]
+      }
+    }
+    exit 0
+a TV by its address, and none set up
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    exit 0
+a TV by its address, and none set up, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "",
+        "backend": "lg",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "screen": {},
+      "setup": {
+        "configured": false
+      },
+      "tvs": [],
+      "speakers": [],
+      "scenes": [],
+      "sonos": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "contextual": {
+        "mode": "basic",
+        "target": "",
+        "controls": []
+      }
+    }
+    exit 0
+a TV by its address, and only a receiver set up
+  whatever is set up:
+    tv:      Den TV
+    power:   Active
+    app:     com.webos.app.hdmi2
+    volume:  20 (muted)
+    denon-avr: volume -34.5 dB, power on, input CD, STEREO
+    exit 0
+a TV by its address, and only a receiver set up, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "",
+        "backend": "lg",
+        "reachable": true,
+        "power": "Active",
+        "app": "com.webos.app.hdmi2",
+        "name": "Den TV",
+        "app_name": "HDMI 2",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": "127.0.0.9:3001",
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": true
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "contextual": {
+        "mode": "basic",
+        "target": "",
+        "controls": []
+      }
+    }
+    exit 0
+only a receiver
+  whatever is set up:
+    denon-avr: volume -34.5 dB, power on, input CD, STEREO
+    exit 0
+only a receiver, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "",
+        "backend": "lg",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": null,
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "screen": {},
+      "setup": {
+        "configured": true
+      },
+      "tvs": [],
+      "speakers": [
+        {
+          "id": "hall",
+          "kind": "denon-avr",
+          "host": "127.0.0.1",
+          "current": true
+        }
+      ],
+      "scenes": [],
+      "sonos": {
+        "id": "hall",
+        "kind": "denon-avr",
+        "host": "127.0.0.1",
+        "reachable": true,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false,
+        "volume_db": -34.5,
+        "volume_minimum": false,
+        "power": "on",
+        "input": "CD",
+        "sound_mode": "STEREO"
+      },
+      "contextual": {
+        "mode": "speaker",
+        "target": "hall",
+        "route": "speaker",
+        "controls": [
+          {
+            "action": "volume_up",
+            "enabled": true
+          },
+          {
+            "action": "volume_down",
+            "enabled": true
+          },
+          {
+            "action": "mute",
+            "enabled": true
+          }
+        ]
+      }
+    }
+    exit 0
+nothing at all
+  whatever is set up:
+    lgtv: no TV is set up
+    exit 0
+nothing at all, --json
+  whatever is set up:
+    {
+      "tv": {
+        "id": "",
+        "backend": "lg",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "kind_name": "LG webOS",
+        "can_cast": true,
+        "can_keys": true,
+        "can_type": true,
+        "can_youtube": true,
+        "can_youtube_search": true,
+        "can_level": true,
+        "endpoint": null,
+        "wake_target": null
+      },
+      "speaker": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "screen": {},
+      "setup": {
+        "configured": false
+      },
+      "tvs": [],
+      "speakers": [],
+      "scenes": [],
+      "sonos": {
+        "id": "",
+        "kind": "",
+        "host": "",
+        "reachable": false,
+        "volume": null,
+        "muted": false,
+        "playback": "",
+        "can_play_pause": false
+      },
+      "contextual": {
+        "mode": "basic",
+        "target": "",
+        "controls": []
+      }
+    }
+    exit 0

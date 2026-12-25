@@ -1,0 +1,1331 @@
+everything
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    exit 0
+everything, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+muted
+  lg androidtv roku chromecast dlna cec unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 (muted)
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    exit 0
+muted, --json
+  lg androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+  samsung:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+at 0
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  0 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 0
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  0
+    exit 0
+at 0, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 0,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+no level
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  ? |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: ?
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  ?
+    exit 0
+no level, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+no level, muted
+  lg androidtv roku chromecast dlna cec unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  ? (muted)
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: ?
+    exit 0
+no level, muted, --json
+  lg androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+  samsung:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+a level below 0
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  -1 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: -1
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  -1
+    exit 0
+a level below 0, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+muted, but it didn't answer about the volume
+  lg samsung androidtv roku chromecast cec unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    exit 0
+  dlna:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  |
+    exit 0
+muted, but it didn't answer about the volume, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+answered with nothing
+  lg roku unknown:
+    power:   ?
+    app:     ?
+    volume:  ? |
+    exit 0
+  samsung:
+    power:   ?
+    app:     ?
+    volume: ?
+    exit 0
+  androidtv chromecast dlna cec:
+    power:   ?
+    app:     ?
+    volume:  ?
+    exit 0
+answered with nothing, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "?",
+        "app": "?",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+nothing answered
+  lg samsung androidtv roku chromecast dlna cec unknown:
+    tv:      Den TV
+    input:   HDMI 1
+    exit 0
+nothing answered, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "",
+        "app": "",
+        "name": "Den TV",
+        "app_name": "",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+only its power
+  lg:
+    power:   Active
+    lgtv: status failed: the TV stopped answering
+    exit 0
+  samsung:
+    power:   Active
+    samsungtv: the TV stopped answering
+    exit 0
+  androidtv chromecast:
+    power:   Active
+    <kind>: the TV stopped answering
+    exit 0
+  roku unknown:
+    power:   Active
+    rimokon: status failed: the TV stopped answering
+    exit 0
+  dlna:
+    power:   Active
+    volume:  |
+    exit 0
+  cec:
+    power:   Active
+    cectv: the TV stopped answering
+    exit 0
+only its power, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "Active",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+only its app
+  lg:
+    app:     netflix
+    lgtv: status failed: the TV stopped answering
+    exit 0
+  samsung:
+    app:     netflix
+    samsungtv: the TV stopped answering
+    exit 0
+  androidtv chromecast:
+    app:     netflix
+    <kind>: the TV stopped answering
+    exit 0
+  roku unknown:
+    app:     netflix
+    rimokon: status failed: the TV stopped answering
+    exit 0
+  dlna:
+    app:     netflix
+    exit 0
+  cec:
+    app:     netflix
+    cectv: the TV stopped answering
+    exit 0
+only its app, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "netflix",
+        "name": "",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+only its volume
+  lg:
+    volume:  5 (muted)
+    lgtv: status failed: the TV stopped answering
+    exit 0
+  samsung:
+    volume: 5
+    samsungtv: the TV stopped answering
+    exit 0
+  androidtv chromecast:
+    volume:  5 (muted)
+    <kind>: the TV stopped answering
+    exit 0
+  roku unknown:
+    volume:  5 (muted)
+    rimokon: status failed: the TV stopped answering
+    exit 0
+  dlna:
+    volume:  5 (muted)
+    exit 0
+  cec:
+    volume:  5 (muted)
+    cectv: the TV stopped answering
+    exit 0
+only its volume, --json
+  lg androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": 5,
+        "muted": true,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+  samsung:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": 5,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+a status that failed at once
+  lg:
+    lgtv: status failed: the TV stopped answering
+    exit 0
+  samsung:
+    samsungtv: the TV stopped answering
+    exit 0
+  androidtv chromecast:
+    <kind>: the TV stopped answering
+    exit 0
+  roku unknown:
+    rimokon: status failed: the TV stopped answering
+    exit 0
+  dlna:
+    exit 0
+  cec:
+    cectv: the TV stopped answering
+    exit 0
+a status that failed at once, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+standby, said as a failure
+  lg samsung androidtv roku chromecast cec unknown:
+    tv:      Den TV
+    power:   standby
+    exit 0
+  dlna:
+    tv:      Den TV
+    power:   standby
+    volume:  |
+    exit 0
+standby, said as a failure, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "standby",
+        "app": "",
+        "name": "Den TV",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+standby
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active Standby
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active Standby
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active Standby
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    exit 0
+standby, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active Standby",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+Screen Off
+  lg roku unknown:
+    tv:      Den TV
+    power:   Screen Off
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Screen Off
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Screen Off
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    exit 0
+Screen Off, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Screen Off",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": true,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+spaces around
+  lg roku unknown:
+    tv:        Den TV  |
+    power:    Active |
+    app:      netflix |
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:        Den TV  |
+    power:    Active |
+    app:      netflix |
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:        Den TV  |
+    power:    Active |
+    app:      netflix |
+    input:   HDMI 1
+    volume:  20
+    exit 0
+spaces around, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+colons inside
+  lg roku unknown:
+    tv:      tv: power: off
+    power:   Active
+    app:     app: x
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      tv: power: off
+    power:   Active
+    app:     app: x
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      tv: power: off
+    power:   Active
+    app:     app: x
+    input:   HDMI 1
+    volume:  20
+    exit 0
+colons inside, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "app: x",
+        "name": "tv: power: off",
+        "app_name": "App: x",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+a second line
+  lg roku unknown:
+    tv:      Den
+    TV
+    power:   Active
+    app:     netflix
+    more
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      Den
+    TV
+    power:   Active
+    app:     netflix
+    more
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den
+    TV
+    power:   Active
+    app:     netflix
+    more
+    input:   HDMI 1
+    volume:  20
+    exit 0
+a second line, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+not paired, but it answers
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    exit 0
+not paired, but it answers, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "paired": false
+plays
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   Film
+    channel: One
+    state:   playing
+    position: 1:02:03
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   Film
+    channel: One
+    state:   playing
+    position: 1:02:03
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   Film
+    channel: One
+    state:   playing
+    position: 1:02:03
+    exit 0
+plays, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Film",
+          "channel": "One",
+          "state": "playing",
+          "position": 3723,
+          "duration": null
+        },
+plays, with no title or channel
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   Plex
+    state:   paused
+    position: 0:01
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   Plex
+    state:   paused
+    position: 0:01
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   Plex
+    state:   paused
+    position: 0:01
+    exit 0
+plays, with no title or channel, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Plex",
+          "channel": "",
+          "state": "paused",
+          "position": 1,
+          "duration": null
+        },
+plays, and says little
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   |
+    state:   |
+    position: 0:00
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   |
+    state:   |
+    position: 0:00
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   |
+    state:   |
+    position: 0:00
+    exit 0
+plays, and says little, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+plays, spaces around
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:    Film |
+    channel:  |
+    state:    paused |
+    position: 1:00
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:    Film |
+    channel:  |
+    state:    paused |
+    position: 1:00
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:    Film |
+    channel:  |
+    state:    paused |
+    position: 1:00
+    exit 0
+plays, spaces around, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Film",
+          "channel": "",
+          "state": "paused",
+          "position": 60,
+          "duration": null
+        },
+plays, before its start
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   Live
+    state:   playing
+    position: -1:-5
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   Live
+    state:   playing
+    position: -1:-5
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   Live
+    state:   playing
+    position: -1:-5
+    exit 0
+plays, before its start, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Live",
+          "channel": "",
+          "state": "playing",
+          "position": null,
+          "duration": null
+        },
+plays, a moment before its start
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   Live
+    state:   playing
+    position: 0:00
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   Live
+    state:   playing
+    position: 0:00
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   Live
+    state:   playing
+    position: 0:00
+    exit 0
+plays, a moment before its start, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Live",
+          "channel": "",
+          "state": "playing",
+          "position": 0,
+          "duration": null
+        },
+plays, two seconds before its start
+  lg roku unknown:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20 |
+    title:   Live
+    state:   playing
+    position: 0:-2
+    exit 0
+  samsung:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume: 20
+    title:   Live
+    state:   playing
+    position: 0:-2
+    exit 0
+  androidtv chromecast dlna cec:
+    tv:      Den TV
+    power:   Active
+    app:     netflix
+    input:   HDMI 1
+    volume:  20
+    title:   Live
+    state:   playing
+    position: 0:-2
+    exit 0
+plays, two seconds before its start, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": true,
+        "power": "Active",
+        "app": "netflix",
+        "name": "Den TV",
+        "app_name": "Netflix",
+        "app_builtin": "",
+        "on": true,
+        "screen_off": false,
+        "volume": 20,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "netflix",
+          "title": "Live",
+          "channel": "",
+          "state": "playing",
+          "position": null,
+          "duration": null
+        },
+plays, with nothing else answered
+  lg:
+    title:   Film
+    state:   playing
+    position: 0:00
+    lgtv: status failed: the TV stopped answering
+    exit 0
+  samsung:
+    title:   Film
+    state:   playing
+    position: 0:00
+    samsungtv: the TV stopped answering
+    exit 0
+  androidtv chromecast:
+    title:   Film
+    state:   playing
+    position: 0:00
+    <kind>: the TV stopped answering
+    exit 0
+  roku unknown:
+    title:   Film
+    state:   playing
+    position: 0:00
+    rimokon: status failed: the TV stopped answering
+    exit 0
+  dlna:
+    title:   Film
+    state:   playing
+    position: 0:00
+    exit 0
+  cec:
+    title:   Film
+    state:   playing
+    position: 0:00
+    cectv: the TV stopped answering
+    exit 0
+plays, with nothing else answered, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": {
+          "app": "",
+          "title": "Film",
+          "channel": "",
+          "state": "playing",
+          "position": 0,
+          "duration": null
+        },
+unreachable
+  lg:
+    lgtv: the TV doesn't answer
+    exit 0
+  samsung:
+    samsungtv: the TV doesn't answer
+    exit 0
+  androidtv chromecast:
+    <kind>: the TV doesn't answer
+    exit 0
+  roku unknown:
+    rimokon: the TV doesn't answer
+    exit 0
+  dlna:
+    exit 0
+  cec:
+    cectv: the TV doesn't answer
+    exit 0
+unreachable, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+never paired
+  lg:
+    lgtv: not paired
+    exit 0
+  samsung:
+    samsungtv: not paired
+    exit 0
+  androidtv chromecast:
+    <kind>: not paired
+    exit 0
+  roku unknown:
+    rimokon: not paired
+    exit 0
+  dlna:
+    exit 0
+  cec:
+    cectv: not paired
+    exit 0
+never paired, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
+        "paired": false
+a busy adapter
+  lg:
+    lgtv: the adapter is busy
+    exit 0
+  samsung:
+    samsungtv: the adapter is busy
+    exit 0
+  androidtv chromecast:
+    <kind>: the adapter is busy
+    exit 0
+  roku unknown:
+    rimokon: the adapter is busy
+    exit 0
+  dlna:
+    exit 0
+  cec:
+    cectv: the adapter is busy
+    exit 1
+a busy adapter, --json
+  lg samsung androidtv roku chromecast dlna cec unknown:
+        "id": "box",
+        "backend": "<kind>",
+        "reachable": false,
+        "power": "",
+        "app": "",
+        "name": "",
+        "app_name": "",
+        "app_builtin": "",
+        "on": false,
+        "screen_off": false,
+        "volume": null,
+        "muted": false,
+        "sleep_at": null,
+        "sleep_in": null,
+        "playing": null,
