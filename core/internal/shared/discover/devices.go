@@ -78,9 +78,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	if ctx.Err() == nil {
 		c.described = relocate(ctx, nets, c.said) // a TV with two addresses, at its description's
 	}
-	short.Answered = slices.ContainsFunc(c.addresses(), func(ip netip.Addr) bool {
-		return !slices.ContainsFunc(nets, func(n Network) bool { return n.Own == ip && !n.far })
-	})
+	short.Answered = c.others(nets)
 	found = c.identify(ctx)
 	short.TimedOut = ctx.Err() == context.DeadlineExceeded && caller.Err() == nil
 	slices.SortFunc(found, func(a, b Device) int {

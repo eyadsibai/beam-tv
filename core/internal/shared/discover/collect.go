@@ -66,6 +66,13 @@ func collect(ctx context.Context, nets []Network, short *Shortfall) (c candidate
 	return c, err
 }
 
+// others is whether any candidate isn't this computer itself.
+func (c candidates) others(nets []Network) bool {
+	return slices.ContainsFunc(c.addresses(), func(ip netip.Addr) bool {
+		return !slices.ContainsFunc(nets, func(n Network) bool { return n.Own == ip && !n.far })
+	})
+}
+
 // addresses are the candidates', in the order they're asked.
 func (c candidates) addresses() (ips []netip.Addr) {
 	seen := map[netip.Addr]bool{}
