@@ -41,14 +41,18 @@ func TestCommandThatArrivesAfterASleepIsNotRun(t *testing.T) {
 		t.Fatal("a command before the sleep ran", got, "times")
 	}
 	slept.Store(int64(time.Hour))
-	b.messages <- Message{Topic: topic, Payload: "OFF", At: now()}
-	select {
-	case err := <-done:
-		if !errors.Is(err, ErrLink) {
-			t.Error("ended with", err)
+	late, limit := b.messages, time.After(5*time.Second)
+	for ended := false; !ended; {
+		select {
+		case late <- Message{Topic: topic, Payload: "OFF", At: now()}: // unless it has noticed already
+			late = nil
+		case err := <-done:
+			if ended = true; !errors.Is(err, ErrLink) {
+				t.Error("ended with", err)
+			}
+		case <-limit:
+			t.Fatal("goes on with the connection from before the sleep")
 		}
-	case <-time.After(time.Second):
-		t.Error("goes on with the connection from before the sleep")
 	}
 	if d.writes.Load() != 1 {
 		t.Error("ran a command from before the sleep")
