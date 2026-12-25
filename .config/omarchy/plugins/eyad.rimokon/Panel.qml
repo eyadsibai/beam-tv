@@ -427,6 +427,18 @@ Panel {
             }
           }
 
+          // What a schedule does next
+          Text {
+            textFormat: Text.PlainText
+            visible: !media.missingCli && (media.canControlTV || media.speakerMode) && text !== ""
+            width: parent.width
+            text: media.scheduleSummary
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
           Text {
             textFormat: Text.PlainText
             visible: text !== ""
