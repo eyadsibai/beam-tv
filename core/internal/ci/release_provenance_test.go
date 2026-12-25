@@ -480,14 +480,21 @@ func TestReleaseProvenanceDownloadInstructions(t *testing.T) {
 func TestReleaseProvenanceReadError(t *testing.T) {
 	r := newSigningRun(t)
 	r.builds()
-	real, err := exec.LookPath("shasum")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.env["REAL_SHASUM"] = real
-	testFile(t, r.path("shasum"), linuxPackageMockShebang(t)+`"$REAL_SHASUM" "$@"
-exit 1
+	failed := 0
+	for _, tool := range []string{"sha256sum", "shasum"} { // either may be the one here
+		real, err := exec.LookPath(tool)
+		if err != nil {
+			continue
+		}
+		failed++
+		// It fails at what it reads from a pipe or a redirect, as inventory gives it. Named files still work.
+		testFile(t, r.path(tool), linuxPackageMockShebang(t)+real+` "$@"
+[[ $* == *imokon* || $* == *SUMS* ]]
 `, 0700)
+	}
+	if failed == 0 {
+		t.Fatal("neither sha256sum nor shasum is here")
+	}
 	r.run(false, "prepare")
 }
 

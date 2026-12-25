@@ -36,8 +36,13 @@ files() {
   esac
 }
 
-# shasum is also installed on the hosted Mac. The digest string is fixed
-# width: one 64-character hex digest per name, in files() order.
+# digest hashes what it reads. Linux always has sha256sum (Arch keeps shasum off the
+# usual PATH), and an older Mac only shasum.
+digest() {
+  if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi
+}
+
+# The digest string is fixed width: one 64-character hex digest per name, in files() order.
 inventory() {
   local folder=$1 file line
   shift
@@ -47,7 +52,7 @@ inventory() {
   for file in "$@"; do
     [[ -f $folder/$file && ! -L $folder/$file && -s $folder/$file ]] ||
       die "Missing, linked or empty file: $file"
-    line=$(shasum -a 256 < "$folder/$file") || die "Could not hash $file"
+    line=$(digest < "$folder/$file") || die "Could not hash $file"
     [[ ${line%% *} =~ ^[0-9a-f]{64}$ ]] || die "Invalid digest for $file"
     printf '%s' "${line%% *}"
   done

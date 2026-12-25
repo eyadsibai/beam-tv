@@ -88,10 +88,11 @@ verify() {
 }
 verify SHA256SUMS && verify "$file" &&
   entry=$(awk -v file="$file" '$2 == file {print; n++} END {if (n != 1) exit 1}' SHA256SUMS) &&
-  printf '%s\n' "$entry" | shasum -a 256 -c -
+  if command -v shasum >/dev/null; then printf '%s\n' "$entry" | shasum -a 256 -c -
+  else printf '%s\n' "$entry" | sha256sum -c -; fi
 ```
 
-Install only if both attestations verify and the last line says `OK`. On a Linux system without `shasum`, use `sha256sum -c -` for the last check. If you have the full commit SHA from an independent trusted source, add `--source-digest "$sha" --signer-digest "$sha"` to the `gh` command with `sha` set to that commit.
+Install only if both attestations verify and the last line says `OK`. If you have the full commit SHA from an independent trusted source, add `--source-digest "$sha" --signer-digest "$sha"` to the `gh` command with `sha` set to that commit.
 
 ## Ubuntu, Debian, Fedora
 
