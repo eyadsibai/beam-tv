@@ -228,8 +228,8 @@ _beam() {
     apps) _beam_reply "--json --refresh --all" ;;
     logs) _beam_reply "-f -n --component --level --bundle --keep-ips --debug-on --debug-off --path" ;;
     present)
-      if ((n == 1)); then _beam_reply "$(_beam_tvs)"
-      elif ((n == 2)); then _beam_reply_lines "$(compgen -d -- "$_beam_cur")"; fi ;;
+      if ((n == 1)); then _beam_reply "next prev stop status"; _beam_reply_lines "$(_beam_tvs)"
+      elif ((n == 2)); then _beam_reply_lines "$(compgen -f -- "$_beam_cur")"; fi ;;
     demo) _beam_reply "--help" ;;
     test-screen) _beam_reply "--panel-care" ;;
     message)

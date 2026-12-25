@@ -13,7 +13,7 @@ func TestATVThatTakesNoCast(t *testing.T) {
 		}
 	}
 	setupBox(t, "default = 'box'\n[tv.box]\nkind = 'roku'\nhost = '127.0.0.9'\n")
-	if code, _, errs, _ := runBeam(t, "present", "box", t.TempDir()); code != 2 || !strings.Contains(errs, "this TV cannot receive a photo presentation") {
+	if code, _, errs, _ := runBeam(t, "present", "box", t.TempDir()); code != 2 || !strings.Contains(errs, "this TV cannot receive a presentation") {
 		t.Errorf("photos for a Roku: %d, %q", code, errs)
 	}
 }

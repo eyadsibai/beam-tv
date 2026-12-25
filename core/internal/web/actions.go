@@ -40,6 +40,7 @@ var actions = map[string]func(*Beam, object) (answer, error){
 	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
 	"type": (*Beam).typeText, "search": (*Beam).search, "tvsearch": (*Beam).tvSearch,
 	"youtube": (*Beam).youtube, "link": (*Beam).link, "cast": (*Beam).cast,
+	"present": (*Beam).present,
 }
 
 // routes are the paths there are, the only ones Beam's log names.
@@ -405,6 +406,17 @@ func (b *Beam) cast(body object) (answer, error) {
 	}
 	defer b.beginChange()()
 	return ran(b.run([]string{"cast", cmd}, usual, ""))
+}
+
+// present turns the page of what's presented from this computer, or ends it.
+func (b *Beam) present(body object) (answer, error) {
+	cmd := word(body, "cmd")
+	if cmd != "next" && cmd != "prev" && cmd != "stop" {
+		return answer{}, badRequest("unknown presentation command")
+	}
+	defer b.beginChange()()
+	// It answers once the TVs show the page
+	return ran(b.run([]string{b.Path(), "present", cmd}, castTimeout, ""))
 }
 
 // webLink is a link to send to the TV: http or https, with a host, in one piece.

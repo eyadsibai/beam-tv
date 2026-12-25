@@ -43,7 +43,7 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 With it you can:
 
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
-- **Local photo presentations** use `rimokon present living_room ~/Photos/album` to show PNG and JPEG pages on one explicitly named TV. Step through the photos from the terminal. See [photo presentations](docs/using-beam.md#present-local-photos).
+- **Presentations:** `rimokon present living_room talk.pdf` shows a PDF, slides or a folder of photos on one TV or several. Turn the pages from the terminal, a key binding or your phone. See [presentations](docs/using-beam.md#present-photos-a-pdf-or-slides).
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
 - **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).

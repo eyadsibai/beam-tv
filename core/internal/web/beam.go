@@ -178,7 +178,10 @@ func (b *Beam) status() object {
 		}
 	}
 	state["cast"] = object{}
-	if ok, out := b.run([]string{"cast", "status", "--json"}, 10*time.Second, ""); ok {
+	// While a presentation has the TV there is no cast
+	if shown := b.presentation(state); len(shown) > 0 {
+		state["present"] = shown
+	} else if ok, out := b.run([]string{"cast", "status", "--json"}, 10*time.Second, ""); ok {
 		if v, ok := parse([]byte(out)); ok {
 			state["cast"] = v
 		}
@@ -526,4 +529,26 @@ func (b *Beam) Close() {
 	for end := time.Now().Add(command.Stopping + time.Second); b.running.Load() > 0 && time.Now().Before(end); {
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// presentation is what's presented from this computer (rimokon present), if anything is. A page that's
+// pinned to a TV shows only one that's on that TV.
+func (b *Beam) presentation(state object) object {
+	ok, out := b.run([]string{b.Path(), "present", "status", "--json"}, 5*time.Second, "")
+	if !ok {
+		return nil
+	}
+	v, _ := parse([]byte(out))
+	shown, _ := v.(object)
+	if shown["pages"] == nil { // {}: nothing is
+		return nil
+	}
+	if b.TV != "" {
+		tv, _ := state["tv"].(object)
+		on, _ := shown["tvs"].([]any)
+		if !slices.ContainsFunc(on, func(name any) bool { return name == word(tv, "id") }) {
+			return nil
+		}
+	}
+	return shown
 }

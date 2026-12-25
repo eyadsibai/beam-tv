@@ -23,7 +23,8 @@ When the user asks how to set up another AI assistant, `rimokon agents` shows in
 |---|---|
 | `rimokon tvs --json` | The TVs set up: `[{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]` |
 | `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos, musiccast or denon-avr |
-| `rimokon present TV FOLDER` | Shows a folder of local PNG and JPEG photos on that TV, one at a time. TV is its full saved name. It must be on, with nothing playing; end a cast first with `rimokon cast quit`. It runs in a terminal and takes `next`, `prev` and `stop` |
+| `rimokon present TV[,TV2] FOLDER\|FILE` | Shows a folder of PNG and JPEG photos, a PDF or slides (.pptx, .ppt, .odp) on those TVs, a page at a time. A TV is its full saved name. It must be on, with nothing playing; end a cast first with `rimokon cast quit`. It keeps running until it is stopped, so start it in the background or in a terminal of its own |
+| `rimokon present next\|prev\|N\|stop\|status [--json]` | Turns the pages of the presentation that runs on this computer, ends it, or says which page it is on |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
 | Every room at a glance | `rimokon status --all` (or `--all --json`). Omit TV and speaker selectors. Three seconds per device. `-` means unreported, `no answer` means unreachable or busy. LG power and app need a key accepted within the last 7 days |

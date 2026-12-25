@@ -253,12 +253,16 @@ jobs:
           if ! command -v yt-dlp >/dev/null; then
             packages+=(yt-dlp)
           fi
+          if ! command -v pdftoppm >/dev/null; then
+            packages+=(poppler-utils)
+          fi
           if ((${#packages[@]})); then
             .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
           command -v yt-dlp >/dev/null
+          command -v pdftoppm >/dev/null
 
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh
@@ -495,12 +499,16 @@ jobs:
           if ! command -v yt-dlp >/dev/null; then
             packages+=(yt-dlp)
           fi
+          if ! command -v pdftoppm >/dev/null; then
+            packages+=(poppler-utils)
+          fi
           if ((${#packages[@]})); then
             .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
           command -v yt-dlp >/dev/null
+          command -v pdftoppm >/dev/null
       # The media keys' tests (internal/mpris, internal/shared/dbus, internal/contract/mpris)
       # give each test a session bus of its own
       - name: dbus-daemon
@@ -599,12 +607,16 @@ jobs:
           if ! command -v yt-dlp >/dev/null; then
             packages+=(yt-dlp)
           fi
+          if ! command -v pdftoppm >/dev/null; then
+            packages+=(poppler-utils)
+          fi
           if ((${#packages[@]})); then
             .github/apt-install.sh --no-install-recommends "${packages[@]}"
           fi
           command -v ffmpeg >/dev/null
           command -v ffprobe >/dev/null
           command -v yt-dlp >/dev/null
+          command -v pdftoppm >/dev/null
 
       - name: Shells for completion contracts
         run: .github/apt-install.sh fish zsh

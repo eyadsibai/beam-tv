@@ -365,21 +365,49 @@ Local music has the same queue, controls and [remembered place](#where-each-vide
 
 The TV is told that it's sound, with the file's name as its title. Whether it shows the title or the cover, and whether it goes on to the next track with its screen off, is up to the TV. Subtitles are for video only.
 
-### Present local photos
+### Present photos, a PDF or slides
 
-Use this command with the chosen TV on and its media receiver idle.
+Show a folder of photos, a PDF or slides on a TV, a page at a time. Only the pages go to the TV, so the rest of your desktop stays private.
 
 ```sh
 rimokon present living_room ~/Photos/album
+rimokon present living_room ~/Documents/talk.pdf
+rimokon present living_room,bedroom ~/Documents/talk.pptx
 ```
 
-Name one saved TV exactly. Rimokon uses its configured host, pinned to one IPv4 address, regardless of the current TV or address overrides. Finish an existing cast and run `rimokon cast quit` first. A Cast input must be active and awake. Rimokon refuses a receiver with active playback, an occupied Cast app, or an uncertain media identity. DLNA reports the renderer's own playback state, so finish any separate native app or input playback on your TV before starting.
+The last one shows the same page on both TVs.
 
-Type `next` or `prev` and press Enter to step through the photos. `stop` or Ctrl-C ends the presentation. The first and last pages stay put at their respective boundaries. The video queue and saved positions stay independent. If another sender takes over, Rimokon leaves that sender's media alone and ends its presentation when you next change pages or stop.
+Name each TV in full, as `rimokon tvs` lists it. It has to be on, with nothing playing: finish a cast first, and run `rimokon cast quit`. Rimokon won't take over a TV that's playing something else.
 
-Rimokon accepts regular PNG and JPEG files in the chosen folder in natural order. It skips hidden files, links and subfolders. The limits are 100 photos, 40 MiB per photo, 400 MiB total, 64 megapixels per photo and 8192 pixels on either side. FFmpeg generates a silent H.264 page with the picture fitted inside a 1080p frame. FFprobe verifies that the clip is complete before Rimokon loads it. Rimokon pauses the page and serves only its private clip to the selected TV. The previous page URL is revoked when you move on. The private copies and clips are removed at the end. Select the previous native app or input on the TV yourself afterward.
+**Turning the pages.** At the prompt, type `next`, `prev` or a page's number, then Enter. `stop` or Ctrl-C ends it. These do the same from another terminal, or from a key binding:
 
-This transport has been exercised with simulated DLNA and Google Cast receivers. Physical-TV image display, orientation and prolonged paused-frame holding still need directed hardware checks. PDF rendering, slides, phone controls and multi-TV presentations are later work.
+```sh
+rimokon present next
+rimokon present prev
+rimokon present 12
+rimokon present stop
+rimokon present status
+```
+
+`status` prints `Page 3/20`, or JSON with `--json`.
+
+The [phone remote](#from-your-phone) shows the page and has buttons for next, previous and stop while the presentation runs. Rimokon prepares the next page while you talk, so it comes quickly. A jump further takes some seconds.
+
+**What it can show**
+
+| | Needs | Limits |
+|---|---|---|
+| A folder of PNG and JPEG photos, in natural order | FFmpeg | 100 photos, 40 MiB each, 400 MiB together, 64 megapixels and 8192 pixels on a side. Hidden files, links and subfolders are skipped |
+| A PDF | [Poppler](install.md#what-each-program-is-for) too | 200 MiB. One with a password can't be shown |
+| Slides: `.pptx`, `.ppt`, `.ppsx`, `.pps`, `.odp` | Poppler and LibreOffice too | 200 MiB. Each slide is one still page: no animations, films or sound. Macros aren't run, and pictures that are on a web site aren't fetched |
+
+If LibreOffice shows your slides with other fonts than you're used to, save them as a PDF in the program you made them with.
+
+**Several TVs.** At the start, every one of them has to show the first page. If somebody puts something else on one of them later, that TV is left to them and the others go on.
+
+Each page is made into a short silent video that the TV holds paused, and only the chosen TV can fetch it. The copies are removed at the end, your video queue and saved positions stay as they are, and you choose the TV's app or input again yourself.
+
+This has been tried with simulated DLNA and Google Cast devices only. How a real TV shows the pages, and how long it holds one, still has to be checked.
 
 ### One video on several TVs
 

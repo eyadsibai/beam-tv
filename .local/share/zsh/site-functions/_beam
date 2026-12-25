@@ -208,7 +208,7 @@ _beam_main() {
     'settings:move the folders to their new name, or convert the former config'
     'library:a Jellyfin, Plex or DLNA library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
-    'present:show local photos on one exact TV'
+    'present:show photos, a PDF or slides on TVs'
     'move:continue the cast on another TV'
     'demo:try a simulated TV and speaker'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
@@ -284,7 +284,7 @@ _beam_main() {
     explain) (( n == 1 )) && compadd -- --json ;;
     apps) compadd -- --json --refresh --all ;;
     logs) compadd -- -f -n --component --level --bundle --keep-ips --debug-on --debug-off --path ;;
-    present) if (( n == 1 )); then compadd -- ${(f)"$(_beam_tvs)"}; elif (( n == 2 )); then _files -/; fi ;;
+    present) if (( n == 1 )); then compadd -- next prev stop status ${(f)"$(_beam_tvs)"}; elif (( n == 2 )); then _files; fi ;;
     demo) compadd -- --help ;;
     test-screen) compadd -- --panel-care ;;
     message)

@@ -374,9 +374,9 @@ complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and spea
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
-complete -c beam -n __beam_needs_command -a present -d 'Show local photos on one exact TV'
-complete -c beam -n '__beam_at present 0' -x -a '(__beam_tvs)'
-complete -c beam -n '__beam_at present 1' -f -a '(__fish_complete_directories)'
+complete -c beam -n __beam_needs_command -a present -d 'Show photos, a PDF or slides on TVs'
+complete -c beam -n '__beam_at present 0' -x -a 'next prev stop status (__beam_tvs)'
+complete -c beam -n '__beam_at present 1' -F
 complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
 complete -c beam -n '__beam_at message' -l for -x -d 'Duration from 5s to 10m'
 complete -c beam -n '__beam_at message' -l clear -d 'End this message early'
