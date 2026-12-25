@@ -179,6 +179,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam demo --h", "--help")
 	matches(t, c, "beam -t office help confi", "config")
 	matches(t, c, "beam help test-sc", "test-screen")
+	matches(t, c, "beam pre", "present")
+	matches(t, c, "rimokon present liv", "living_room")
 	matches(t, c, "beam test-screen --panel", "--panel-care")
 	matches(t, c, "beam agen", "agents")
 	matches(t, c, "beam agents ", "install status remove")
@@ -207,6 +209,7 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	exact(t, "beam --tv=of", office, words("office"))
 	noneOf(t, "beam tv type -t", c("beam tv type -t "), tvs)
 	subset(t, "beam mo", c("beam mo"), words("morning"))
+	matches(t, c, "beam speaker ", "power input mode")
 
 	for _, tc := range []struct{ line, kind string }{
 		{"beam tv ", "androidtv"}, {"beam -t living_room tv ", "lg"}, {"beam -t liv tv ", "lg"},
@@ -258,8 +261,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam -t box cast status --", "--json")
 
 	for _, tc := range []struct{ line, want string }{
-		{"beam library ", "add list remove search recent"},
-		{"beam library add ", "jellyfin plex"},
+		{"beam library ", "add list remove search recent browse discover"},
+		{"beam library discover ", "dlna"},
+		{"beam library discover dlna --", "--json"},
+		{"beam library add dlna http://nas/description.xml --", "--name"},
+		{"beam library browse --", "--library --container --json --offset --limit"},
+		{"beam library add ", "jellyfin plex dlna"},
 		{"beam library add jellyfin http://jf:8096 --", "--name --user --api-key"},
 		{"beam library add plex http://px:32400 --", "--name"},
 		{"beam library remove ", "home plex"},
@@ -308,6 +315,17 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 		subset(t, line, got, words(only["lg"]))
 		noneOf(t, line, got, words(only["androidtv"]))
 	}
+	// Roku has its own native help and supported controls, independent of
+	// the existing kinds and without running a receiver command.
+	h.File("config/beam/config.toml", plain+nonplain+"\n[tv.roku_room]\nkind='roku'\nhost='127.0.0.1'\n", 0o600)
+	subset(t, roku, c(roku+" "), h.subs[roku])
+	noneOf(t, roku, c(roku+" "), words("cast shot peek adb notify gridtype"))
+	matches(t, c, roku+" input ", "1 2 3 4 tuner av")
+	matches(t, c, roku+" find --", "--json")
+	matches(t, c, roku+" apps --", "--json")
+	subset(t, roku+" key", c(roku+" key "), words("UP OK BACKSPACE InstantReplay"))
+
+	h.File("config/beam/config.toml", plain+nonplain, 0o600)
 
 	// The scenes are the new folder's once it's there. The callers look again after this.
 	if len(c("beam mov")) == 0 {

@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+// The settings tests provide setup facts without linking any network drivers.
+// The drivers package separately verifies the actual profiles of every kind.
+var testSetup = TVSetup{
+	NetworkRemote: func(kind string) bool {
+		return kind == "lg" || kind == "androidtv" || kind == "samsung"
+	},
+	EndpointPort: func(string) int { return 0 },
+}
+
 func TestAddTV(t *testing.T) {
 	const box = "default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.4'\n"
 	const den = "[tv.den]\nkind = 'lg'\nhost = '192.0.2.9'\n"
@@ -21,7 +30,7 @@ func TestAddTV(t *testing.T) {
 	} {
 		sandbox(t)
 		write(t, ConfigFile(), c.before)
-		if err := AddTV("den", "lg", c.host); err != nil {
+		if err := testSetup.AddTV("den", "lg", c.host); err != nil {
 			t.Error(c.name, err)
 		}
 		if got := read(t, ConfigFile()); got != c.after {
@@ -30,7 +39,7 @@ func TestAddTV(t *testing.T) {
 	}
 	sandbox(t)
 	for _, host := range []string{"", "-x", "a b", "$(id)", "a'b", "a\nb", "a;b"} {
-		if err := AddTV("den", "lg", host); err == nil {
+		if err := testSetup.AddTV("den", "lg", host); err == nil {
 			t.Errorf("%q", host)
 		}
 		if err := AddSpeaker("den", "heos", host); err == nil {
@@ -77,7 +86,7 @@ func TestNewTVOverAnother(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := FormatTV(NewTV(s, "den", c.kind, "192.0.2.9")); got != c.want {
+		if got := FormatTV(testSetup.NewTV(s, "den", c.kind, "192.0.2.9")); got != c.want {
 			t.Errorf("%s to %s: %s", c.old, c.kind, got)
 		}
 	}
@@ -86,7 +95,7 @@ func TestNewTVOverAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := FormatTV(NewTV(s, "den", "samsung", "192.0.2.9")); got != "samsung 192.0.2.9" {
+	if got := FormatTV(testSetup.NewTV(s, "den", "samsung", "192.0.2.9")); got != "samsung 192.0.2.9" {
 		t.Error(got)
 	}
 }
@@ -132,7 +141,7 @@ func TestRestore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := AddTV("den", "lg", "192.0.2.9"); err != nil {
+			if err := testSetup.AddTV("den", "lg", "192.0.2.9"); err != nil {
 				t.Fatal(err)
 			}
 			write(t, key, "new")
@@ -204,7 +213,7 @@ func TestAddTVRefusesNonplainFile(t *testing.T) {
 	sandbox(t)
 	for _, conf := range []string{"default = [\n", "[tv.den]\nkind = 5\n", "cat <<X >/dev/null\nX"} {
 		write(t, ConfigFile(), conf)
-		if err := AddTV("den", "lg", "192.0.2.9"); !errors.As(err, new(NotPlain)) || read(t, ConfigFile()) != conf {
+		if err := testSetup.AddTV("den", "lg", "192.0.2.9"); !errors.As(err, new(NotPlain)) || read(t, ConfigFile()) != conf {
 			t.Errorf("setup on %q: %v, left %q", conf, err, read(t, ConfigFile()))
 		}
 	}

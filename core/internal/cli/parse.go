@@ -36,6 +36,7 @@ const (
 	opYoutube
 	opYoutubeSearch
 	opSonos
+	opReceiver
 	// beam tv <command>: the TV's own, whatever speaker is linked (tv.go)
 	opTVStatus
 	opTVDevmode
@@ -179,6 +180,8 @@ func parse(words []string) (op, []string) {
 			return opNone, nil
 		}
 		return opYoutube, args
+	case "speaker":
+		return opReceiver, args
 	case "sonos":
 		return opSonos, args
 	case "apps": // only --all: plain beam apps is the favourites (favourites.go), an own command

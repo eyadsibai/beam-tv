@@ -49,11 +49,11 @@ func fieldKind(table, key string) string {
 	switch table {
 	case "tv":
 		switch key {
-		case "kind", "host", "mac", "speaker", "cast", "wake_relay":
+		case "kind", "host", "mac", "speaker", "cast", "speaker_input", "wake_relay":
 			return "string"
 		case "addr":
 			return "cec-address"
-		case "adb", "sdb", "remote":
+		case "adb", "sdb", "speaker_power", "remote":
 			return "bool"
 		case "adbport", "api_port", "pair_port":
 			return "port"
@@ -417,7 +417,7 @@ func typedValue(kind, key, value string) (any, error) {
 	}
 	if kind == "bool" {
 		switch key {
-		case "adb", "sdb":
+		case "adb", "sdb", "speaker_power":
 			return FlagOn(value), nil
 		case "BEAM_NO_DISCOVERY", "BEAM_LOG_DEBUG":
 			return value != "" && value != "0", nil

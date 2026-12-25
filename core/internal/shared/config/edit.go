@@ -169,6 +169,12 @@ func LinkSpeaker(tvName, speaker string) error {
 		if field != "" {
 			linked.Set(field, speaker)
 		}
+		// The old link's opt-in only authorized that receiver. Link changes
+		// made for volume alone must never transfer power authorization.
+		changed := LinkedSpeaker(tv) != LinkedSpeaker(linked)
+		if changed && tv.Has("speaker_power") {
+			linked.Set("speaker_power", "0")
+		}
 		conf, err := ReadSettings(ConfigFile())
 		if err != nil {
 			return err
@@ -179,6 +185,9 @@ func LinkSpeaker(tvName, speaker string) error {
 			confTV := conf.Record(TVPrefix + name)
 			if LinkedSpeaker(MergeTV(linked, confTV)) != LinkedSpeaker(linked) {
 				return readOnly(fmt.Sprintf("links %s to %s", name, LinkedSpeaker(confTV)))
+			}
+			if changed && confTV.Value("speaker_power") == "1" {
+				return readOnly(fmt.Sprintf("enables receiver power for %s", name))
 			}
 		} else if speaker == "" {
 			if err := c.unlearnLink(name); err != nil {

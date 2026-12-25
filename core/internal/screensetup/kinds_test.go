@@ -13,7 +13,7 @@ import (
 // What the wireless screen's setup says of each kind of TV, with nothing installed here:
 // recorded in testdata/kinds.txt (RIMOKON_GOLDEN=write records it again).
 func TestWhatEachKindGets(t *testing.T) {
-	kinds := []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec", "toaster"}
+	kinds := []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec", "toaster"}
 	table := kindtable.New(kinds...)
 	for _, kind := range kinds {
 		for _, adb := range []string{"", "1"} {

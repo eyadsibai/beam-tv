@@ -2,7 +2,10 @@ package cli
 
 import (
 	"context"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -76,5 +79,38 @@ func TestRemoteSetupNeverPairsAnotherHost(t *testing.T) {
 	code, _, stderr, _ := runBeam(t, "setup", "--remote", "den.ts.example", "--kind", "lg")
 	if code == 0 || !strings.Contains(stderr, "override") || configNow(t) != "" {
 		t.Fatalf("exit %d %s", code, stderr)
+	}
+}
+
+func TestRemoteOwnerChoiceRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ line, choice string }{
+		{"", ""}, {"remote=true", "1"}, {"remote=false", "0"},
+	} {
+		setupBox(t, "default='den'\n[tv.den]\nkind='lg'\nhost='127.0.0.1'\n"+tc.line+"\n")
+		s, err := config.Settings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tv, err := config.ResolveTV("den", s)
+		if err != nil || tv.Value("remote") != tc.choice {
+			t.Fatal("explicit false disappeared", tc.line, tv, err)
+		}
+		t.Setenv(route.Selected, "")
+		t.Setenv(route.Local, "")
+		(&beam{}).exportSelection(tv)
+		if (os.Getenv(route.Local) != "") != (tc.choice == "0") || route.Marked("127.0.0.1") != (tc.choice == "1") {
+			t.Errorf("lost route selection for %q", tc.line)
+		}
+	}
+}
+
+func TestRemoteOwnAppIsAnExceptionAtCLIToo(t *testing.T) {
+	setupBox(t, "default='den'\n[tv.den]\nkind='chromecast'\nhost='127.0.0.1'\nremote=true\n")
+	t.Setenv("PATH", t.TempDir())
+	for _, args := range [][]string{{"cast", "https://youtu.be/dQw4w9WgXcQ"}, {"cast", "add", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, {"cast", "play", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}, {"tv", "cast", "https://youtu.be/dQw4w9WgXcQ"}} {
+		_, _, stderr, _ := runBeam(t, args...)
+		if strings.Contains(stderr, "remote route") {
+			t.Fatal("rejected the TV's own app", args)
+		}
 	}
 }

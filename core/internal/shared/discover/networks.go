@@ -2,11 +2,12 @@ package discover
 
 import (
 	"errors"
-	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strings"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // Network is an IPv4 network this computer is directly on, to look for devices in.
@@ -70,7 +71,9 @@ func Networks() ([]Network, error) {
 // A loopback address may be asked even when Off (a simulated TV's, say): what's sent there
 // never leaves this computer.
 func At(addr netip.Addr) ([]Network, error) {
-	if Off() && !addr.IsLoopback() || route.Remote(addr.String()) {
+	// Off must short-circuit before the route lookup opens a UDP
+	// socket for its source address, even though it sends no packet.
+	if (!addr.IsLoopback() && Off()) || route.Remote(addr.String()) {
 		return nil, nil
 	}
 	if addr.Is4() && addr.IsLoopback() {

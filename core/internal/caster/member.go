@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"math"
 	"runtime/debug"
 	"strings"
@@ -247,6 +248,11 @@ func (m *member) hold() error {
 
 // begin hands the TV the video, once there's a TV and a video.
 func (m *member) begin() error {
+	// Recheck only this receiver. The prepared video belongs to everyone.
+	if remoteReceiver(m.name, m.host) {
+		return route.ErrMedia
+	}
+
 	g := m.g
 	if g.video != "" && !m.cast() && device.About(m.kind).YouTube {
 		m.note("Opening YouTube…")
@@ -302,7 +308,7 @@ func (m *member) begin() error {
 	if _, err := g.ready(m.cast(), m.note); err != nil {
 		return err
 	}
-	if m.base, m.closeDoor, err = g.server.Open(t.facing, t.addresses); err != nil {
+	if m.base, m.closeDoor, err = g.server.openFor(m.name, m.host, t.facing, t.addresses); err != nil {
 		return err
 	}
 	if err := m.hold(); err != nil {

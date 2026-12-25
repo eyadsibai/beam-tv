@@ -32,7 +32,7 @@ func TestAsksAgain_EveryRequestIsSentAgain(t *testing.T) {
 	h := newHome(t)
 	_, heard := h.discover(bravia, chromecast)
 	for _, how := range []string{"multicast", "unicast"} {
-		for _, st := range []string{renderer, webos, samsung, heos} {
+		for _, st := range []string{renderer, webos, samsung, heos, "roku:ecp"} {
 			n := 0
 			for _, s := range heard["192.0.2.9"].SSDP {
 				if s.How == how && s.ST == st {

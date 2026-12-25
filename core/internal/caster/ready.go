@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,8 +19,9 @@ import (
 
 // item is a video in the queue.
 type item struct {
-	Src, Kind, Title string // Kind: file, url or library
-	Server           string // which server a library's is from: the library's name may later mean another
+	resolved         *LibraryVideo // never assigned to a stored item
+	Src, Kind, Title string        // Kind: file, url or library
+	Server           string        // which server a library's is from: the library's name may later mean another
 	Transcode, Subs  bool
 	delay            subtitleOffset
 	Duration         int // seconds, 0 when unknown
@@ -101,6 +103,22 @@ func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
 		}
 	}
 	return &found{l, page}, nil
+}
+
+// AppOnly lets the CLI pass a receiver link through. Only the caster
+// reads stdin, so defer that decision to parse, before it starts a service.
+func AppOnly(args []string) bool {
+	if len(args) > 0 && (args[0] == "play" || args[0] == "add") {
+		args = args[1:]
+	}
+	items, flags, _, _, err := playOptions(args)
+	return err == nil && !flags["--library"] && (flags["--stdin"] || allForApp(items, flags["--transcode"], usesCast(tvLine(""))))
+}
+
+func allForApp(links []string, transcode, cast bool) bool {
+	return len(links) > 0 && !slices.ContainsFunc(links, func(s string) bool {
+		return !IsURL(s) || !forApp(item{Src: s, Kind: "url", Transcode: transcode}, cast)
+	})
 }
 
 // forApp says whether a video is one for a Cast device's YouTube app.
@@ -223,10 +241,9 @@ func (p *preparer) link(it item, l *found, target Target, resume int, encoder fu
 	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, page: l.page, uhd: r.UHD}
 }
 
-// fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
-// can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
-// adds the token: no other program's command line or environment ever holds it.
-func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+// resolveLibrary checks a saved queue entry against the current server before
+// touching a renderer. Its return value belongs only to this playback attempt.
+func (p *preparer) resolveLibrary(ctx context.Context, it item, note func(string)) (*LibraryVideo, error) {
 	if p.library == nil {
 		return nil, errors.New("this cast can't play from a media library")
 	}
@@ -240,10 +257,22 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 			return nil, errors.New("the library " + name + " is another server now; find this video there again")
 		}
 	}
-	found, err := p.library.Playable(ctx, it.Src)
-	if err != nil {
-		return nil, err
+	return p.library.Playable(ctx, it.Src)
+}
+
+// fromLibrary: the TV fetches it from the server itself when it can play the file as it is, and
+// can reach the server. Otherwise ffmpeg converts it as for a link, through the relay, which
+// adds the token: no other program's command line or environment ever holds it.
+func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+	found := it.resolved
+	if found == nil {
+		var err error
+		found, err = p.resolveLibrary(ctx, it, note)
+		if err != nil {
+			return nil, err
+		}
 	}
+
 	if !asked && !p.positions.Has(it.Src) {
 		resume = int(found.Position) // nothing remembered here: where the server says it was stopped
 	}
@@ -258,6 +287,10 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 			v.subs = srt
 		}
 	}
+	if found.Resource != nil && found.TVURL != "" && !it.Transcode && resume == 0 && v.subs == "" && TVCanReach(found.TVURL) {
+		v.remote, v.mime = found.TVURL, found.MIME
+		return v, nil
+	}
 	// A Cast device goes by the file's extension: the one its container's type has
 	j := Job{Ext: extOf(found.MIME), Transcode: it.Transcode, Stream: found.Info == nil || !TVCanReach(found.TVURL)}
 	if found.Info != nil {
@@ -269,7 +302,12 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 		return v, nil
 	}
 	// The user gave Beam the library's address; it's the page of its own video
-	v.convert, v.media, v.page = r.Convert, []Media{found.Media}, p.visit(theUsersOwn(ctx), found.Media.URL)
+	v.convert, v.media = r.Convert, []Media{found.Media}
+	if found.Resource != nil {
+		v.media[0].Resource = found.Resource
+	} else {
+		v.page = p.visit(theUsersOwn(ctx), found.Media.URL)
+	}
 	return v, nil
 }
 

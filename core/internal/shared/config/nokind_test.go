@@ -50,7 +50,7 @@ func TestSavingATVWithoutAKindDoesntAddIt(t *testing.T) {
 		"a field":                   {func() error { return SetTVFields("lg", "den", "", Field{"adb", "1"}) }, den + "adb = true\n"},
 		"a speaker":                 {func() error { return LinkSpeaker("den", "arc") }, den + "speaker = 'arc'\n"},
 		"its Cast ID":               {func() error { return SetCast("den", "x1") }, den + "cast = 'x1'\n"},
-		"set up again":              {func() error { return AddTV("den", "lg", "192.0.2.9") }, den + "kind = 'lg'\n"},
+		"set up again":              {func() error { return testSetup.AddTV("den", "lg", "192.0.2.9") }, den + "kind = 'lg'\n"},
 		"paired":                    {func() error { _, err := AdoptTV("lg", "192.0.2.9", "den"); return err }, den + "kind = 'lg'\n"},
 	} {
 		if err := os.WriteFile(ConfigFile(), []byte(den+arc), 0o600); err != nil {

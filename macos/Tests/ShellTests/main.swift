@@ -489,6 +489,65 @@ do {
           "a forgotten speaker in a mixed setup does not silently return to TV")
 }
 
+// ComingUp: what a schedule does next, in the Omarchy panel's own words (#271)
+progress.begin("What a schedule does next")
+do {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent(".config/omarchy/plugins/eyad.rimokon/i18n/en.json"))
+    let words = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    func panel(_ key: String, _ args: String...) -> String {
+        var text = words.str("service.schedule" + key)
+        for (i, arg) in args.enumerated() { text = text.replacingOccurrences(of: "%\(i + 1)", with: arg) }
+        return text
+    }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/London")!
+    let british = Locale(identifier: "en_GB")
+    let friday = ISO8601DateFormatter().date(from: "2026-12-25T22:30:00Z")!
+    func said(_ row: [String: Any], _ now: Date) -> String? {
+        ComingUp(row)?.line(now: now, calendar: calendar, locale: british)
+    }
+    let whats: [([String: Any], String)] = [
+        (["command": "on"], panel(".on")), (["command": "off"], panel(".off")),
+        (["command": "mute"], panel(".mute")), (["command": "unmute"], panel(".unmute")),
+        (["command": "play"], panel(".play")), (["command": "pause"], panel(".pause")), (["command": "stop"], panel(".stop")),
+        (["command": "vol", "level": 0], panel(".vol", "0")), (["command": "app", "app": "Netflix"], panel(".app", "Netflix")),
+        (["command": "wait-tv", "level": 60], panel(".wait-tv")), (["command": "message"], panel(".message")),
+        (["scene": "movie"], panel(".scene", "movie")), (["command": "newer"], "newer"),
+    ]
+    for (row, what) in whats {
+        var row = row
+        row["at"] = "2026-12-25T23:00:00Z"
+        let want = panel("", what, "23:00")
+        check(said(row, friday) == want, "ComingUp says \(want) (got \(String(describing: said(row, friday))))")
+    }
+    let days: [(String, String)] = [
+        ("2026-12-26T08:05:00Z", panel(".tomorrow", "08:05")),
+        ("2026-12-26T00:30:00+01:00", "23:30"),  // the time zone is the Mac's, not the schedule's
+        ("2026-12-27T23:00:00Z", panel(".onDay", panel(".day.0"), "23:00")),
+        ("2026-12-28T23:00:00Z", panel(".onDay", panel(".day.1"), "23:00")),
+        ("2026-12-29T23:00:00Z", panel(".onDay", panel(".day.2"), "23:00")),
+        ("2026-12-30T23:00:00Z", panel(".onDay", panel(".day.3"), "23:00")),
+        ("2026-12-31T23:00:00Z", panel(".onDay", panel(".day.4"), "23:00")),
+        ("2027-01-01T23:00:00Z", panel(".onDay", panel(".day.5"), "23:00")),
+        ("2027-01-02T23:00:00Z", panel(".onDay", panel(".day.6"), "23:00")),
+    ]
+    for (at, time) in days {
+        let want = panel("", panel(".off"), time), got = said(["at": at, "command": "off"], friday)
+        check(got == want, "ComingUp says \(want) (got \(String(describing: got)))")
+    }
+    // The clocks go forward that night: 23 hours on is still tomorrow
+    let spring = ISO8601DateFormatter().date(from: "2027-03-27T23:00:00Z")!
+    check(said(["at": "2027-03-28T21:30:00Z", "command": "off"], spring) == panel("", panel(".off"), panel(".tomorrow", "22:30")),
+          "ComingUp counts days by the calendar")
+    for none in [[:], ["at": "soon", "command": "off"], ["at": "2026-12-25T23:00:00Z"]] as [[String: Any]] {
+        check(ComingUp(none) == nil, "ComingUp: nothing to say for \(none)")
+    }
+} catch {
+    check(false, "the panel's words: \(error)")
+}
+
 // ActionError: an action's failure is said until the next action, or for 8 s; nothing else clears it (#303)
 progress.begin("ActionError expiry and reset")
 do {

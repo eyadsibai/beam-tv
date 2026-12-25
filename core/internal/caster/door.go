@@ -105,13 +105,17 @@ func (e *CannotListen) Unwrap() error { return e.Err }
 // one address and not all of them. The returned base is what the TV's links start with. done
 // lets go of both; the last one closes the door, and with it what's still being sent there.
 func (s *Server) Open(facing string, tv []string) (base string, done func(), err error) {
+	return s.openFor("", "", facing, tv)
+}
+
+func (s *Server) openFor(name, host, facing string, tv []string) (base string, done func(), err error) {
 	if demo := demomode.Active(); demo != nil {
 		host := demo.Endpoints().LGControl.Addr().String()
 		if facing != host || len(tv) != 1 || tv[0] != host {
 			return "", nil, demomode.ErrOutside
 		}
 	}
-	base, done, err = s.letTV(facing, tv)
+	base, done, err = s.letTV(name, host, facing, tv)
 	return base, done, withHolder(err)
 }
 
@@ -124,9 +128,18 @@ func withHolder(err error) error {
 	return err
 }
 
-func (s *Server) letTV(facing string, tv []string) (base string, done func(), err error) {
-	for _, host := range tv {
-		if route.Remote(host) {
+func (s *Server) letTV(name, host, facing string, tv []string) (base string, done func(), err error) {
+	// The local override belongs to the selected owner, even if a
+	// hostname resolved to more than one listener allow-list address.
+	choice := preference(name, host)
+	for _, ip := range tv {
+		var blocked bool
+		if name == "" && host == "" {
+			blocked = route.Remote(ip)
+		} else {
+			blocked = route.To(ip, choice).Remote()
+		}
+		if blocked {
 			return "", nil, route.ErrMedia
 		}
 	}

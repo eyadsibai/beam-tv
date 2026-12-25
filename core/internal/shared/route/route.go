@@ -22,7 +22,7 @@ const (
 
 func (p Path) Remote() bool { return p == Tailscale || p == Routed }
 
-var ErrMedia = errors.New("this TV uses a remote route. Run Rimokon at home to serve files, convert video or share a screen, or open an app on the TV")
+var ErrMedia = errors.New("this TV uses a remote route. Run Rimokon at home to serve files, convert video or share a screen, or use the TV’s own app. If the TV can reach this computer through your router, set remote = false under that TV in config.toml")
 var ErrWake = errors.New("this TV uses a remote route. Wake-on-LAN needs a machine on the TV's network")
 
 type link struct {
@@ -97,8 +97,13 @@ func pathFor(dst netip.Addr) Path {
 }
 
 // To is per operation. Neither a CGNAT address nor a name proves a VPN.
-func To(host string, explicit bool) Path {
-	if explicit {
+// The TOML reader gives us "1", "0" and "" for true, false and unset.
+// A home router may carry return traffic over the very same tunnel.
+func To(host, setting string) Path {
+	switch setting {
+	case "0":
+		return Direct
+	case "1":
 		return Routed
 	}
 	addr, err := netip.ParseAddr(host)
@@ -111,12 +116,22 @@ func To(host string, explicit bool) Path {
 	return inspect(addr.Unmap())
 }
 
-// Selected carries the owner's explicit choice to legacy driver entry
-// points which only receive a host. It cannot turn a remote route local.
+// Selected and Local carry this invocation's exact host to drivers and
+// children which receive only an address. Clear both when changing selection.
 const Selected = "RIMOKON_REMOTE_HOST"
+const Local = "RIMOKON_LOCAL_HOST"
 
 func Marked(host string) bool { return host != "" && host == os.Getenv(Selected) }
 
 func Remote(host string) bool {
-	return host != "" && To(host, Marked(host)).Remote()
+	if host == "" {
+		return false
+	}
+	if Marked(host) {
+		return true
+	}
+	if host == os.Getenv(Local) {
+		return false
+	}
+	return To(host, "").Remote()
 }

@@ -65,7 +65,10 @@ func (b *beam) offerFirewall(ctx context.Context, names []string) error {
 	_, all := config.TVs(s)
 	var tvs []string
 	for _, n := range names {
-		if all[n] != nil && !device.About(all[n].Value("kind")).NoNetwork {
+		if all[n] == nil {
+			continue
+		}
+		if device.About(all[n].Value("kind")).Casts() {
 			tvs = append(tvs, n)
 		}
 	}

@@ -63,10 +63,10 @@ func TestHowEachKindTakesACast(t *testing.T) {
 					t.Errorf("address %q, %v, with %s set", host, err, variable)
 				}
 			}
-			if got := groupRefusal(c.kind, "192.0.2.7"); got != c.broadcast {
+			if got := groupRefusal(c.kind, "192.0.2.7", false); got != c.broadcast {
 				t.Errorf("left out of a broadcast: %q, want %q", got, c.broadcast)
 			}
-			if none := groupRefusal(c.kind, ""); none == "" || (none == c.broadcast) != (c.broadcast != "") {
+			if none := groupRefusal(c.kind, "", false); none == "" || (none == c.broadcast) != (c.broadcast != "") {
 				t.Errorf("with no address: %q", none)
 			}
 			for model, want := range map[string]int{"Some box": 0, castHDModels[0]: 1080} {

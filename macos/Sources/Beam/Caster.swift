@@ -11,6 +11,8 @@ struct Video: Identifiable, Hashable {
     var thumb: String
     /// From a Jellyfin or Plex library (`beam library`), not a file here
     var library = false
+    var container = false
+    var dlna = false
     var episode = false
     var duration: Double = 0
     var id: String { path }
@@ -30,9 +32,11 @@ struct Video: Identifiable, Hashable {
             place = String(Int(r.num("year")))
         }
         let show = r.str("show")
-        self.init(path: r.str("src"), name: isEpisode && !show.isEmpty ? "\(show) · \(r.str("title"))" : r.str("title"),
+        self.init(path: r.str("type") == "container" ? r.str("id") : r.str("src"), name: isEpisode && !show.isEmpty ? "\(show) · \(r.str("title"))" : r.str("title"),
                   folder: place, size: 0, position: r.num("position"), thumb: r.str("thumb"),
                   library: true, episode: isEpisode, duration: r.num("duration"))
+        container = r.str("type") == "container"
+        dlna = r.str("server") == "dlna"
     }
 
     init(path: String, name: String, folder: String, size: Double, position: Double, thumb: String,
@@ -89,9 +93,62 @@ final class Caster: ObservableObject {
     /// Jellyfin and Plex libraries (`beam library`): their names, the one shown ("" for this
     /// Mac's videos), and what it last answered
     @Published var libraries: [String] = []
+    @Published private(set) var directories: Set<String> = []
+    private struct SavedPage {
+        let previous: [Int]
+        let offset: Int
+    }
+    @Published private(set) var pages: [(id: String, label: String)] = []
+    private var parentPages: [SavedPage] = []
+    @Published private(set) var nextOffset: Int?
+    var browsingDLNA: Bool { directories.contains(source) }
+
+    func openContainer(_ row: Video?) {
+        guard !libBusy else { return }
+        if let row {
+            parentPages.append(SavedPage(previous: pageHistory, offset: pageOffset))
+            pages.append((row.path, row.title))
+        } else if !pages.isEmpty {
+            pages.removeLast()
+            if let parent = parentPages.popLast() {
+                pageHistory = parent.previous
+                pageOffset = parent.offset
+                libQuery = nil
+                libItems = []
+                searchLibrary("")
+                return
+            }
+        }
+        loadPage()
+    }
+
+    func loadPage(_ offset: Int? = nil) {
+        if let n = offset {
+            if n >= 0 {
+                pageHistory.append(pageOffset)
+                pageOffset = n
+            } else {
+                pageOffset = pageHistory.popLast() ?? 0
+            }
+        } else {
+            pageHistory = []
+            pageOffset = 0
+        }
+        libQuery = nil
+        libItems = []
+        searchLibrary("")
+    }
+    private var pageHistory: [Int] = []
+    @Published private(set) var pageOffset = 0
+
     @Published var source = "" {
         didSet {  // a search still running for the last source mustn't fill this one
             guard source != oldValue else { return }
+            pages = []
+            parentPages = []
+            pageHistory = []
+            pageOffset = 0
+            nextOffset = nil
             libAsked += 1
             libItems = []
             libError = ""
@@ -101,7 +158,7 @@ final class Caster: ObservableObject {
         }
     }
     @Published var libItems: [Video] = [] {
-        didSet { for v in libItems { libSeen[v.path] = v } }
+        didSet { for v in libItems where !v.container && !v.path.isEmpty { libSeen[v.path] = v } }
     }
     /// Every library row shown, by path: what's playing keeps its thumbnail after it leaves the results
     private(set) var libSeen: [String: Video] = [:]
@@ -166,7 +223,9 @@ final class Caster: ObservableObject {
                 return
             }
             libListError = ""
-            libraries = JSON.array(r.out).map { $0.str("name") }.filter { !$0.isEmpty }
+            let rows = JSON.array(r.out)
+            directories = Set(rows.filter { $0.str("kind") == "dlna" }.map { $0.str("name") })
+            libraries = rows.map { $0.str("name") }.filter { !$0.isEmpty }
             if !source.isEmpty, !libraries.contains(source) { source = "" }
         }
     }
@@ -174,14 +233,17 @@ final class Caster: ObservableObject {
     /// What was added last to the library shown, or what matches `query` there; the server searches.
     func searchLibrary(_ query: String) {
         guard !source.isEmpty else { return }
-        let q = query.trimmingCharacters(in: .whitespaces)
-        let key = "\(source)\n\(q)"
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let browse = browsingDLNA && q.isEmpty
+        let parent = pages.last?.id ?? "0"
+        let key = "\(source)\n\(q)\n\(parent):\(pageOffset)"
         if libBusy, libPending == key { return }  // already asking for just this: its answer will do
         libPending = key
         libAsked += 1
         let asked = libAsked, name = source
         // A search goes on stdin, never in the arguments, which any program on the Mac can read
-        let args = q.isEmpty ? ["library", "recent", "--json", "--library", name]
+        let args = browse ? ["library", "browse", "--json", "--library", name, "--container", parent, "--offset", String(pageOffset)]
+                             : q.isEmpty ? ["library", "recent", "--json", "--library", name]
                              : ["library", "search", "--json", "--library", name, "--stdin"]
         libBusy = true
         Task {
@@ -190,8 +252,12 @@ final class Caster: ObservableObject {
             libBusy = false
             libPending = nil
             libQuery = q
-            if r.ok {
-                libItems = JSON.array(r.out).map { Video(libraryRow: $0) }
+            nextOffset = nil
+            let page = browse ? JSON.object(r.out) : nil
+            if r.ok && (!browse || page?["items"] is [[String: Any]]) {
+                let rows = page?["items"] as? [[String: Any]] ?? JSON.array(r.out)
+                nextOffset = (page?["next_offset"] as? NSNumber)?.intValue
+                libItems = rows.map { Video(libraryRow: $0) }
                 libError = ""
             } else {
                 libItems = []
@@ -262,12 +328,16 @@ final class Caster: ObservableObject {
     }
 
     func play(_ video: Video, folder: Bool = false) {
-        cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + broadcastArgs, [video.path])
+        if video.container && !folder { openContainer(video); return }
+        guard !video.path.isEmpty, !video.container || !broadcasting else { return }
+        let src = video.container ? "library:" + video.path : video.path
+        cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + broadcastArgs, [src])
     }
 
     func playLink(_ link: String) { cast(["play"] + broadcastArgs, [link]) }
 
     func add(_ video: Video) {
+        guard !video.container, !video.path.isEmpty else { return }
         guard !broadcasting else { return }  // a broadcast has no queue
         cast(["add"], [video.path])
     }

@@ -29,6 +29,7 @@ const (
 	samsung = "beam -t office tv"
 	android = "beam -t bedroom tv"
 	cec     = "beam -t desk tv"
+	roku    = "beam -t roku_room tv"
 )
 
 var (
@@ -178,6 +179,7 @@ func helpSets(t *testing.T, h *contract.Home) map[string]set {
 	out[samsung] = tvHelp(t, "tv.go", "samsungHelp")
 	out[android] = tvHelp(t, "voice.go", "androidtvHelp")
 	out[cec] = tvHelp(t, "voice.go", "cecHelp")
+	out[roku] = tvHelp(t, "roku_help.go", "rokuHelp")
 	return out
 }
 

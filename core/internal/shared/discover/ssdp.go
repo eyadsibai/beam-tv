@@ -1,6 +1,9 @@
 package discover
 
 import (
+	"net/url"
+	"slices"
+
 	"context"
 	"net/netip"
 	"os"
@@ -12,13 +15,14 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-// What's asked for by SSDP (UPnP discovery): anything that plays video, and three makers' own.
-// Denon's "HEOS CLI Protocol Specification" (2, Connection) gives the last.
+// What's asked for by SSDP (UPnP discovery): anything that plays video, and four makers' own.
+// Denon's "HEOS CLI Protocol Specification" (2, Connection) and Roku ECP give the last two.
 var searchTargets = []string{
 	"urn:schemas-upnp-org:device:MediaRenderer:1",
 	"urn:lge-com:service:webos-second-screen:1",
 	"urn:samsung.com:device:RemoteControlReceiver:1",
 	"urn:schemas-denon-com:device:ACT-Denon:1",
+	"roku:ecp",
 }
 
 // ssdpSweep asks as often, and listens as long, as mdnsSweep. A device may take a second to
@@ -38,6 +42,8 @@ type heard struct {
 	id                  string // the device id (USN's uuid) of the answer location is from
 	server              string // in lower case
 	webOS, samsung, act bool   // it answered to LG's, Samsung's or Denon's search
+	roku                bool
+	rokuLocation        string // LOCATION from its own Roku advertisement
 }
 
 var (
@@ -61,8 +67,15 @@ func (h *heard) add(data []byte) {
 	h.webOS = h.webOS || strings.Contains(low, "webos-second-screen")
 	h.samsung = h.samsung || strings.Contains(low, "samsung.com")
 	h.act = h.act || strings.Contains(low, "urn:schemas-denon-com:device:act-denon:1")
-	if s := first(serverRe); s != "" {
-		h.server = py.Lower(s)
+	server := py.Lower(first(serverRe))
+	if server != "" {
+		h.server = server
+	}
+	if low == "roku:ecp" || strings.HasPrefix(server, "roku/") {
+		h.roku = true
+		if location := first(locationRe); location != "" {
+			h.rokuLocation = location
+		}
 	}
 	// The renderer's description is the one to read: it lists AVTransport
 	if l := first(locationRe); l != "" && (h.location == "" || strings.Contains(st, "MediaRenderer")) {
@@ -110,4 +123,55 @@ func ssdp(ctx context.Context, nets []Network, taken func()) (map[netip.Addr]*he
 		found[from].add(data)
 	})
 	return found, err
+}
+
+// MediaServer is an untrusted advertisement, bound to the address that sent it.
+// The caller still has to verify the device description and ContentDirectory.
+type MediaServer struct{ Location, UDN string }
+
+// MediaServers is a separate, explicit search. Normal TV discovery does not
+// ask for server listings or contact them to find out what they contain.
+func MediaServers(ctx context.Context) ([]MediaServer, error) {
+	if Off() {
+		return nil, nil
+	}
+	nets, err := Networks()
+	if err != nil {
+		return nil, err
+	}
+	s := ssdpSweep
+	s.packets = [][]byte{searchRequest(mediaServerType)}
+	seen := map[MediaServer]bool{}
+	var result []MediaServer
+	err = s.run(ctx, nets, func(from netip.Addr, data []byte) {
+		if len(result) >= 32 {
+			return
+		}
+		if server, ok := serverReply(from, data); ok && !seen[server] {
+			seen[server] = true
+			result = append(result, server)
+		}
+	})
+	slices.SortFunc(result, func(a, b MediaServer) int { return strings.Compare(a.Location, b.Location) })
+	return result, err
+}
+
+const mediaServerType = "urn:schemas-upnp-org:device:MediaServer:1"
+
+func serverReply(from netip.Addr, data []byte) (MediaServer, bool) {
+	var candidate MediaServer
+	st := stRe.FindSubmatch(data)
+	loc := locationRe.FindSubmatch(data)
+	if len(st) != 2 || !strings.EqualFold(string(st[1]), mediaServerType) || len(loc) != 2 {
+		return candidate, false
+	}
+	u, err := url.Parse(string(loc[1]))
+	if err != nil || u.User != nil || !strings.EqualFold(u.Hostname(), from.Unmap().String()) || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" {
+		return candidate, false
+	}
+	id := deviceID(data)
+	if !strings.HasPrefix(id, "uuid:") || len(id) <= 5 || len(id) > 256 {
+		return candidate, false
+	}
+	return MediaServer{u.String(), id}, true
 }

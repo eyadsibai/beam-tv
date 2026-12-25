@@ -41,10 +41,10 @@ func TestRecheck(t *testing.T) {
 		}
 		return Routed
 	}
-	if To("192.0.2.20", false) != Direct || To("192.0.2.20", false) != Routed {
+	if To("192.0.2.20", "") != Direct || To("192.0.2.20", "") != Routed {
 		t.Fatal("stale route")
 	}
-	if To("tv.home.arpa", true) != Routed || To("tv.example", false) != Unknown {
+	if To("tv.home.arpa", "1") != Routed || To("tv.example", "") != Unknown {
 		t.Fatal("hostname policy")
 	}
 	if calls != 2 {
@@ -86,18 +86,40 @@ func TestRemoteRelayRefusal(t *testing.T) {
 
 func BenchmarkHomeRoute(b *testing.B) {
 	for b.Loop() {
-		To("127.0.0.1", false)
+		To("127.0.0.1", "")
 	}
 }
 
-func TestRemoteWakeConfigAlias(t *testing.T) {
+func TestDiscoveryExcludesTunnels(t *testing.T) {
 	if !Tunnel("tailscale0") || !Tunnel("wg0") || Tunnel("en0") {
 		t.Fatal("discovery policy")
 	}
 }
 
 func TestNumericOnLoopback(t *testing.T) {
-	if To("127.0.0.1", false) != Direct {
+	if To("127.0.0.1", "") != Direct {
 		t.Fatal("wrong local route")
+	}
+}
+
+func TestRemoteOwnerOverrideDoesNotLeakToAnotherHost(t *testing.T) {
+	saved := inspect
+	defer func() { inspect = saved }()
+	for _, guess := range []Path{Routed, Tailscale} {
+		inspect = func(netip.Addr) Path { return guess }
+		t.Setenv(Selected, "")
+		t.Setenv(Local, "192.0.2.12")
+		if To("192.0.2.12", "1") != Routed || To("192.0.2.12", "") != guess || To("192.0.2.12", "0") != Direct {
+			t.Fatal("owner choice lost", guess)
+		}
+		if Remote("192.0.2.12") {
+			t.Error("router's home exception lost", guess)
+		}
+		if !Remote("192.0.2.13") {
+			t.Error("exception escaped to another TV")
+		}
+	}
+	if !strings.Contains(ErrMedia.Error(), "remote = false") {
+		t.Error("no way out of a wrong route guess")
 	}
 }

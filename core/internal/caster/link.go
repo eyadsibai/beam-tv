@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
 )
 
 var (
@@ -79,9 +80,10 @@ type Link struct {
 
 // Media is an address ffmpeg is to read, and the headers its server wants.
 type Media struct {
-	URL     string
-	Headers *py.Object    // in yt-dlp's order; nil for none
-	cookies []http.Cookie // scoped yt-dlp cookies, never passed to ffmpeg
+	Resource *dlna.Resource // only for a media server with an approved origin and pinned address
+	URL      string
+	Headers  *py.Object    // in yt-dlp's order; nil for none
+	cookies  []http.Cookie // scoped yt-dlp cookies, never passed to ffmpeg
 }
 
 // ResolveLink asks yt-dlp for the best streams of a link: H.264 up to 1080p where there is one,

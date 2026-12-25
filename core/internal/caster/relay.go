@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
@@ -39,6 +40,7 @@ const (
 // pass through, so ffmpeg can seek. An HLS playlist's own addresses (variants, segments, keys)
 // come back rewritten to /relay/<key>/<n>, so they go through here too.
 type relay struct {
+	pinned       *dlna.Resource
 	key          string
 	url          string
 	headers      []header
@@ -85,6 +87,7 @@ func newRelay(key string, m Media, page *Page, port int) *relay {
 		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}, login: secret(24)}
 	r.cookieOrigin, _ = url.Parse(m.URL)
 	r.cookies = m.cookies
+	r.pinned = m.Resource
 	hosts := []string{m.URL}
 	if page != nil {
 		hosts = append(hosts, page.URL)
@@ -330,6 +333,13 @@ func (f *fetched) close() {
 // fetch asks for an address, following its redirects, to the web only. own is lookup's. held is
 // told of each header held back from a server that then refused.
 func (r *relay) fetch(ctx context.Context, method, address string, own bool, byteRange string, held func(name, host string)) (*fetched, error) {
+	if r.pinned != nil {
+		resp, err := r.pinned.Read(ctx, method, address, byteRange)
+		if err != nil {
+			return nil, err
+		}
+		return &fetched{resp, true, &urlopen.Conns{}}, nil
+	}
 	home, cookieHome, last := true, true, ""
 	for range 11 {
 		u, err := url.Parse(address)
@@ -530,6 +540,10 @@ func (r *relay) serve(w http.ResponseWriter, req *http.Request, name string, hel
 		return
 	}
 	defer resp.close()
+	if r.pinned != nil && is != aFile {
+		fail(errBadUpstream)
+		return
+	}
 	if is == aManifest && req.Method != http.MethodHead {
 		fail(r.refuse(errDASH)) // ffmpeg would fetch what it names by itself
 		return

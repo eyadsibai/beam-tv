@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,8 +48,11 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		}) {
 		return b.die(os.Getenv("BEAM_TV") + " is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...")
 	}
-	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all" }) && route.Remote(os.Getenv("BEAM_TV_HOST")) {
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all" }) && route.Remote(os.Getenv("BEAM_TV_HOST")) && !caster.AppOnly(args) {
 		return b.failed(route.ErrMedia)
+	}
+	if code := b.controlOnlyTargets(args); code != 0 {
+		return code
 	}
 	if args[0] != "play" && args[0] != "add" {
 		args = append([]string{"play"}, args...)

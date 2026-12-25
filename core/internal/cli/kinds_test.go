@@ -33,7 +33,7 @@ import (
 // Kinds with the same answer share a line. "unknown" is a kind that nobody registered. The
 // registered but invented one has a file of its own: what a new driver gets for free.
 
-var recordedKinds = []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec", "unknown"}
+var recordedKinds = []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec", "unknown"}
 
 // invented is a TV of a kind that only this test knows, which doesn't answer.
 type invented struct{ device.Config }
@@ -82,7 +82,7 @@ var said = []struct {
 	{words: []string{"screen", "pair"}, but: []string{"lg", "androidtv"}},
 	{words: []string{"test-screen", "--panel-care"}, but: []string{"lg"}},
 	{words: []string{"tv", "off", "--in", "1h"}, but: []string{"lg", "samsung", "androidtv", "cec"}},
-	{words: []string{"tv", "find"}, but: []string{"lg", "samsung", "androidtv", "cec"}},
+	{words: []string{"tv", "find"}, but: []string{"lg", "samsung", "androidtv", "roku", "cec"}},
 	{words: []string{"tv", "dance"}},
 	{words: []string{"tv", "notify", "hello"}, but: []string{"lg"}},
 }

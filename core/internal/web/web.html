@@ -159,6 +159,7 @@ header{display:flex;align-items:center;gap:12px}
 
   <p class="sleep" id="sleep" hidden><span id="sleep-text"></span>
     <button type="button" id="sleep-cancel">Cancel</button></p>
+  <p class="sleep" id="next" hidden></p>
 
   <section class="now" id="now" hidden aria-label="Casting">
     <span class="label" id="now-state">Casting</span>
@@ -234,6 +235,22 @@ header{display:flex;align-items:center;gap:12px}
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
+
+// What a schedule does next: "Next: turn off · tomorrow 23:00", on this phone's clock ("" for nothing)
+function nextText(next, today) {
+  const at = new Date(next ? next.at : NaN);
+  if (isNaN(at)) return "";
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((midnight(at) - midnight(today)) / 864e5);  // a day is 23 or 25 hours when the clocks change
+  const clock = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+  const day = days < 1 ? "" : days === 1 ? "tomorrow " :
+    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][at.getDay()] + " ";
+  const what = next.scene ? "scene " + next.scene : next.command === "vol" ? "volume " + next.level :
+    next.command === "app" ? "open " + next.app :
+    { on: "turn on", off: "turn off", "wait-tv": "wait for the TV", message: "show a message" }[next.command] || next.command;
+  return `Next: ${what} · ${day}${clock}`;
+}
+// ---- end of what's next
 let state = null, busy = false, toastTimer = 0, view = 0;
 const demo = document.body.dataset.demo === "1";
 let demoEnded = false;
@@ -495,6 +512,9 @@ function render(s) {
   const sleepIn = !isNaN(sleepAt) ? (sleepAt - Date.now()) / 1000 : typeof tv.sleep_in === "number" ? tv.sleep_in : null;
   $("sleep").hidden = demo || sleepIn === null;
   if (sleepIn !== null) $("sleep-text").textContent = `Off in ${Math.max(1, Math.ceil(sleepIn / 60))} min`;
+  const next = nextText((speaker ? sonos : tv).schedule, new Date());
+  $("next").textContent = next;
+  $("next").hidden = !next;
 
   // TVs: the name opens the list, unless the page is pinned to one (rimokon -t TV web)
   const tvs = s.tvs || [];
@@ -696,7 +716,8 @@ function showAbilities(s, speaker, apps) {
   syncTextButtons();
   $("apps-card").hidden = speaker || !apps.length;
   $("type-card").hidden = speaker || tv.can_cast === false && !canType;   // it's for links too
-  $("foot").textContent = tv.can_cast === false ? `This TV is controlled over ${tv.kind_name}: power, volume and the keys it accepts.` :
+  $("foot").textContent = tv.can_cast === false && canType ? `Videos can't be cast to a ${tv.kind_name} TV; a YouTube link opens in its own app.` :
+    tv.can_cast === false ? `This TV is controlled over ${tv.kind_name}: power, volume and the keys it accepts.` :
     tv.can_keys === false ? "This TV takes casting only." :
     tv.can_type === false ? `Typing and search aren't available on ${tv.kind_name} TVs.` : "";
 }

@@ -55,7 +55,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.Kind, t.Capability = "unknown", "unknown"
 				plan.Incomplete("a selected broadcast TV has an unknown kind")
 			}
-			if why := groupRefusal(kind, d.Value("host")); why != "" {
+			if why := groupRefusal(kind, d.Value("host"), d.Value("remote") == "1"); why != "" {
 				t.Capability, t.Mode, t.Reason = "unsupported", "skipped", why
 				plan.Targets = append(plan.Targets, t)
 				targets = append(targets, Target{})
@@ -101,6 +101,12 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			if t.Name == t.SelectedName {
 				t.SelectedName = ""
 			}
+		}
+		if about := device.About(kind); about.ControlOnly && (t.AddressSource != config.CastAddressVariable || t.Name != "") {
+			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", about.Name+" can't take a video"
+			plan.Targets = append(plan.Targets, t)
+			plan.Refuse(t.Reason)
+			return plan, 1
 		}
 		if device.About(kind).NoNetwork && t.AddressSource != config.CastAddressVariable {
 			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", "HDMI-CEC cannot receive cast media"

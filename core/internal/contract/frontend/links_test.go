@@ -124,3 +124,18 @@ func TestPastedLinkWindowsAskTheService(t *testing.T) {
 		})
 	}
 }
+
+// A container has an ID for Browse but no playable source. Neither window
+// may turn that ID into a cast URL, or ask a DLNA server for fictional recents.
+func TestCastWindowsBrowseContentDirectory(t *testing.T) {
+	qml := readLinkSource(t, "apps", "linux", "CastWindow.qml")
+	swift := readLinkSource(t, "macos", "Sources", "Beam", "Caster.swift")
+	view := readLinkSource(t, "macos", "Sources", "Beam", "CastView.swift")
+	for platform, src := range map[string]string{"Linux": qml, "Mac": swift + view} {
+		for _, part := range []string{"\"dlna\"", "\"browse\"", "\"--container\"", "\"--offset\"", "next_offset", "\"container\"", "openContainer", "loadPage"} {
+			if !strings.Contains(src, part) {
+				t.Errorf("%s library is missing %s", platform, part)
+			}
+		}
+	}
+}

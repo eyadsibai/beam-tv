@@ -19,7 +19,7 @@ import (
 )
 
 func remoteTV(tv *config.Dict) bool {
-	return tv != nil && route.To(tv.Value("host"), tv.Value("remote") == "1").Remote()
+	return tv != nil && route.To(tv.Value("host"), tv.Value("remote")).Remote()
 }
 
 // The owner supplies the kind. A successful directed TCP connect is
@@ -69,6 +69,9 @@ func (b *beam) remoteSetup(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintln(b.stderr, "Contacting only the named TV. Someone there may need to approve pairing.")
 	previous := os.Getenv(route.Selected)
+	local := os.Getenv(route.Local)
+	os.Unsetenv(route.Local)
+	defer os.Setenv(route.Local, local)
 	os.Setenv(route.Selected, host)
 	// Driver pairing may call discovery helpers after the directed probe.
 	// Keep that scoped to the handshake, just like the route marker.
@@ -76,7 +79,7 @@ func (b *beam) remoteSetup(ctx context.Context, args []string) error {
 	os.Setenv("BEAM_NO_DISCOVERY", "1")
 	defer os.Setenv("BEAM_NO_DISCOVERY", guard)
 	defer os.Setenv(route.Selected, previous)
-	return b.orPutBack(ctx, name, host, all[name] == nil, func() error { return config.AddRemoteTV(name, kind, host) }, func() error {
+	return b.orPutBack(ctx, name, host, all[name] == nil, func() error { return device.TVSetup().AddRemoteTV(name, kind, host) }, func() error {
 		b.current(name)
 		d := discover.Device{Kind: kind, Name: name, IP: host}
 		if device.About(kind).Remote {

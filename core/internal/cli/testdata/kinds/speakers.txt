@@ -1,5 +1,5 @@
 alone: explain status --json
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, status status, complete
     speaker, box, <kind>, first_speaker, configured, supported
   toaster:
@@ -7,7 +7,7 @@ alone: explain status --json
     speaker, box, unknown, first_speaker, configured, unsupported
     the selected speaker has an unknown kind
 alone: explain vol
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, vol vol, complete
     speaker, box, <kind>, first_speaker, configured, supported
   toaster:
@@ -18,12 +18,16 @@ alone: explain vol 20
   sonos heos musiccast:
     exit 0, vol vol, complete
     speaker, box, <kind>, first_speaker, configured, supported
+  denon-avr:
+    exit 2, vol vol
+    speaker, box, <kind>, first_speaker, configured, unsupported
+    receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps, with an explicit + above 0 dB)
   toaster:
     exit 1, vol vol
     speaker, box, unknown, first_speaker, configured, unsupported
     the selected speaker has an unknown kind
 alone: explain mute
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, mute mute, complete
     speaker, box, <kind>, first_speaker, configured, supported
   toaster:
@@ -31,7 +35,7 @@ alone: explain mute
     speaker, box, unknown, first_speaker, configured, unsupported
     the selected speaker has an unknown kind
 alone: explain unmute
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, unmute unmute, complete
     speaker, box, <kind>, first_speaker, configured, supported
   toaster:
@@ -42,7 +46,7 @@ alone: explain sonos volume
   sonos:
     exit 0, <kind> volume, complete
     speaker, box, <kind>, only_speaker, configured, supported
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos volume
     speaker, box, <kind>, only_speaker, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -54,7 +58,7 @@ alone: explain sonos play
   sonos:
     exit 0, <kind> play, complete
     speaker, box, <kind>, only_speaker, configured, supported
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos play
     speaker, box, <kind>, only_speaker, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -67,7 +71,7 @@ alone: explain sonos favourites
     exit 0, <kind> <kind>
     speaker, box, <kind>, only_speaker, configured, unknown
     this Sonos command depends on the optional tool
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos sonos
     speaker, box, <kind>, only_speaker, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -76,7 +80,7 @@ alone: explain sonos favourites
     speaker, box, unknown, only_speaker, configured, unsupported
     the selected speaker has an unknown kind
 linked to a TV: explain status --json
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, status status, complete
     tv, den, dlna, default, configured, supported
     speaker, box, <kind>, linked, configured, supported
@@ -86,7 +90,7 @@ linked to a TV: explain status --json
     speaker, box, unknown, linked, configured, unknown
     the speaker kind is unknown
 linked to a TV: explain vol
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, vol vol, complete
     speaker, box, <kind>, linked, configured, supported
   toaster:
@@ -97,12 +101,16 @@ linked to a TV: explain vol 20
   sonos heos musiccast:
     exit 0, vol vol, complete
     speaker, box, <kind>, linked, configured, supported
+  denon-avr:
+    exit 2, vol vol
+    speaker, box, <kind>, linked, configured, unsupported
+    receiver volume takes min, up, down or an explicit dB level (-79.5dB to +18dB in half steps, with an explicit + above 0 dB)
   toaster:
     exit 1, vol vol
     speaker, box, unknown, linked, configured, unsupported
     the selected speaker has an unknown kind
 linked to a TV: explain mute
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, mute mute, complete
     speaker, box, <kind>, linked, configured, supported
   toaster:
@@ -110,7 +118,7 @@ linked to a TV: explain mute
     speaker, box, unknown, linked, configured, unsupported
     the selected speaker has an unknown kind
 linked to a TV: explain unmute
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, unmute unmute, complete
     speaker, box, <kind>, linked, configured, supported
   toaster:
@@ -121,7 +129,7 @@ linked to a TV: explain sonos volume
   sonos:
     exit 0, <kind> volume, complete
     speaker, box, <kind>, linked, configured, supported
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos volume
     speaker, box, <kind>, linked, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -133,7 +141,7 @@ linked to a TV: explain sonos play
   sonos:
     exit 0, <kind> play, complete
     speaker, box, <kind>, linked, configured, supported
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos play
     speaker, box, <kind>, linked, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -146,7 +154,7 @@ linked to a TV: explain sonos favourites
     exit 0, <kind> <kind>
     speaker, box, <kind>, linked, configured, unknown
     this Sonos command depends on the optional tool
-  heos musiccast:
+  heos musiccast denon-avr:
     exit 1, sonos sonos
     speaker, box, <kind>, linked, configured, unsupported
     the selected speaker or Sonos command is invalid
@@ -155,7 +163,7 @@ linked to a TV: explain sonos favourites
     speaker, box, unknown, linked, configured, unsupported
     the selected speaker has an unknown kind
 with no address: explain status --json
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     exit 0, status status
     speaker, box, <kind>, first_speaker, unconfigured, unknown
     the selected speaker has no address
@@ -164,49 +172,49 @@ with no address: explain status --json
     speaker, box, unknown, first_speaker, unconfigured, unknown
     the selected speaker has no address
 with no address: explain vol
-  sonos heos musiccast toaster:
+  sonos heos musiccast denon-avr toaster:
     exit 1, vol vol
     the selected speaker has no address
 with no address: explain vol 20
-  sonos heos musiccast toaster:
+  sonos heos musiccast denon-avr toaster:
     exit 1, vol vol
     the selected speaker has no address
 with no address: explain mute
-  sonos heos musiccast toaster:
+  sonos heos musiccast denon-avr toaster:
     exit 1, mute mute
     the selected speaker has no address
 with no address: explain unmute
-  sonos heos musiccast toaster:
+  sonos heos musiccast denon-avr toaster:
     exit 1, unmute unmute
     the selected speaker has no address
 with no address: explain sonos volume
   sonos:
     exit 1, <kind> volume
     the selected speaker has no address
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     exit 1, sonos volume
     the selected speaker has no address
 with no address: explain sonos play
   sonos:
     exit 1, <kind> play
     the selected speaker has no address
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     exit 1, sonos play
     the selected speaker has no address
 with no address: explain sonos favourites
   sonos:
     exit 1, <kind> <kind>
     the selected speaker has no address
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     exit 1, sonos sonos
     the selected speaker has no address
 with a volume limit: soco-cli may be given a change
   sonos:
     false
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     true
 found: a speaker
-  sonos heos musiccast:
+  sonos heos musiccast denon-avr:
     true
   toaster:
     false
@@ -217,38 +225,40 @@ status's line, all answered
     <kind>:    volume 10, muted, PLAYING
   musiccast toaster:
     <kind>: volume 10, muted, PLAYING
+  denon-avr:
+    <kind>: volume ?, muted
 status's line, nothing answered
   sonos:
     <kind>:   volume ?, ?
   heos:
     <kind>:    volume ?
-  musiccast toaster:
+  musiccast denon-avr toaster:
     <kind>: volume ?
 can play and pause, by a driver that has it
   sonos:
     true
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     false
 can play and pause, by one that hasn't
-  sonos heos musiccast toaster:
+  sonos heos musiccast denon-avr toaster:
     false
 sonos volume
-  heos musiccast toaster:
+  heos musiccast denon-avr toaster:
     exit 1
     rimokon: 127.0.0.9 is a <kind> speaker, not a Sonos; rimokon vol and rimokon mute work on it
 linked to a TV: vol 20
   toaster:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: vol up
   toaster:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: mute
   toaster:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)
 linked to a TV: unmute
   toaster:
     exit 1
-    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos or musiccast)
+    rimokon: speaker box has an unknown kind '<kind>' (sonos, heos, musiccast or denon-avr)

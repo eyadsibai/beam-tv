@@ -161,6 +161,9 @@ func TestFirewall_CastingToAnotherAddress(t *testing.T) {
 	h.write("default = 'box'\n[tv.box]\nkind = 'lg'\n")
 	h.ufw("", false)
 	to.firewall(fw, 1, addsCast, regexp.MustCompile(`(?s)\A(lgtv|beam): .*beam: can't tell the TV's address\n`), other(add))
+	// The wireless screen is another TV's: this one can't show it
+	h.write("default = 'box'\n[tv.box]\nkind = 'dlna'\nhost = '192.0.2.9'\n")
+	to.firewall(fw, 0, addsCast, asksFor(other(shown)), other(add))
 	// Each other kind. An LG TV isn't looked for: nothing is cast to it
 	must(t, os.Remove(h.Path(screenConf)))
 	h.ufw("", false)

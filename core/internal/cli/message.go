@@ -117,6 +117,9 @@ func (b *beam) messagePicture(ctx context.Context, args []string, r *request) in
 		if clear {
 			return b.messageError(ctx, caster.ClearMessage(name))
 		}
+		if k := device.About(r.kind); k.ControlOnly {
+			return b.die(k.Name + " can't receive a message video")
+		}
 		if device.About(r.kind).NoNetwork {
 			return b.die("an HDMI-CEC TV can't receive a message video")
 		}

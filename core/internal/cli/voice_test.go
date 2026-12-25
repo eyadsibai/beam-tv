@@ -68,8 +68,8 @@ func TestVoiceSamsung(t *testing.T) {
 		t.Errorf("said %q, want %q", b.String(), want)
 	}
 	// a kind with no tool of its own speaks as beam
-	if got := voiceOf("roku").usage("vol"); got != "usage: rimokon vol [N|up|down]" {
-		t.Errorf("roku: %q", got)
+	if got := voiceOf("invented").usage("vol"); got != "usage: rimokon vol [N|up|down]" {
+		t.Errorf("invented: %q", got)
 	}
 }
 

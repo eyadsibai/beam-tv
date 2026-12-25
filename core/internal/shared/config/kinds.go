@@ -9,14 +9,15 @@ import (
 
 // Rimokon's own names for the kinds, in the order that people read them. Each has a driver.
 var (
-	OwnKinds        = []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
-	OwnSpeakerKinds = []string{"sonos", "heos", "musiccast"}
+	OwnKinds        = []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec"}
+	OwnSpeakerKinds = []string{"sonos", "heos", "musiccast", ReceiverKind}
 )
 
 // What a TV or a speaker is when nothing says its kind: the only ones that Rimokon knew at first.
 const (
 	DefaultKind        = "lg"
 	DefaultSpeakerKind = "sonos"
+	ReceiverKind       = "denon-avr"
 )
 
 // OneOf is the names as a sentence has them: "a, b or c".

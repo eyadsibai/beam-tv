@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,7 +70,9 @@ func (b *beam) favourites(ctx context.Context, tv *config.Dict, args []string) i
 	checked := true
 	if name := tv.Value("name"); name != "" {
 		which = &apps.TV{Name: name, Kind: tv.Value("kind")}
-		if device.About(which.Kind).ListsApps {
+		about := device.About(which.Kind)
+		which.MissingList = about.MissingAppList
+		if about.ListsApps {
 			var source string
 			listed, source = b.installed(ctx, tv, refresh)
 			checked = source == "cache" || source == "tv"
@@ -117,6 +122,10 @@ func (b *beam) installed(ctx context.Context, tv *config.Dict, refresh bool) ([]
 	saved := appsCache{name: tv.Value("name"), kind: tv.Value("kind"), host: tv.Value("host")}
 	if h := config.OtherAddress(saved.kind); h != "" {
 		saved.host = h // beam tv asks the TV there
+	}
+	if k := device.About(saved.kind); len(k.PortFields) > 0 && len(k.Ports) > 0 {
+		// Different ECP ports on the same host can be different receivers.
+		saved.host = net.JoinHostPort(saved.host, cmp.Or(tv.Value(k.PortFields[0]), strconv.Itoa(k.Ports[0])))
 	}
 	if !refresh {
 		if list, ok := saved.read(appsCacheFor); ok {

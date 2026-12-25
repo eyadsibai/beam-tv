@@ -102,6 +102,10 @@ func (b *beam) carry(ctx context.Context, r *request) int {
 	}
 	// The speaker's commands need no TV of Go's kind, nor any TV: beam sonos, and vol, mute
 	// and unmute with a speaker (one with an address: without, they're the TV's)
+	if r.op == opReceiver {
+		b.exportFor(r)
+		return b.receiverCommand(ctx, r.rest, r.speaker.picked)
+	}
 	if r.speaker.noAddress(r.line) {
 		name := r.speaker.picked.Value("name")
 		b.logErr = "selected speaker has no address"
@@ -260,7 +264,10 @@ func (c *command) do(ctx context.Context, o op, rest []string, tv *config.Dict) 
 		}
 		return 0
 	case opOn:
-		return c.on(ctx)
+		if code := c.on(ctx); code != 0 {
+			return code
+		}
+		return c.linkedReceiverPower(ctx, tv, true)
 	case opOff:
 		return c.off(ctx)
 	case opVol:

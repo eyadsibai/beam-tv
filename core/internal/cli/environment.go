@@ -38,10 +38,15 @@ func (b *beam) exportFor(r *request) { b.exportSnapshot(r.snapshot.Environment, 
 func (b *beam) exportSelection(tv *config.Dict) {
 	// The selected driver's helpers and child processes receive the same
 	// exact target. Do not change the owner's discovery switch.
-	if tv != nil && tv.Value("remote") == "1" {
-		os.Setenv(route.Selected, tv.Value("host"))
-	} else {
-		os.Unsetenv(route.Selected)
+	os.Unsetenv(route.Selected)
+	os.Unsetenv(route.Local)
+	if tv != nil {
+		switch tv.Value("remote") {
+		case "1":
+			os.Setenv(route.Selected, tv.Value("host"))
+		case "0":
+			os.Setenv(route.Local, tv.Value("host"))
+		}
 	}
 	if b.wantSp != "" {
 		os.Setenv("BEAM_SPEAKER", b.wantSp)

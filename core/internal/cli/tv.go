@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"io"
 	"os"
 	"os/exec"
@@ -458,7 +459,10 @@ func parseClock(s string) (d time.Duration, relative, ok bool) {
 // tvCast is beam tv cast <file|dir|url>...: Beam's player (cast play), which this
 // process becomes.
 func (c *command) tvCast(args []string) int {
-	if route.Remote(c.drv.Info().Host) {
+	if device.About(c.kind).ControlOnly {
+		return c.cantDo("cast media")
+	}
+	if route.Remote(c.drv.Info().Host) && !caster.AppOnly(args) {
 		return c.say(route.ErrMedia)
 	}
 	if len(args) == 0 {
@@ -478,7 +482,11 @@ func (c *command) tvCast(args []string) int {
 
 // tvUnknown is a beam tv <command> there's no such command for.
 func (c *command) tvUnknown(args []string) int {
-	return c.usage(fmt.Sprintf("unknown command %s; see: rimokon tv --help", py.Repr(args[0])))
+	code := c.usage(fmt.Sprintf("unknown command %s; see: rimokon tv --help", py.Repr(args[0])))
+	if device.About(c.kind).ControlOnly {
+		return 2
+	}
+	return code
 }
 
 func (c *command) tvHelp() int {

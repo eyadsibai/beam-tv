@@ -2,10 +2,22 @@ package caster
 
 import "github.com/eyadsibai/rimokon/core/internal/shared/route"
 
-func remoteReceiver(name, host string) bool {
-	if name == "" && host == "" {
-		return false
+// The daemon outlives the command that started it. Read the current
+// choice for this exact member. Don't let its predecessor's environment
+// select a route for another receiver, or trust a reused name at a new host.
+func preference(name, host string) string {
+	if host == "" {
+		return ""
 	}
-	tv := tvLine(name)
-	return route.To(host, tv != nil && tv.Value("remote") == "1").Remote()
+	if tv := tvLine(name); tv != nil {
+		setting := tv.Value("remote")
+		if setting == "1" || tv.Value("host") == host {
+			return setting
+		}
+	}
+	return ""
+}
+
+func remoteReceiver(name, host string) bool {
+	return host != "" && route.To(host, preference(name, host)).Remote()
 }

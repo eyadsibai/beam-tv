@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/route"
@@ -99,10 +101,10 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("playing", playing)
 	via := route.Unknown
 	if tv != nil {
-		via = route.To(tv.Value("host"), tv.Value("remote") == "1")
+		via = route.To(tv.Value("host"), tv.Value("remote"))
 	}
 	about := device.About(or(c.kind, config.DefaultKind))
-	t.Set("kind_name", about.Name).Set("can_cast", !about.NoNetwork && !via.Remote()).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
+	t.Set("kind_name", about.Name).Set("can_cast", about.Casts() && !via.Remote()).Set("can_keys", about.Remote).Set("can_type", about.TypesText).
 		Set("can_youtube", about.YouTube).Set("can_youtube_search", about.YouTubeSearch).Set("can_level", !about.NoLevel)
 	if via.Remote() {
 		t.Set("via", string(via))
@@ -110,6 +112,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	if notPaired {
 		t.Set("paired", false)
 	}
+	coming := c.comingUp(c.settings, time.Now())
+	setNext := func(o *py.Object, kind, name string) *py.Object { // only when there's one, as most have none
+		if next, there := coming[schedule.Selection{Type: kind, Name: name}]; there {
+			o.Set("schedule", next.object())
+		}
+		return o
+	}
+	setNext(t, "tv", c.tv)
 	if withTarget {
 		var endpoint any
 		if tvStatus.Endpoint != "" {
@@ -129,12 +139,29 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	spk, hasSpeaker := speakerOf(c.spk)
 	st := <-said
 	var level100 any // the speaker's level; null when it didn't say one
-	if hasSpeaker && st.Answered.Volume {
+	if hasSpeaker && st.Answered.Volume && !device.AboutSpeaker(spk.Kind).NativeDB {
 		level100 = py.Number(strconv.Itoa(st.Volume.Level))
 	}
 	speaker := py.NewObject().Set("id", speakerID).Set("kind", spk.Kind).Set("host", spk.Host).
 		Set("reachable", level100 != nil).Set("volume", level100).Set("muted", st.Volume.Muted).
 		Set("playback", noSpaces(st.Playback)).Set("can_play_pause", canPlayPause)
+	if device.AboutSpeaker(spk.Kind).NativeDB {
+		var db any
+		var minimum bool
+		var power, input, mode string
+		if st.Receiver != nil {
+			power, input, mode = st.Receiver.Power, st.Receiver.Input, st.Receiver.SoundMode
+			if v := st.Receiver.Volume; v != nil {
+				minimum = v.Minimum
+				if !minimum {
+					db = py.Number(strconv.FormatFloat(float64(v.HalfDB)/2, 'f', -1, 64))
+				}
+			}
+		}
+		speaker.Set("volume_db", db).Set("volume_minimum", minimum).Set("reachable", power != "").
+			Set("power", power).Set("input", input).Set("sound_mode", mode)
+	}
+	setNext(speaker, "speaker", speakerID)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
@@ -158,9 +185,9 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			link = v
 		}
 		name := d.Value("name")
-		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
-			Set("can_cast", !device.About(d.Value("kind")).NoNetwork && d.Value("remote") != "1").Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+		tvs = append(tvs, setNext(py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
+			Set("can_cast", device.About(d.Value("kind")).Casts() && d.Value("remote") != "1").Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")), "tv", name))
 	}
 	speakers := []any{}
 	for _, n := range snames {
@@ -281,7 +308,19 @@ func (c *command) screenStatus() any {
 }
 
 // screenName is what to call the app on screen, the same in every remote (shared/apps).
-func (c *command) screenName(app string) (name, builtin string) { return apps.ScreenName(app) }
+func (c *command) screenName(app string) (name, builtin string) {
+	if labels := device.About(c.kind).ScreenLabels; labels != nil {
+		for _, known := range apps.Known(c.kind) {
+			if slices.Contains(known.IDs(c.kind), app) {
+				return known.Label, ""
+			}
+		}
+		if label := labels[app]; label != "" {
+			return label, ""
+		}
+	}
+	return apps.ScreenName(app)
+}
 
 // scenes are ~/.config/beam/scenes/*, each with its first comment line.
 func scenes() []any {

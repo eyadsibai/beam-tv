@@ -1,6 +1,10 @@
 package caster
 
-import "context"
+import (
+	"context"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
+)
 
 // Library is Beam's media libraries (Jellyfin and Plex) as the caster uses them. A video's
 // source is library:<name>:<id>. An error says what's wrong; one whose message names a video
@@ -29,6 +33,7 @@ type Titled struct{ Src, Title string }
 
 // LibraryVideo is a library's video, ready to play.
 type LibraryVideo struct {
+	Resource *dlna.Resource // only for a media server with an approved origin and pinned address
 	Title    string
 	Duration float64 // seconds
 	Position float64 // where the server says it was stopped
