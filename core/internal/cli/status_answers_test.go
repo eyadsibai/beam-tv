@@ -192,3 +192,15 @@ func TestStatusOfWhatIsSetUp(t *testing.T) {
 	}
 	table.Hold(t, filepath.Join("testdata", "status", "setup.txt"))
 }
+
+// What a TV calls itself or what it plays can't pass for another of its answers, however it's written.
+func TestStatusJSONIsntReadFromTheLines(t *testing.T) {
+	setupBox(t, "")
+	st := device.Status{Name: "Den\npower: off\nvolume: 99", Power: "Active", Answered: device.Answered{Power: true}}
+	_, js := statusBoth(command{beam: &beam{settings: config.NewDict()}, drv: answeringDriver{answering{status: st}}, tv: "box", kind: "lg"}, nil)
+	for _, want := range []string{`"name": "Den",`, `"power": "Active",`, `"on": true,`, `"volume": null,`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("no %s in %s", want, js)
+		}
+	}
+}

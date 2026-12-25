@@ -338,12 +338,6 @@ func TestStatusHelpers(t *testing.T) {
 			t.Errorf("%q is off: %v", in, got)
 		}
 	}
-	for in, want := range map[string]any{"12": py.Number("12"), "007": py.Number("7"), "0": py.Number("0"),
-		"?": nil, "": nil, "1.5": nil} {
-		if got := num(in); got != want {
-			t.Errorf("num(%q) = %v, want %v", in, got, want)
-		}
-	}
 }
 
 // A command gets its line in the log, preserving the existing component and redaction.
