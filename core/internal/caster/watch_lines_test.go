@@ -1,6 +1,7 @@
 package caster
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -41,6 +42,14 @@ func TestTheLinesThatTheAppsRead(t *testing.T) {
 	w.put(func() { w.tvs["a"].say = looked{state: "?", gone: true} })
 	w.states("a error")
 	say(w.table) // no TV
+
+	k = newTable(t)
+	k.prep.sound = func(context.Context, string) (*Link, error) { return &Link{Title: "Radio", Live: true}, nil }
+	k.do("play", on("192.0.2.1").Set("audio", true), "https://radio.example/listen")
+	k.settle()
+	k.tvs["192.0.2.1"].say = looked{state: "PLAYING"}
+	k.after(graceLoad)
+	say(k) // a radio station
 
 	path := filepath.Join("testdata", "watch-lines.jsonl")
 	got := strings.Join(lines, "\n") + "\n"

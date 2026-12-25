@@ -331,7 +331,7 @@ func playOptions(args []string) ([]string, map[string]bool, *string, bool, error
 		return nil, nil, nil, false, errors.New("--to or --all, not both")
 	}
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
-		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start"}, f) {
+		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start", "--audio"}, f) {
 			return nil, nil, nil, false, fmt.Errorf("unknown option %s", f)
 		}
 	}
@@ -360,11 +360,14 @@ func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]strin
 	if len(targets) == 0 {
 		return nil, fmt.Errorf("usage: cast %s <file|dir|url>...  (or --stdin: one a line on stdin)", cmd)
 	}
-	srcs, start, titles, err := c.expand(targets, piped, flags["--folder"], flags["--library"])
+	srcs, start, titles, err := c.expand(targets, piped, flags["--folder"], flags["--library"], flags["--audio"])
 	if err != nil {
 		return nil, err
 	}
 	opts.Set("transcode", flags["--transcode"]).Set("no_subs", flags["--no-subs"]).Set("start", start)
+	if flags["--audio"] {
+		opts.Set("audio", true)
+	}
 	if flags["--from-start"] {
 		opts.Set("from_start", true)
 	}
@@ -398,7 +401,7 @@ func looksLikeURL(s string) bool { return urlRe.MatchString(s) }
 // expand makes files, folders, links and a library's videos into one list. With folder, the rest
 // of the file's folder goes in too, and start is where the file itself is. An error about a
 // target that came on stdin (from piped on) names its line: what's on it may hold a token.
-func (c *command) expand(targets []string, piped int, folder, library bool) (srcs []string, start int, titles *py.Object, err error) {
+func (c *command) expand(targets []string, piped int, folder, library, audio bool) (srcs []string, start int, titles *py.Object, err error) {
 	titles = py.NewObject()
 	for i, t := range targets {
 		what := t
@@ -418,6 +421,13 @@ func (c *command) expand(targets []string, piped int, folder, library bool) (src
 				titles.Set(v.Src, v.Title)
 				srcs = append(srcs, v.Src)
 			}
+			continue
+		}
+		if audio && t == computerSound {
+			if _, err := soundTaker(context.Background()); err != nil {
+				return nil, 0, nil, err
+			}
+			srcs = append(srcs, t)
 			continue
 		}
 		if looksLikeURL(t) {
@@ -708,6 +718,9 @@ func (c *command) printStatus(st *py.Object) {
 	}
 	going := func(o *py.Object) bool { s := text(o.Get("state")); return s == "playing" || s == "paused" }
 	b.WriteString(text(st.Get("state")))
+	if going(st) && st.Get("live") == true {
+		b.WriteString("  live")
+	}
 	if going(st) && py.Truthy(st.Get("duration")) {
 		b.WriteString("  " + clock(st.Get("position")) + " / " + clock(st.Get("duration")))
 	}

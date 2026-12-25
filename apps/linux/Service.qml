@@ -102,7 +102,7 @@ Item {
   property bool watchCast: false
   readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   // No jump in a video that only waits, paused, to start: the caster refuses it
-  readonly property bool castCanSeek: casting && cs.waiting !== true
+  readonly property bool castCanSeek: casting && cs.waiting !== true && cs.live !== true
   readonly property string castPath: String(cs.src || "")
   readonly property string castName: String(cs.title || "")
   readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")
@@ -861,12 +861,17 @@ Item {
     }
   }
 
-  // GTK file chooser for videos outside the usual folders.
+  // What the caster plays, videos then music (IsVideo and isAudioFile). GTK's patterns mind the case.
+  readonly property string mediaPatterns: ["mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "mpg", "mpeg", "wmv", "flv", "ogg",
+      "mp3", "m4a", "aac", "flac", "wav", "oga", "opus", "aif", "aiff", "wma"]
+    .map(function(e) { return "*." + e + " *." + e.toUpperCase() }).join(" ")
+
+  // GTK file chooser for videos and music outside the usual folders.
   Process {
     id: browseProcess
     property bool exited: false
     command: ["zenity", "--file-selection", "--title=" + strings.t("service.browse.title"),
-      "--file-filter=" + strings.t("service.browse.videos") + " | *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.ts *.MP4 *.MKV *.MOV",
+      "--file-filter=" + strings.t("service.browse.media") + " | " + root.mediaPatterns,
       "--file-filter=" + strings.t("service.browse.all") + " | *"]
     stdout: StdioCollector { id: browseOut; waitForEnd: true }
     onRunningChanged: {

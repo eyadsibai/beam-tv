@@ -175,7 +175,7 @@ final class Caster: ObservableObject {
     var active: Bool { status.active }
     var playing: Bool { state == "playing" }
     /// The caster refuses a jump in a video that only waits to start
-    var canSeek: Bool { active && !status.waiting }
+    var canSeek: Bool { active && !status.waiting && !status.live }
 
     private var watcher: LineProcess?
     private var thumbs: LineProcess?

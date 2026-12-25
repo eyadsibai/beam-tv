@@ -199,7 +199,7 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 	if it.Kind == "url" && !forApp(it, was.cast()) {
 		var err error
 		note("Looking up the link…")
-		if link, err = p.prep.lookUp(a.ctx, it.Src); err != nil {
+		if link, err = p.prep.lookUpItem(a.ctx, it); err != nil {
 			failed(err)
 			return
 		}

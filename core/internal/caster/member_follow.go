@@ -14,6 +14,13 @@ import (
 //   - A look changes the place and what it counts on from in one go under the lock (goes), so that
 //     nobody sees it halfway. The TV is only ever asked without the lock.
 func (m *member) look() {
+	if m.g.item.Kind == computerSound {
+		if why := m.refused(); why != nil { // a TV may say that it plays nothing at all
+			m.tv.screen.stopOurs()
+			m.fail(why, "no sound")
+			return
+		}
+	}
 	l := m.tv.screen.look()
 	if m.jumps() {
 		return
@@ -428,7 +435,7 @@ func (m *member) refused() *Error {
 		return nil
 	}
 	if sent := m.sent(); sent != nil && sent.Failed(m.device.ips...) {
-		return m.g.server.Refused()
+		return gaveUp(m.g.item.Kind, sent.Reached(m.device.ips...), m.g.server)
 	}
 	return nil
 }
@@ -447,7 +454,9 @@ func (m *member) over(l looked) {
 	all := m.own != nil && m.own.Done()
 	if m.on.mode == "stream" && m.own == nil {
 		brokeOff := false
-		if brokeOff, all = sent.Shared.end(m.device.ips); brokeOff && (!nearEnd || m.heard.stuck) {
+		if brokeOff, all = sent.Shared.end(m.device.ips); brokeOff && m.g.item.Kind == computerSound {
+			all = true
+		} else if brokeOff && (!nearEnd || m.heard.stuck) {
 			m.fail(errors.New("The conversion stopped partway through"), "conversion failed")
 			return
 		}

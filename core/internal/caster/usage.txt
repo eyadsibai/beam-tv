@@ -44,11 +44,16 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   cast quit                       stop playback and the background service
 
 Options for play/add: --transcode always converts with ffmpeg; --no-subs skips subtitles;
---from-start plays each of these from its start this time, whatever place is remembered.
+--from-start plays each of these from its start this time, whatever place is remembered;
+--audio plays only the sound of a video, link or radio station.
 
 Local music (MP3, M4A, AAC, FLAC and other audio files) uses the same queue.
 MP3 and AAC in M4A are sent directly; other audio converts to a stereo MP3 stream.
 Folders include video and music files in natural order; subtitles are for video.
+
+`cast play --audio desktop` plays what this computer plays, live, on Linux with PipeWire or
+PulseAudio. The TV is some seconds behind. A live stream can't be jumped in, is over when its
+source is, and leaves no place behind. Nothing is recorded to disk.
 
 Video files the TV plays as they are go to it directly, so it can seek in them. Others are
 converted on the fly with ffmpeg into a Matroska stream — using VA-API, NVENC or (on a Mac) VideoToolbox hardware HEVC/H.264

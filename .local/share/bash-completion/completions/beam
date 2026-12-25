@@ -133,7 +133,7 @@ _beam_tool() {
       case $sub in
         play|add)
           if [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then _beam_reply "$(_beam_tvs)"  # a name; commas between more
-          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
+          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
           fi ;;
         status) _beam_reply "--json" ;;
         history) _beam_reply "--clear" ;;
@@ -263,7 +263,7 @@ _beam() {
         _beam_reply "--toggle --check"
       elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--plan --transcode --no-subs --from-start --folder --library --stdin --to --all --window"
+          _beam_reply "--plan --transcode --no-subs --audio --from-start --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -276,9 +276,9 @@ _beam() {
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
         if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
-          _beam_reply "--json --transcode --no-subs --from-start --folder --library --stdin --to --all"
+          _beam_reply "--json --transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
         else
-          _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
+          _beam_reply "--transcode --no-subs --audio --from-start --folder --library --stdin --to --all"
         fi
       fi ;;
     settings)
