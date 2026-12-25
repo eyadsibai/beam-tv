@@ -169,6 +169,11 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon firewall [remove]   let the TV reach this machine for casting (asks for sudo)
                               and for the wireless screen, once it has been used
   rimokon <scene>             run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
+  rimokon activity NAME [--plan]
+                              start a scene, and remember what it changed
+  rimokon activity status|stop [--keep]
+                              say what it changed; put back what's still as it left it, or keep it all
+  rimokon activity forget ID  forget this record and leave the devices alone
   rimokon scenes              list scenes
   rimokon mqtt [review|install|remove|withdraw]
                               share selected controls with Home Assistant over MQTT

@@ -391,9 +391,8 @@ func (p *queuePlayer) takesHeldJump() bool {
 	p.asked.jumps = false
 	for range 3 {
 		if p.tv.screen.seek(to) {
-			p.pos.at = to
-			p.heard.clock.from = to - p.on.offset // as for a seek
-			p.heard.doubts(p.now().Add(graceSeek))
+			p.pos.goesTo(p.on.offset) // where it was: at its start
+			p.jumped(to)
 			return true
 		}
 		p.nap(time.Second)

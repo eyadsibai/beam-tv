@@ -76,6 +76,53 @@ Command explanation reads the settings and uses the current environment. It neve
 
 The JSON has schema version `1`, a `command` and `verb`, `complete`, and a list of `targets`. Each target gives its role, configured name (if known), kind, selection reason, address source and capability. An address override that points elsewhere also reports the originally selected name. Incomplete and refused plans have a false `complete`. The `notes` explain unknowns, and `error` describes a refusal. A media target also gives `mode`, `reason` and, when known, the TV names in `forced_by`. Known HDR or DASH sources have `hdr` or `dash` set to true. Keep the plan and execution separate when using it in automation.
 
+## Away from home
+
+Use a private route you already control. For example, approve a Tailscale subnet route
+at home and allow only your own clients to reach the TV’s control ports, or use a
+receiver’s own tailnet address. Rimokon never installs a VPN, opens a firewall port
+for remote control or advertises routes. Keep the web remote on loopback behind an
+authenticated, encrypted tunnel. A subnet router can leave the final hop in plaintext.
+
+```sh
+rimokon setup --remote den.example --kind lg --name den
+rimokon -t =den status --json
+rimokon -t =den vol 20
+```
+
+Setup asks only that address. Give the driver kind explicitly and leave host overrides
+unset. Someone at the TV may need to accept a prompt or enter a code. If the connection
+fails, check the route, access policy and TV power. The saved host stays put.
+You can also put `remote = true` under an existing `[tv.den]` in `config.toml`.
+Use this for DNS names, subnet routers and ambiguous interfaces, including macOS utun.
+If a home router carries your tunnel and the TV can fetch a file directly from
+this computer, set `remote = false` in **that TV's table**. This also allows
+normal local wake and directed discovery for that TV. It cannot make a router
+forward multicast or wake packets. Omit the setting to let Rimokon decide again.
+Set up any linked speaker by its exact address in the speaker table.
+
+Status reports `tv.via` as `tailscale` on a detected Tailscale route or `routed` for
+another known tunnel or the explicit setting. An ordinary home route or an unknown one
+keeps the existing behavior. No DNS lookup, ping or service call is needed to classify
+a literal address. Rimokon checks again on subsequent operations. Never rely on an
+address range alone to identify a VPN.
+
+Volume, keys, power off, apps and playback control use the saved address. Use the
+TV’s own apps for video. Rimokon refuses local files, converted or relayed links,
+pictures served from this machine and wireless screen sharing on a remote route
+before starting a server. A working control channel does not prove the TV can reach
+your laptop. Run Rimokon on a home machine to serve media there.
+A broadcast skips a TV reached over a remote route and continues on the others.
+A YouTube link opened by the receiver’s own Cast app needs no file server.
+If that handoff fails, Rimokon refuses the local streaming fallback.
+
+For Wake-on-LAN, set `wake_relay = "home-box"` on this remote TV only if you
+already have a trusted SSH alias with a verified host key and noninteractive access.
+The home machine needs Rimokon on its path and a **local** TV with exactly the same
+saved name and its own wake settings. `rimokon -t =den on` asks that machine to run
+the same command. Configure a restricted SSH key for that operation. There is no
+automatic relay, password prompt, local broadcast fallback or new daemon.
+
 ## Roku TVs and players
 
 Run `rimokon setup` and choose the Roku, or use `rimokon setup <host>` if discovery misses it. There's no pairing code. If control is blocked, check **Settings → System → Advanced system settings → Control by mobile apps**. Use it only on a trusted network. ECP uses unencrypted requests. Rimokon checks the receiver's reported identity before each action, but those reports aren't authenticated.
@@ -422,6 +469,56 @@ For another TV, name it: `rimokon -t bedroom tv off --in 1h`.
 The timer keeps running after you close the terminal. On Linux it's a systemd user timer (`systemctl --user list-timers 'beam-sleep-*'` shows it), set for a clock time so it still fires when the laptop wakes from sleep. On a Mac, or without systemd, a small background process waits instead. Each TV has its own timer, and it turns off the TV it was set for, even if you switch the default TV with `rimokon use` meanwhile. `rimokon forget` stops the timer of the TV it removes. A timer turns off only the TV it was set for: when no TV has exactly that name any more, or the name is another TV's by then, it turns nothing off, and [the log](#the-log) says so. A TV with a new address is still the same one when Rimokon has its MAC address. A timer ends when you log out or restart.
 
 `rimokon status` shows it (`sleep:   off in 32 min`), and so does `rimokon status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
+
+### Activities
+
+An activity runs a saved scene and keeps track of what it changed on one
+paired LG TV and its linked speaker. For example, save these lines in
+`scenes/movie` inside the settings folder.
+
+```text
+tv on
+wait-tv
+vol 20
+tv app netflix
+```
+
+```sh
+rimokon -t =den activity movie --plan
+rimokon -t =den activity movie
+rimokon -t =den activity status
+rimokon -t =den activity stop
+```
+
+Preview checks the words and named outputs. Startup also checks installed apps,
+available inputs, readable state, limits and startup rules before changing anything.
+Use `app NAME`, `input ID`, absolute `vol N`, `mute`, `unmute`, `wait SECONDS`
+(up to one minute total) and `off` last. With `tv on` first, the TV is woken
+as the scene itself would wake it, and `wait-tv` right after says how long to wait.
+Audio goes to the named linked speaker by default. Use `tv vol N` or `tv mute`
+for the TV itself. Choose one app or input. Set each property once.
+Nested scenes, text, links, keys and launching arbitrary programs are refused.
+
+**Stopping.** Run `rimokon -t =den activity stop`. Rimokon checks each
+setting again in reverse order. If the activity opened a film app and
+you switched to another input, that input stays. If the volume still
+matches the one it set, Rimokon puts back your old level within the
+current limits. It leaves the power alone. Use `activity stop --keep`
+to end the activity and keep everything as it is.
+
+During a wait you can still use the remote, open another app, switch inputs
+and adjust the sound. The volume and mute controls take turns for each
+change. A handheld remote can change a setting between the final check and
+the command. An app cannot tell Rimokon how far you got inside it.
+
+If starting fails, check the list of changes. Rimokon puts back earlier
+changes on its own only when a device can refuse the write if the value
+has just changed. On LG and Sonos you choose `activity stop` yourself.
+If a command lost its reply Rimokon leaves that step alone, even after a
+restart. `activity status` tells you what to check. For a replaced TV or
+speaker, use `activity forget ID` with the ID shown there to remove the
+[private record](configuration.md#activities). The new device gets no command.
+Plain scenes still work as before.
 
 ### Recurring schedules
 
@@ -1008,6 +1105,7 @@ rimokon <tv> <command>         the same, naming the TV first: rimokon bedroom vo
 
 rimokon version | --version   installed Rimokon version
 rimokon setup [ip]             find the TVs and speakers on the network, pair, name and save them
+rimokon setup --remote HOST --kind KIND [--name NAME]  pair a TV over a trusted private route
 rimokon setup --yes [ip]       accept the LG Developer Mode renewal timer offer
 rimokon settings migrate [--print]  convert a plain config from before v0.11.0
 rimokon settings move          give the settings, state and cache folders their new name, rimokon

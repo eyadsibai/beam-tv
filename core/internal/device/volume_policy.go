@@ -472,6 +472,19 @@ func (target AudioTarget) withVolumePolicy(ctx context.Context, run func(context
 	return run(context.WithValue(ctx, volumePolicyLockKey{}, all))
 }
 
+// CheckRequestedLevel uses the same output, alias checks and time window as
+// a direct command. A restore must never bypass a newer or quieter limit.
+func (target AudioTarget) CheckRequestedLevel(ctx context.Context, level int) error {
+	cap, has, err := target.currentCap(ctx)
+	if err != nil {
+		return err
+	}
+	if has && level > cap {
+		return fmt.Errorf("activity level exceeds the current volume limit of %d", cap)
+	}
+	return nil
+}
+
 func (target AudioTarget) currentCap(ctx context.Context) (int, bool, error) {
 	settings, err := target.SettingsSnapshot()
 	if err != nil {

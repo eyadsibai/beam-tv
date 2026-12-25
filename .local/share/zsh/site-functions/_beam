@@ -213,7 +213,7 @@ _beam_main() {
     'demo:try a simulated TV and speaker'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
-    'firewall:let the TV reach this machine' 'scenes:list scenes' 'schedule:recurring actions (Linux)'
+    'firewall:let the TV reach this machine' 'scenes:list scenes' 'activity:start a scene and put settings back later' 'schedule:recurring actions (Linux)'
     'palette:search saved rooms, apps and scenes on Linux'
     'mqtt:share selected controls with Home Assistant' 'mpris:the TV as a media player for media keys' 'menu:the TV submenu in the Omarchy menu'
     'web:a remote for phones on your network' 'agents:install the Rimokon skill for AI agents' 'mcp:an MCP server, for AI apps to control the TV'
@@ -261,6 +261,17 @@ _beam_main() {
   case $sub in
     speaker) (( n == 1 )) && compadd -- power input mode ;;
     help) (( n == 1 )) && compadd -- ${(f)"$(command beam --complete help 2>/dev/null </dev/null)"} ;;
+    activity)
+      if (( CURRENT == 3 )); then
+        local -a activities
+        local d=${$(_beam_config):h}/scenes
+        activities=($d/*(N.:t))
+        _values 'activity' status stop forget $activities
+      elif [[ ${words[3]} == stop ]]; then
+        _values 'leave the room as it is' --keep
+      else
+        _values 'plan' --plan
+      fi ;;
     schedule)
       if (( n == 1 )); then compadd add list disable remove
       elif [[ $words[i+1] == add ]] && (( n == 2 )); then compadd daily weekdays weekends

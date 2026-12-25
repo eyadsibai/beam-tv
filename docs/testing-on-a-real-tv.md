@@ -226,3 +226,13 @@ Ask whoever owns the speaker first: these change its volume, and turning the TV 
 These checks need a receiver with Network/IP Control set to Always On and permission to change its power, input and sound. Choose a safe listening level beforehand, record the original receiver state, and use an explicitly selected receiver. The simulator covers the protocol; these checks establish what a particular receiver actually supports.
 | With coordinated receiver power disabled, turn the linked TV on and off | Rimokon makes no receiver IP Control power requests | Original TV state |
 If anything here doesn't work, `rimokon logs` says what Rimokon did, and [Troubleshooting](troubleshooting.md) has fixes.
+
+## Directed routes (#191, lead only)
+
+With the owner’s permission, try a subnet router and then a receiver with its own
+tailnet address. Check pairing and denial, the selected name after a disconnect,
+volume and app control, a route change, and a failed pairing with no key reuse.
+Check `via`, no discovery, no wake broadcasts, no media or display listener,
+a refused relay login and an explicit wake via the owner’s saved SSH alias.
+Verify that receiver-to-laptop access is independently restricted even when the
+control session works. Repeat the normal home flow with the VPN disconnected.

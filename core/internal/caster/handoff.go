@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -120,6 +121,9 @@ func (p *queuePlayer) targets(from, to string) (moveTargets, error) {
 		}
 		pair.identity[i] = config.FormatTV(line)
 		*target = tv{name: name, host: line.Value("host"), via: (&command{stderr: io.Discard}).via(name)}
+	}
+	if remoteReceiver(to, pair.to.host) {
+		return pair, route.ErrMedia
 	}
 	mac := tvs[from].Value("mac")
 	if from == to || strings.EqualFold(pair.from.host, pair.to.host) || mac != "" && strings.EqualFold(mac, tvs[to].Value("mac")) {

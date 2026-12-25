@@ -49,11 +49,11 @@ func fieldKind(table, key string) string {
 	switch table {
 	case "tv":
 		switch key {
-		case "kind", "host", "mac", "speaker", "cast", "speaker_input":
+		case "kind", "host", "mac", "speaker", "cast", "speaker_input", "wake_relay":
 			return "string"
 		case "addr":
 			return "cec-address"
-		case "adb", "sdb", "speaker_power":
+		case "adb", "sdb", "speaker_power", "remote":
 			return "bool"
 		case "adbport", "api_port", "pair_port":
 			return "port"

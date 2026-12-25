@@ -29,7 +29,18 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-BCDCCB?labelColor=3A1238" alt="License: MIT"></a>
 </p>
 
-A *rimokon* (リモコン) is what people in Japan call a remote control. This one runs on your computer. It finds the TVs and speakers on your home network and talks to them directly: there's no cloud service in between.
+A *rimokon* (リモコン) is what people in Japan call a remote control. This one runs on your computer. It looks for compatible TVs and speakers on your home network and talks to them directly.
+
+## Why Rimokon
+
+- **One remote for every room.** TVs and speakers from different makers take the same commands, each by the name you give it. If a TV can't do something, Rimokon says so.
+- **Nothing to install on the TV.** The remote and casting use what the TV already has. Only a [second screen](docs/wireless-screen.md) needs an app on it.
+- **It talks straight to your TV.** No account, no cloud relay, no analytics. [What it sends, and where](#privacy).
+- **Quick.** On our simulator, the volume changed about a hundredth of a second after the command started on three kinds of TV. The fourth kind needs a pause first, and took about a quarter of a second. Your Wi-Fi and your TV add their own time. [How we measured](docs/performance.md).
+- **Small.** The program is one file of about 18 MB on Linux. Casting also needs FFmpeg, which most packages bring.
+- **Tested on every change** against simulated TVs. We also use one real TV, and [this table](#will-it-work-with-my-tv) says how each kind is tested.
+
+With it you can:
 
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
 - **Local photo presentations** use `rimokon present living_room ~/Photos/album` to show PNG and JPEG pages on one explicitly named TV. Step through the photos from the terminal. See [photo presentations](docs/using-beam.md#present-local-photos).
@@ -54,12 +65,13 @@ rimokon status
 rimokon status --all
 ```
 
-The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is. The third shows all configured TVs and speakers together.
+The first looks for compatible TVs and speakers on your network, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is. The third shows all configured TVs and speakers together.
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 
 - **TV changed address?** Rimokon can find an LG or Samsung TV again by its saved MAC address, an Android TV by its certificate's key, a Chromecast or a Sonos, HEOS or MusicCast speaker by its ID and MAC address together, and a Roku or a Denon or Marantz receiver by its MAC address. If a different device answers and yours can't be found, check its address and run `rimokon setup`.
-- **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
+- **Setup missed your TV or speaker?** Give it the address: `rimokon setup <TV IP>`.
+- **Away from home?** [Control a TV over a trusted private route](docs/using-beam.md#away-from-home) by its exact address or DNS name.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
 - **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
 - **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel, the Linux remote and the Mac app then show the speaker's controls, with a button or a list to pick another.
@@ -93,6 +105,10 @@ tv app plex
 ```
 
 Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV.
+
+On a paired LG, `rimokon activity movie` starts your movie scene.
+[Stop the activity](docs/using-beam.md#activities) to put back the settings
+you’ve left alone. Add `--keep` to leave the room as it is.
 
 ## What it does
 
@@ -332,6 +348,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 - **[The v0.12 remote design](docs/design/remote-controls.md)** previews the planned panel, Remote and Cast with simulated devices, including a [future Windows tray](docs/design/remote-controls.md#windows-tray-preview)
 - **[The TV as a wireless screen](docs/wireless-screen.md)**: the one-time LG setup
 - **[Configuration and security](docs/configuration.md)**: every setting, and what Rimokon does on your network
+- **[Speed and size](docs/performance.md)**: what we measured, and the commands to repeat it
 - **[Troubleshooting](docs/troubleshooting.md)**: `rimokon doctor`, and `rimokon logs` for what failed
 - **[Testing on a real TV](docs/testing-on-a-real-tv.md)**: the automated checks on your own TV, and what to check by eye and ear
 
@@ -339,7 +356,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 New here? Start with the [contributor jobs](CONTRIBUTING.md#contributor-jobs), and comment on the issue before you start.
 
-Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/rimokon/issues/new?template=grid_layout.yml), and more TV brands (Roku and Fire TV are next). Before opening a PR, check formatting with `gofmt -l core`, run `go vet ./...` and `GOOS=darwin go vet ./...` from `core/`, and follow the sealed race and contract test instructions in CONTRIBUTING.md. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/rimokon/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Rimokon is put together and how it's tested.
+Issues and pull requests are welcome, especially [reports of which TV models work](https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml) (Android TV ones most of all), [letter-grid layouts for more apps](https://github.com/eyadsibai/rimokon/issues/new?template=grid_layout.yml), and more TV brands (Fire TV is next). Before opening a PR, check formatting with `gofmt -l core`, run `go vet ./...` and `GOOS=darwin go vet ./...` from `core/`, and follow the sealed race and contract test instructions in CONTRIBUTING.md. A change people will notice also updates the README or [the guides](docs/), [the agent skill](skills/rimokon/SKILL.md) and, if it shows there, [the website](site/index.html), in the same PR. [CONTRIBUTING.md](CONTRIBUTING.md) explains how Rimokon is put together and how it's tested.
 
 ## License
 

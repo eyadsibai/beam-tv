@@ -147,6 +147,12 @@ func (e sceneError) Error() string {
 // (with its file and line), so that a scene with one runs nothing (#260): a scene that runs
 // itself, or scenes that run each other, are one. Its lines are name's.
 func (b *beam) readScene(name string) ([]sceneLine, error) {
+	return b.sceneSource(name, false)
+}
+
+// sceneSource gives activities the same quoting, comments and line numbers
+// as plain scenes. They accept a bounded wait and forbid recursion outright.
+func (b *beam) sceneSource(name string, activity bool) ([]sceneLine, error) {
 	// how deep each scene was read: one a scene's lines run again is read again only deeper,
 	// where its own scenes may go past maxSceneDepth (read each time, ten lines that each run
 	// a scene of ten such lines would be read ten to the power of its depth times)
@@ -173,10 +179,14 @@ func (b *beam) readScene(name string) ([]sceneLine, error) {
 				continue
 			}
 			if err == nil {
-				err = b.sceneMistake(words)
+				if activity {
+					_, err = activityAction(words)
+				} else {
+					err = b.sceneMistake(words)
+				}
 			}
 			inner := ""
-			if w := b.sceneCommand(words); err == nil && runsScene(w) {
+			if w := b.sceneCommand(words); !activity && err == nil && runsScene(w) {
 				inner = w[0]
 				chain := append(slices.Clone(b.scenes), in...) // the scenes it runs in, then these
 				if at := slices.Index(chain, inner); at >= 0 {

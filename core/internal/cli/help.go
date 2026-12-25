@@ -140,6 +140,8 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 		fmt.Fprint(b.stdout, mpris.Help)
 	case "move":
 		fmt.Fprint(b.stdout, moveUsage)
+	case "activity":
+		fmt.Fprint(b.stdout, activityHelp)
 	case "message":
 		b.logAs = "-"
 		fmt.Fprint(b.stdout, messageHelp())
