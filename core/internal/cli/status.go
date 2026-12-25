@@ -22,6 +22,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -107,6 +108,14 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 	if notPaired {
 		t.Set("paired", false)
 	}
+	coming := c.comingUp(c.settings, time.Now())
+	setNext := func(o *py.Object, kind, name string) *py.Object { // only when there's one, as most have none
+		if next, there := coming[schedule.Selection{Type: kind, Name: name}]; there {
+			o.Set("schedule", next.object())
+		}
+		return o
+	}
+	setNext(t, "tv", c.tv)
 	if withTarget {
 		var endpoint any
 		if tvStatus.Endpoint != "" {
@@ -148,6 +157,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		speaker.Set("volume_db", db).Set("volume_minimum", minimum).Set("reachable", power != "").
 			Set("power", power).Set("input", input).Set("sound_mode", mode)
 	}
+	setNext(speaker, "speaker", speakerID)
 	tvs := []any{}
 	names, all := config.TVs(c.settings)
 	// The saved default, apart from the TV this reports on (-t or BEAM_TV can pick another):
@@ -177,6 +187,7 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		if device.About(d.Value("kind")).ControlOnly {
 			entry.Set("control_only", true)
 		}
+		setNext(entry, "tv", name)
 		tvs = append(tvs, entry)
 	}
 	speakers := []any{}
