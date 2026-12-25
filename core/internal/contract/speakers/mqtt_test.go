@@ -5,6 +5,7 @@ package speakers
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -69,5 +70,34 @@ func TestMQTTOnlyAdvertisesTheSelectedSimulator(t *testing.T) {
 				return
 			}
 		}
+	}
+}
+
+// Each fault says what it is, and never the login.
+func TestMQTTSaysWhatIsWrongWithItsFile(t *testing.T) {
+	h := newSpeakers(t)
+	h.ConfigTOML(strings.Join(h.speakerLines(), "\n"))
+	path := filepath.Join("config", filepath.Base(naming.Path(h.Path("config"))), "mqtt.json")
+	h.Beam("mqtt", "review").WantMatch(2, "", "(rimokon|beam) mqtt: there's no mqtt.json beside config.toml yet.*\n")
+	file := func(export string) string {
+		return `{"broker":"mqtt://127.0.0.1:1883","local_plaintext":true,"username":"owner","password":"do-not-print","export":[` + export + `]}`
+	}
+	for _, row := range []struct {
+		text, says string
+		mode       uint32
+	}{
+		{file(""), `mqtt\.json: .*chmod 600.*`, 0644},
+		{`{"broker":`, `mqtt\.json: .*syntax.*`, 0600},
+		{`{"broker":"mqtt://broker.example:1883","plaintext":true,"username":"owner","password":"do-not-print"}`, `mqtt\.json: .*plaintext needs.*`, 0600},
+		{file(`{"kind":"speaker","name":"bra"}`), `mqtt\.json: speaker "bra": .*exact.*`, 0600},
+		{file(`{"kind":"scene","name":"quiet"}`), `mqtt\.json: .*scene needs a specific TV.*`, 0600},
+	} {
+		h.File(path, row.text, os.FileMode(row.mode))
+		must(t, os.Chmod(h.Path(path), os.FileMode(row.mode)))
+		got := h.Beam("mqtt", "review")
+		if strings.Contains(got.Err, "do-not-print") {
+			t.Fatal("printed the password")
+		}
+		got.WantMatch(2, "", "(rimokon|beam) mqtt: "+row.says+"\n")
 	}
 }

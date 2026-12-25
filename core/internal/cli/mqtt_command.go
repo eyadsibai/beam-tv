@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -68,7 +69,10 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 
 	p, err := mqtt.Read(filepath.Join(config.ConfigDir(), "mqtt.json"))
 	if err != nil {
-		return bad(errors.New("check mqtt.json beside config.toml, its broker and credentials, export list and private permissions (chmod 600)"))
+		if errors.Is(err, fs.ErrNotExist) {
+			return bad(errors.New("there's no mqtt.json beside config.toml yet (docs/using-beam.md has an example)"))
+		}
+		return bad(fmt.Errorf("mqtt.json: %w", err))
 	}
 	if mode == "review" && p.UnencryptedNetworkLogin() {
 		fmt.Fprintln(b.stderr, "Warning: your MQTT login crosses the home network unencrypted.")
@@ -80,7 +84,7 @@ func (b *beam) mqttCommand(ctx context.Context, args []string) int {
 		}
 		targets, err = mqttTargets(p)
 		if err != nil {
-			return bad(errors.New("check mqtt.json and the exact saved TV, speaker, app and scene names"))
+			return bad(fmt.Errorf("mqtt.json: %w", err))
 		}
 	}
 	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)

@@ -50,11 +50,11 @@ func mqttTargets(p mqtt.Profile) ([]mqtt.Target, error) {
 		}
 		rec := scheduleDevice(s, d.selection)
 		if rec == nil || !owners[d.selection.Type+"/"+d.selection.Name] {
-			return nil, errors.New("select the exact configured MQTT target, including the TV of a scene")
+			return nil, fmt.Errorf("%s %q: use the exact name in config.toml, and export a scene's TV too", e.Kind, e.Name)
 		}
 		d.fields, err = d.capabilities(s, rec)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s %q: %w", e.Kind, e.Name, err)
 		}
 		d.generation = d.Revision()
 		if d.generation == "" {
