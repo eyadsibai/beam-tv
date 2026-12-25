@@ -15,6 +15,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -47,6 +48,7 @@ type broadcast struct {
 	kept      func(error)
 	now       func() time.Time
 	pace      pace
+	fromStart bool // whatever is remembered
 
 	ctx     context.Context // done once it's stopped
 	cancel  context.CancelFunc
@@ -56,14 +58,18 @@ type broadcast struct {
 	title  string
 	length float64
 	from   float64 // where a TV that's handed the video now starts
+	began  int     // where the video was resumed from
 	paused bool
-	pauses int // how often it was paused, or went on
-	turn   int // of the commands: a member has its own, which says how far it has got
+	pauses int          // how often it was paused, or went on
+	of     places.Media // which video it is
+	notice string       // why it isn't gone on with from its place (placeLost)
+	lost   bool         // it's been said
+	turn   int          // of the commands: a member has its own, which says how far it has got
 
 	took chan struct{} // a member has got further
 
 	// the service's goroutine alone has these
-	began           int
+	placed          bool // where it is has been saved
 	state           string
 	saved           time.Time
 	seen, forgotten bool
@@ -90,7 +96,7 @@ func ended(state string) bool { return state == "finished" || state == "stopped"
 
 // newBroadcast is of one video, on the TVs in to (its group, and those skipped).
 func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broadcast {
-	g := &broadcast{item: it, history: p.recentSession(it), to: to, title: it.Title, server: p.server, finder: p.finder, prep: p.prep, positions: p.positions, log: p.log,
+	g := &broadcast{item: it, fromStart: fromStart || it.fromStart, history: p.recentSession(it), to: to, title: it.Title, server: p.server, finder: p.finder, prep: p.prep, positions: p.positions, log: p.log,
 		crash: p.crash, kept: p.kept, now: p.now, pace: p.pace, formats: map[bool]*format{false: {}, true: {}}, took: make(chan struct{}, 1)}
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.changed = func() {
@@ -103,7 +109,7 @@ func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broa
 	if it.Kind == "url" && !it.Transcode {
 		g.video = youtubeVideo(it.Src)
 	}
-	if !fromStart {
+	if !fromStart && !it.fromStart {
 		g.began = p.prep.resumeAt(it)
 	}
 	g.from = float64(g.began)
@@ -184,7 +190,10 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 	if err != nil {
 		return err
 	}
-	v, err := g.prep.prepareFor(g.ctx, g.item, link, target, g.began, false, note)
+	g.mu.Lock()
+	began := g.began // (the other format may have found that it's of another file)
+	g.mu.Unlock()
+	v, err := g.prep.prepareFor(g.ctx, g.item, link, target, began, g.fromStart, note)
 	if err != nil {
 		return err
 	}
@@ -201,6 +210,13 @@ func (g *broadcast) make(f *format, cast bool, note func(string)) error {
 		return g.ctx.Err()
 	}
 	f.video, g.length = v, max(g.length, v.length)
+	g.of = v.of
+	if v.notice != "" && !g.lost { // nothing has gone out from the place that's lost
+		if g.from == float64(g.began) {
+			g.from = 0
+		}
+		g.notice, g.began, g.lost = v.notice, 0, true
+	}
 	if v.title != "" {
 		g.title = v.title
 	}
@@ -343,13 +359,13 @@ func (g *broadcast) tick() {
 	switch {
 	case state == "playing" && lead != nil:
 		g.seen = true
-		if now := g.now(); now.Sub(g.saved) > saveEvery {
+		if now := g.now(); now.Sub(g.saved) > saveEvery || g.item.fromStart && !g.placed {
 			g.saved = now
 			g.savePosition()
 		}
 	case state == "idle" && !g.forgotten:
 		g.forgotten = true
-		g.kept(g.positions.Forget(g.item.Src))
+		g.keep(0, true)
 	}
 }
 
@@ -361,22 +377,28 @@ func (g *broadcast) savePosition() {
 		g.mu.Unlock()
 		return
 	}
-	at, length := lead.sure(), g.length
+	at := lead.sure()
 	if lead.order.jump || lead.order.jumping {
 		at = g.from
 	} else if at < lead.on.keeps {
 		g.mu.Unlock()
 		return
 	}
-	if length == 0 {
+	g.mu.Unlock()
+	g.keep(at, false)
+}
+
+// keep is as the queue's player's.
+func (g *broadcast) keep(at float64, ended bool) {
+	g.mu.Lock()
+	of, length := g.of, g.length
+	if lead := g.leader(); length == 0 && lead != nil {
 		length = lead.on.length
 	}
 	g.mu.Unlock()
-	if length > 0 && at > length-resumeTail {
-		g.kept(g.positions.Forget(g.item.Src))
-	} else {
-		g.kept(g.positions.Remember(g.item.Src, at, length))
-	}
+	err := g.positions.seen(g.item, of, at, length, ended)
+	g.kept(err)
+	g.placed = g.placed || err == nil
 }
 
 // ---------- commands, on the service's goroutine ----------
@@ -556,6 +578,7 @@ func (p *queuePlayer) steer(cmd string, args []any, opts *py.Object) (done bool,
 		return false, nil
 	}
 	g.mu.Lock()
+	g.notice = ""
 	state, _ := g.overall()
 	g.mu.Unlock()
 	for _, m := range g.members {
@@ -630,6 +653,7 @@ func (p *queuePlayer) startBroadcast(args []any, opts *py.Object) error {
 func (p *queuePlayer) again(g *broadcast, fromStart bool) {
 	p.endBroadcast(p.pace.command)
 	it := g.item
+	it.fromStart = it.fromStart && !g.placed
 	p.group = p.newBroadcast(it, g.to, fromStart)
 	p.group.start()
 }

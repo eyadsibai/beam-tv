@@ -95,7 +95,7 @@ func (s *Store) Session(src Source) (*Session, error) {
 	if !validSource(src) {
 		return nil, ErrInvalidSource
 	}
-	src.Title = displayTitle(src)
+	src.Title = DisplayTitle(src)
 	return &Session{store: s, source: src, confirmed: make(map[string]bool)}, nil
 }
 
@@ -303,7 +303,7 @@ func (st state) valid() bool {
 	for _, r := range st.Records {
 		if !validID(r.ID) || seen[r.ID] || !r.PlayedAt.After(st.ClearedAt) ||
 			!validTarget(r.Target) || r.Device != r.Target.Name || !validSource(r.Source) ||
-			r.Title != r.Source.Title || r.Title != displayTitle(r.Source) {
+			r.Title != r.Source.Title || r.Title != DisplayTitle(r.Source) {
 			return false
 		}
 		seen[r.ID] = true

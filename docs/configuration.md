@@ -121,6 +121,8 @@ The following table maps the former setting names to TOML keys. In the environme
 | first bare word | `kind` | string | Canonical `lg`, `samsung`, `androidtv`, `roku`, `chromecast`, `dlna`, `cec`; accept existing aliases and preserve unknown kinds for existing unsupported-kind diagnostics |
 | second bare word | `host` | string | Hostname, IPv4/IPv6 text, or CEC adapter (`auto`, device path). Keep provider-specific address syntax |
 | `mac=` | `mac` | string | MAC address as text |
+| | `remote` | boolean | `false` treats a TV as local even over a tunnel. Omit for automatic routing.  `true` selects directed control, skips LAN discovery for this TV and disables local media serving |
+| | `wake_relay` | string | Optional SSH alias of the owner’s home machine for `on` on a TV with `remote = true`. See [Away from home](using-beam.md#away-from-home). |
 | `speaker=`, `sonos=` | `speaker` | string | A named speaker; the newer spelling wins when both are nonempty |
 | — | `speaker_power` | boolean | Opt in to wake and input selection on a linked Denon/Marantz IP Control receiver after TV on (default false). TV off leaves receiver power unchanged |
 | — | `speaker_input` | string | Receiver input to select on TV on, e.g. `TV`, required when enabling `speaker_power` |

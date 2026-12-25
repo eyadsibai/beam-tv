@@ -55,7 +55,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.Kind, t.Capability = "unknown", "unknown"
 				plan.Incomplete("a selected broadcast TV has an unknown kind")
 			}
-			if why := groupRefusal(kind, d.Value("host")); why != "" {
+			if why := groupRefusal(kind, d.Value("host"), d.Value("remote") == "1"); why != "" {
 				t.Capability, t.Mode, t.Reason = "unsupported", "skipped", why
 				plan.Targets = append(plan.Targets, t)
 				targets = append(targets, Target{})

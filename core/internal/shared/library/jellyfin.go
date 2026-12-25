@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
@@ -243,7 +244,7 @@ func (j jellyfin) play(s *Server, _ string, it *py.Object) (*Playable, error) {
 	path, container, src := j.file(it)
 	r := j.row(s, it)
 	token := py.Quote(s.token)
-	p := &Playable{Title: r.Label(), Duration: r.duration, Position: resumeAt(r.stoppedAt, float64(r.duration)),
+	p := &Playable{Title: r.Label(), Duration: r.duration, Position: places.ResumeAt(r.stoppedAt, float64(r.duration)),
 		// ApiKey is today's name; api_key is what servers before 10.9 read (and later ones with legacy auth on)
 		TVURL: s.URL + path + "&ApiKey=" + token + "&api_key=" + token,
 		URL:   s.URL + path, Headers: j.headers(s), MIME: mimeOf(container)}

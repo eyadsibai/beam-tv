@@ -126,11 +126,16 @@ Roku TVs and players also take remote keys and app commands over ECP.
   rimokon message --clear     end this TV's message early
   rimokon message --save <png>  save a local full-screen message preview (FFmpeg with libass)
   rimokon cast <file|dir|url>...  play videos on the TV, with subtitles, in a queue that resumes
+                              local music files and album folders use the same queue
   rimokon cast --plan [--json] <file> [--to A,B | --all]
                               preview media and target decisions offline
                               (--stdin: one a line on stdin, kept out of the process list)
   rimokon cast pause|resume|toggle|next|prev|jump <n>|restart|stop|status|quit|...
                               control what's being cast and its queue (all: rimokon cast --help)
+  rimokon cast --from-start <file|url>...
+                              play it from its start, not from where it was stopped
+  rimokon cast history [--clear]
+                              where each video was stopped, or forget it all
   rimokon move =TO            move a playing video and queue: rimokon -t =FROM move =TO
   rimokon cast --library <id>...  play from a Jellyfin or Plex library (ids from rimokon library)
   rimokon cast <file|url> --to A,B | --all

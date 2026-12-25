@@ -26,10 +26,10 @@ _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTIN
   RED GREEN YELLOW BLUE"
 _beam_cectv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE
   PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE"
-_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status
+_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status
   resync watch videos thumbs quit"
 # beam cast takes these, or files
-_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit"
+_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status resync quit"
 _beam_screen_cmds="on off toggle extend mirror audio headless status setup pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
@@ -133,9 +133,10 @@ _beam_tool() {
       case $sub in
         play|add)
           if [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then _beam_reply "$(_beam_tvs)"  # a name; commas between more
-          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
           fi ;;
         status) _beam_reply "--json" ;;
+        history) _beam_reply "--clear" ;;
       esac ;;
     tv-screen)
       case ${COMP_WORDS[COMP_CWORD-1]} in
@@ -262,7 +263,7 @@ _beam() {
         _beam_reply "--toggle --check"
       elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--plan --transcode --no-subs --folder --library --stdin --to --all --window"
+          _beam_reply "--plan --transcode --no-subs --from-start --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -275,9 +276,9 @@ _beam() {
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
         if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
-          _beam_reply "--json --transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--json --transcode --no-subs --from-start --folder --library --stdin --to --all"
         else
-          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
         fi
       fi ;;
     settings)

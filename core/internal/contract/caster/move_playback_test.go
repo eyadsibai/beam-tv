@@ -430,3 +430,74 @@ func checkLoadFrom(t *testing.T, host, link string, want int) {
 		t.Fatalf("access got %d want %d", r.StatusCode, want)
 	}
 }
+
+// A song goes to the other TV as a song, from where it is, and the rest of the queue with it.
+func TestMovePlaybackCarriesASong(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
+	for _, tc := range []struct{ name, codec, link string }{{"song.mp3", "mp3", "/file/"}, {"song.flac", "flac", "/stream/"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, "living", "bed")
+			next := f.video("next.mp3", nil, musicProbe("mp3", "mp3"))
+			f.play(f.video(tc.name, nil, musicProbe(tc.codec, tc.codec)), next)
+			f.ok("seek", "101")
+			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 101 }})
+			from, to := f.tv, f.tvs["bed"]
+			f.Run("rimokon", "-t", "=living", "move", "=bed").WantMatch(0, `(?s).*position difference.*`, ``)
+			st, got := f.status(), to.State()
+			if got.State != "PLAYING" || !strings.Contains(got.URI, tc.link) || from.State().State != "STOPPED" {
+				t.Fatalf("from %s to %s, %q", from.State().State, got.State, got.URI)
+			}
+			if st["title"] != tc.name || len(list(st["queue"])) != 2 || !inRange(st["position"], 101, 116) {
+				t.Errorf("the queue or the clock is lost: %v", subset(st, "state", "title", "position"))
+			}
+			if m := f.metadata(); !strings.Contains(m, "object.item.audioItem") || !strings.Contains(m, "http-get:*:audio/mpeg:") || !strings.Contains(m, tc.name) {
+				t.Errorf("the second TV isn't told that it's a song: %s", m)
+			}
+			f.ok("next")
+			f.until(object{"state": "playing", "index": 1, "title": "next.mp3"})
+			if to.State().State != "PLAYING" || from.State().State != "STOPPED" {
+				t.Error("the next song plays on the first TV")
+			}
+		})
+	}
+}
+
+// What history keeps of a video or a song goes on from the other TV: one entry, of the same file.
+func TestMovePlaybackCarriesTheHistoryEntry(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip(contract.TwoSimulators)
+	}
+	for _, tc := range []struct {
+		name  string
+		probe object
+	}{{"film.mp4", nil}, {"film.avi", aviProbe()}, {"song.mp3", musicProbe("mp3", "mp3")}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, "living", "bed")
+			src := f.video(tc.name, nil, tc.probe)
+			f.play(src)
+			f.ok("seek", "101")
+			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 101 }})
+			f.Until("its place to be saved", func() bool { return num(obj(f.saved("positions.json")[src])["pos"]) >= 101 })
+			was := obj(f.saved("positions.json")[src])
+			f.Run("rimokon", "-t", "=living", "move", "=bed").WantMatch(0, `(?s).*position difference.*`, ``)
+			f.ok("seek", "300")
+			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 300 }})
+			f.ok("stop")
+			all := f.saved("positions.json")
+			now := obj(all[src])
+			if len(all) != 1 || !inRange(now["pos"], 300, 330) {
+				t.Errorf("saved: %v", all)
+			}
+			for _, key := range []string{"dur", "title", "size", "mtime"} {
+				if was[key] == nil || fmt.Sprint(now[key]) != fmt.Sprint(was[key]) {
+					t.Errorf("%s was %v, and is %v", key, was[key], now[key])
+				}
+			}
+			if h := f.cast("history"); strings.Count(h.Out, "\n") != 1 || !strings.Contains(h.Out, tc.name) {
+				t.Errorf("history: %q", h.Out)
+			}
+		})
+	}
+}

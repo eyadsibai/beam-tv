@@ -1,11 +1,46 @@
-# Rimokon v0.13.0 speed and footprint
+# Rimokon speed and size
+
+Every number here comes from a run you can repeat with the commands below it. The TVs are simulators on the same computer, so nothing includes Wi-Fi or the time a real TV takes to answer. None of them is from a real TV.
+
+## A command, from start to finish
+
+Measured on 25 December 2026, on an AMD Ryzen 9 8945HS with Linux 7.3.10-4-omarchy. The program was built with Go 1.27.4 from the source between v0.13.0 and v0.14.0, the way a release is built. It is 18,391,200 bytes (18.4 MB), in one statically linked file. Programs some commands use, such as FFmpeg for casting, are separate.
+
+Each line is 200 runs, after five that don't count. A new process starts each time, 50 ms after the last one ended. The clock starts just before the process does. For the volume, it stops when the simulated TV has the new level, which is looked at every 0.2 ms. For the others, it stops when the command has ended. The run had eight processor threads at the lowest priority (nice 19), on a computer that was also doing other work.
+
+| What was timed | Median | 90th percentile |
+| --- | ---: | ---: |
+| `rimokon vol up` or `down`, simulated LG | 12.1 ms | 14.7 ms |
+| `rimokon vol up` or `down`, simulated Samsung | 13.3 ms | 16.0 ms |
+| `rimokon vol up` or `down`, simulated Roku | 10.7 ms | 12.7 ms |
+| `rimokon vol up` or `down`, simulated Android TV | 264.8 ms | 267.4 ms |
+| `rimokon status`, simulated LG | 13.0 ms | 15.7 ms |
+| `rimokon status`, simulated Samsung | 12.0 ms | 19.4 ms |
+| `rimokon status`, simulated Roku | 10.4 ms | 11.4 ms |
+| `rimokon status`, simulated Android TV | 316.8 ms | 319.8 ms |
+| `rimokon version`, no TV | 8.8 ms | 10.9 ms |
+
+An Android TV takes longer on purpose. It sets up an input device for each new connection and can lose a key that comes too soon, so Rimokon waits 250 ms after connecting. A remote that stays open connects once, so it waits once.
+
+### Repeat it
+
+You need Linux, Go and the repository. The check puts itself in a network with only loopback, so it can't reach a real TV. It takes about six minutes.
+
+```sh
+cd core
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/rimokon-speed/rimokon ./cmd/rimokon
+stat -c %s /tmp/rimokon-speed/rimokon
+RIMOKON_BIN=/tmp/rimokon-speed/rimokon RIMOKON_MEASURE_SPEED=200 nice -n 19 taskset -c 0-7 go test -count=1 -v ./internal/contract/speed
+```
+
+`RIMOKON_MEASURE_SPEED` is how many runs count, and `taskset` picks the processor threads. Without it, the same check runs each command once, to see that the TV really does what is timed: that's what CI does.
+
+## v0.13.0: starting the CLI
 
 These measurements use the [published v0.13.0 Linux amd64 executable](https://github.com/eyadsibai/rimokon/releases/tag/v0.13.0).
 It is 15,265,952 bytes (14.56 MiB), statically linked and stripped. Its build
 metadata reports Go 1.27.5, `CGO_ENABLED=0` and revision `f8c76777`. Optional
 external programs for specific commands are separate from this file.
-
-## Starting the CLI
 
 On 23 December 2026, on an AMD Ryzen 9 8945HS running Linux 7.3.10-4-omarchy,
 each command started 205 fresh processes. The first five warmed the filesystem
@@ -91,6 +126,5 @@ It also reports connection churn, scheduler activity, memory and recovery.
 
 ## What remains unmeasured
 
-A directed hardware run would be needed to time `rimokon vol up` and
-`rimokon status` over Wi-Fi on a real TV. There is no comparison with
-the pre-Go v0.7.0 release here.
+The same commands on a real TV over Wi-Fi. That needs a run on real hardware.
+There is no comparison with the pre-Go v0.7.0 release here.

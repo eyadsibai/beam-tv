@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // output runs a command for its output, as subprocess.run(capture_output=True, timeout):
@@ -131,6 +132,9 @@ func MACWithin(host string, budget time.Duration) string {
 }
 
 func neighbour(host string, deadline time.Time) string {
+	if route.Marked(host) {
+		return ""
+	}
 	if mac, found := nativeMAC(host); found {
 		return mac
 	}
