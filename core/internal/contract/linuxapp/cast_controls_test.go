@@ -137,6 +137,7 @@ func (s *smoke) withLook() {
       named.forEach(item => item.clicked())
       return named.length
     }
+    function testRefreshApps(): void { media.refreshApps(true) }
     function testAsk(): void { media.refresh() }
     function testFill(surface: string, words: string): int {
       let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)

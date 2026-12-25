@@ -318,3 +318,75 @@ func TestATitleStandsWhereTheWindowBegins(t *testing.T) {
 		})
 	}
 }
+
+// Saved shows share the favourite row, but opening one is a change of
+// source. A status from while it opens can't restore the previous keys.
+func TestShowButtonsChangeTheSourceAndKeepTheRestOfTheRemoteStill(t *testing.T) {
+	for _, lang := range []string{"en", "ar"} {
+		t.Run(lang, func(t *testing.T) {
+			const apps = `{"checked":true,"apps":[{"id":"netflix","label":"Netflix","available":true}]`
+			const saved = `,"shows":[{"name":"family_night","service":"Netflix","app_only":true},{"name":"news","service":"Netflix","app_only":false},{"name":"سهرة_العائلة_في_نهاية_الأسبوع_بعد_العشاء","service":"Shahid","app_only":true}]}`
+			s := strip(t, "LANGUAGE="+lang)
+			s.remote("favourites before saving", func(l looked) bool { return l.text("12") })
+			// Wait for the GridLayout to have laid out its children after the model change.
+			s.now(netflixOn(t, 13))
+			before := s.remote("the favourites once laid out", func(l looked) bool { return l.text("13") })
+			s.put("apps.json", apps+saved)
+			s.call("testRefreshApps")
+			s.remote("the two shows from one service", func(l looked) bool {
+				return slices.Contains(l.Buttons, "family night") && slices.Contains(l.Buttons, "news") && slices.Contains(l.Buttons, "سهرة العائلة في نهاية الأسبوع بعد العشاء")
+			})
+			s.now(netflixOn(t, 14))
+			after := s.remote("the show buttons once laid out", func(l looked) bool { return l.text("14") && slices.Contains(l.Buttons, "news") })
+			after.stays(t, "adding three shows", before)
+			if strings.Contains(strings.Join(after.Buttons, " "), "app only") {
+				t.Fatal("a mark on every button")
+			}
+			s.now(youTubeOn(t, 12))
+			if lang == "en" {
+				s.remote("YouTube's strip", func(l looked) bool { return l.key(searchKey) })
+			}
+			s.write("hold-actions", "", 0600)
+			s.one("testPress", "remote", "family night")
+			requireCalls(t, s.smoke, "beam -t =living_room show family_night")
+			s.there("action-started")
+			s.now(youTubeOn(t, 15))
+			s.remote("opening removes the stale strip", func(l looked) bool { return l.text("15") && !l.key(searchKey) })
+			s.write("release-action", "", 0600)
+			s.waitFor("the end of the command", func(st appState) bool { return !st.PendingActions })
+			want := appWords(t, lang)["service.action.appOnly"].(string)
+			notice := strings.Replace(want, "%1", "Netflix", 1)
+			s.remote("one notice about the app", func(l looked) bool { return slices.Contains(l.Texts, notice) })
+			s.one("testPress", "remote", "news")
+			requireCalls(t, s.smoke, "beam -t =living_room show news")
+			s.put("apps.json", apps+"}")
+			s.call("testRefreshApps")
+			s.remote("the last show is gone", func(l looked) bool {
+				return !slices.Contains(l.Buttons, "family night") && !slices.Contains(l.Buttons, "news")
+			}).stays(t, "removing the shows", before)
+			s.quit()
+		})
+	}
+}
+
+func TestShowsWhenEveryFavouriteSlotIsFull(t *testing.T) {
+	s := strip(t)
+	const four = `{"checked":true,"apps":[{"id":"netflix","label":"Netflix","available":true},{"id":"amazon","label":"Prime","available":true},{"id":"plex","label":"Plex","available":true},{"id":"youtube","label":"YouTube","available":true}]`
+	s.put("apps.json", four+"}")
+	s.call("testRefreshApps")
+	before := s.remote("all four favourite apps", func(l looked) bool { return slices.Contains(l.Buttons, "YouTube") })
+	s.put("apps.json", four+`,"shows":[{"name":"family_night","service":"Netflix","app_only":false},{"name":"news","service":"Netflix","app_only":true}]}`)
+	s.call("testRefreshApps")
+	after := s.sees("remote", "the full row after adding shows", func(l looked) bool {
+		return slices.Contains(l.Buttons, "family night") || slices.Contains(l.Buttons, "More")
+	})
+	after.stays(t, "shows beside a full row", before)
+	s.one("testPress", "remote", "More")
+	more := s.sees("remote", "the second page", func(l looked) bool {
+		return slices.Contains(l.Buttons, "family night") && slices.Contains(l.Buttons, "news") && slices.Contains(l.Buttons, "YouTube")
+	})
+	more.stays(t, "paging the app row", before)
+	s.one("testPress", "remote", "More")
+	s.remote("back to favourites", func(l looked) bool { return slices.Contains(l.Buttons, "Prime") }).stays(t, "returning to apps", before)
+	s.quit()
+}
