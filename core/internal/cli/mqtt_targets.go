@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
@@ -352,6 +353,10 @@ func (d *mqttTarget) Set(ctx context.Context, key, v string) error {
 		plan = d.plan
 	case "play", "pause":
 		conf, _ := speakerOf(rec)
+		conf, err := follow.Speaker(ctx, conf, true) // another speaker may have its address now
+		if err != nil {
+			return mqtt.ErrRefused
+		}
 		sp, err := device.OpenSpeaker(conf)
 		if err != nil {
 			return mqtt.ErrRefused
