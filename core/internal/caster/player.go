@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -51,22 +52,27 @@ type queuePlayer struct {
 	attempt *attempt       // the newest; its video is what the TV has, once it's been sent
 	getting sync.WaitGroup // the attempts still at work
 
-	on    queueOn
-	asked queueAsked
-	heard heard
-	pos   queuePosition
-	saves queueSaves
+	on          queueOn
+	asked       queueAsked
+	heard       heard
+	pos         queuePosition
+	interrupted bool         // restarted after a move: keep warning until another confirmed play
+	unconfirmed *queuePlayer // second load after an uncertain stop
+	keepRelays  []string     // links of the other load during a handoff
+	saves       queueSaves
 }
 
 // queueOn is how the TV has the video that's on. A video that's got ready starts it over (forget).
 type queueOn struct {
-	mode    string  // direct, stream, or app
-	offset  float64 // where in the video a conversion starts
-	length  float64 // seconds; 0 when unknown
-	resumed int     // where it was started from, seconds
-	keeps   int     // where it was to be, but the TV didn't take it there: that stays saved until it has come so far (#782)
-	subs    bool    // it has subtitles
-	played  bool    // it has played
+	mode    string       // direct, stream, or app
+	offset  float64      // where in the video a conversion starts
+	length  float64      // seconds; 0 when unknown
+	resumed int          // where it was started from, seconds
+	keeps   int          // where it was to be, but the TV didn't take it there: that stays saved until it has come so far (#782)
+	subs    bool         // it has subtitles
+	of      places.Media // which video it is
+	notice  string       // why its place wasn't gone on from, until the next command
+	played  bool         // it has played
 }
 
 // queueAsked is what commands asked for that the TV hasn't done yet.
@@ -87,15 +93,17 @@ type queueSaves struct {
 
 // attempt is one try at playing a video, from getting it ready to the end of it on the TV.
 type attempt struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	from      int // where it starts; -1 for where it was stopped
-	video     *prepared
-	sent      *Sent
-	base      string
-	closeDoor func()
-	again     bool // the TV didn't take it, has nothing of it, and gets it once more soon
-	unasked   bool // the queue goes on to it by itself: it doesn't replace another sender's video (#823)
+	fileAtLoad os.FileInfo // pin the file version, not just a reusable pathname
+	uri        string      // exact receiver identity, including the private load token
+	ctx        context.Context
+	cancel     context.CancelFunc
+	from       int // where it starts; -1 for where it was stopped
+	video      *prepared
+	sent       *Sent
+	base       string
+	closeDoor  func()
+	again      bool // the TV didn't take it, has nothing of it, and gets it once more soon
+	unasked    bool // the queue goes on to it by itself: it doesn't replace another sender's video (#823)
 }
 
 const (
@@ -226,11 +234,15 @@ func argument(args []any, n int) (string, error) {
 }
 
 func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
+	if p.unconfirmed != nil && cmd != "stop" {
+		return refusal("check both TVs; use rimokon cast stop before resuming")
+	}
 	if opts == nil {
 		opts = py.NewObject()
 	}
 	if saysHeldJump(p.message) {
 		p.message = ""
+		p.on.notice = ""
 	}
 	if done, err := p.steer(cmd, args, opts); done {
 		return err
@@ -434,7 +446,12 @@ const noJump = " didn't take the jump"
 // from, when the TV refused it then. It's said until the next command, or the end of the video (#782).
 const heldJump = "The TV" + noJump + " to "
 
-func saysHeldJump(message string) bool { return strings.HasPrefix(message, heldJump) }
+// lostPlace begins what it says, for as long, of a place that a file isn't gone on from.
+const lostPlace = "The file isn't the one that was stopped at "
+
+func saysHeldJump(message string) bool {
+	return strings.HasPrefix(message, heldJump) || strings.HasPrefix(message, lostPlace)
+}
 
 func (p *queuePlayer) seek(where string) error {
 	if p.state == "idle" { // a queue from its file, say: no service has played it

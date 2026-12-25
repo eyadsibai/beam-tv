@@ -18,13 +18,14 @@ import (
 
 // Stream is one stream of a video: a picture, a sound track or subtitles.
 type Stream struct {
-	Index         int
-	Type          string // video, audio or subtitle
-	Codec         string // as ffprobe names it, "" when unknown
-	PixFmt        string
-	Width, Height int     // 0 when unknown
-	FPS           float64 // frames a second, 0 when unknown
-	Default       bool    // played unless another is picked
+	Index           int
+	Type            string // video, audio or subtitle
+	Codec           string // as ffprobe names it, "" when unknown
+	PixFmt          string
+	Width, Height   int     // 0 when unknown
+	FPS             float64 // frames a second, 0 when unknown
+	Default         bool    // played unless another is picked
+	AttachedPicture bool    // album artwork, not a moving picture
 }
 
 // Info is what ffprobe says of a video.
@@ -45,6 +46,29 @@ func (i Info) first(kind string) *Stream {
 	return nil
 }
 
+// audioOnly recognizes a music track even if the container has embedded cover artwork.
+func (i Info) audioOnly() bool {
+	audio := i.first("audio")
+	return audio != nil && audio.Codec != "" && !slices.ContainsFunc(i.Streams, func(s Stream) bool {
+		return s.Type == "video" && !s.AttachedPicture
+	})
+}
+
+// directMusic requires the extension, container and codec to agree with the HTTP
+// media type. Other audio is converted to a stereo MP3 stream for either receiver.
+func (i Info) directMusic(path string) bool {
+	_, ext := py.Splitext(path)
+	codec := i.first("audio").Codec // only called for verified audio-only files
+	switch py.Lower(ext) {
+	case ".mp3":
+		return i.Format == "mp3" && codec == "mp3"
+	case ".m4a":
+		return strings.HasPrefix(i.Format, "mov,mp4") && codec == "aac"
+	default:
+		return false
+	}
+}
+
 // ParseInfo reads `ffprobe -of json`.
 func ParseInfo(data []byte) (Info, error) {
 	v, err := py.Load(data)
@@ -63,7 +87,8 @@ func infoOf(o *py.Object) Info {
 	for _, x := range list {
 		s := py.AsObject(x)
 		st := Stream{Index: int(number(s.Get("index"))), Type: text(s.Get("codec_type")), Codec: text(s.Get("codec_name")),
-			PixFmt: text(s.Get("pix_fmt")), FPS: frameRate(s), Default: py.Truthy(py.AsObject(s.Get("disposition")).Get("default"))}
+			PixFmt: text(s.Get("pix_fmt")), FPS: frameRate(s), Default: py.Truthy(py.AsObject(s.Get("disposition")).Get("default")),
+			AttachedPicture: py.Truthy(py.AsObject(s.Get("disposition")).Get("attached_pic"))}
 		st.Width, st.Height = size(s)
 		if st.Type == "video" && (s.Get("color_transfer") == "smpte2084" || s.Get("color_transfer") == "arib-std-b67") {
 			i.HDR = true
@@ -235,17 +260,24 @@ func (t Target) And(o Target) Target {
 	return Target{Cast: t.Cast, MaxHeight: lower(t.MaxHeight, o.MaxHeight), MaxFPS: lower(t.MaxFPS, o.MaxFPS)}
 }
 
-var videoExts = []string{".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".mpg", ".mpeg", ".wmv", ".flv"}
+var videoExts = []string{".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".ts", ".mpg", ".mpeg", ".wmv", ".flv", ".ogg"}
 
-// IsVideo says whether a file is a video, by its name.
+// IsVideo says whether the file's extension can hold video. Ogg can hold audio or video.
 func IsVideo(path string) bool {
 	_, ext := py.Splitext(path)
 	return slices.Contains(videoExts, py.Lower(ext))
 }
 
-// FolderVideos are the videos in a folder, in the order a person would put them: episode 2
-// before episode 10. Hidden files are left out; a folder that can't be read has none.
-func FolderVideos(dir string) []string {
+var audioExts = []string{".mp3", ".m4a", ".aac", ".flac", ".wav", ".oga", ".opus", ".aif", ".aiff", ".wma"}
+
+func isAudioFile(path string) bool {
+	_, ext := py.Splitext(path)
+	return slices.Contains(audioExts, py.Lower(ext))
+}
+
+// FolderMedia are the videos and music in a folder, in natural track/episode order.
+// Hidden files are left out; a folder that can't be read has none.
+func FolderMedia(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -253,7 +285,7 @@ func FolderVideos(dir string) []string {
 	var names []string
 	for _, e := range entries {
 		n := e.Name()
-		if strings.HasPrefix(n, ".") || !IsVideo(n) {
+		if strings.HasPrefix(n, ".") || !IsVideo(n) && !isAudioFile(n) {
 			continue
 		}
 		if st, err := os.Stat(filepath.Join(dir, n)); err == nil && st.Mode().IsRegular() {

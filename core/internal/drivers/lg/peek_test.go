@@ -54,7 +54,7 @@ func TestPeekForegroundKeepsToItsLimitWhenTheCloseStalls(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	host, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
-	conf := tvConf{"living", host, ""}
+	conf := tvConf{name: "living", host: host}
 	freshKey(t, conf, time.Now()) // a key used lately, so it does connect
 	start := time.Now()
 	if _, app := peekOn(context.Background(), &TV{conf: conf, host: host, port: port, say: io.Discard}, 300*time.Millisecond, false, true); app != "" {
@@ -91,7 +91,7 @@ func TestPeekForegroundNeverConnectsWithoutAFreshKey(t *testing.T) {
 			c.Close()
 		}
 	}()
-	conf := tvConf{"living", "127.31.7.9", ""}
+	conf := tvConf{name: "living", host: "127.31.7.9"}
 	if app := peekForeground(t.Context(), conf, conf.host, time.Second); app != "" || accepts.Load() != 0 {
 		t.Errorf("not paired: %q, %d connections", app, accepts.Load())
 	}

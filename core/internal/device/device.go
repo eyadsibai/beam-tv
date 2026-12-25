@@ -20,6 +20,9 @@ import (
 type Config struct {
 	Name, Kind, Host string
 	Fields           map[string]string // the k=v fields (mac=, speaker=, ...)
+	// Pinned is a TV that's only ever used at Host: when something else answers there, or nothing does,
+	// it isn't looked for at another address.
+	Pinned bool
 }
 
 // Field is one of the k=v fields, "" when it isn't set.
@@ -168,6 +171,16 @@ type KeyChecker interface {
 // a TV that got another's old address from that one. "" when the TV doesn't say.
 type Identifier interface {
 	Identity(ctx context.Context) string
+}
+
+// Recogniser is a Driver for a kind of TV that isn't paired, and tells its TV by an id it gives. Setup, where
+// the user has said that it's the TV, has Learn save who is at its address, and asks with Is whether what it
+// found at an address is the one saved, and whether that can be told. Anything can give an id, so it asks with
+// SameCard, after that, whether the MAC address is the same too.
+type Recogniser interface {
+	Learn(ctx context.Context)
+	Is(ctx context.Context, host string) (same, told bool)
+	SameCard(host string) (same, told bool)
 }
 
 // KeyHolder is a Driver that can hold a key down until the duration elapses or

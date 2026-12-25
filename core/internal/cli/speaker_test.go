@@ -407,7 +407,10 @@ func TestSignedNumberLimits(t *testing.T) {
 	}
 }
 
-type sonosOutputFixture struct{ device.SonosCommander }
+type sonosOutputFixture struct {
+	device.Speaker
+	device.SonosCommander
+}
 
 func (sonosOutputFixture) TransportCommand(context.Context, string) (string, error) {
 	return "PLAYING\n", nil
@@ -419,8 +422,8 @@ func (closedSonosOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe
 
 func TestNativeSonosOutputWriteFailure(t *testing.T) {
 	b := &beam{stdout: closedSonosOutput{}, stderr: io.Discard}
-	c := &speakerCommand{beam: b}
-	if code := c.sonosCommand(context.Background(), sonosOutputFixture{}, "state", nil); code != 1 {
+	c := &speakerCommand{beam: b, sp: sonosOutputFixture{}}
+	if code := c.sonosCommand(context.Background(), "state", nil); code != 1 {
 		t.Fatalf("closed output: exit %d, want 1", code)
 	}
 }

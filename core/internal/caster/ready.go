@@ -11,6 +11,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
@@ -23,7 +24,8 @@ type item struct {
 	Server           string        // which server a library's is from: the library's name may later mean another
 	Transcode, Subs  bool
 	delay            subtitleOffset
-	Duration         int // seconds, 0 when unknown
+	Duration         int  // seconds, 0 when unknown
+	fromStart        bool // asked to play from its start, whatever is remembered; until it has
 
 	hd           bool // a Cast device didn't play it above 1080p
 	noApp        bool // nor did its YouTube app take it
@@ -45,6 +47,8 @@ type prepared struct {
 	subs    string      // a file in dir, or beside the video
 	dir     string      // its own files, removed with it
 	uhd     bool
+	of      places.Media // which video this is, to know it again
+	notice  string       // what status says once it plays, of a place that it doesn't go on from
 }
 
 // live is for a live stream's conversion: it can't start further in, so it only starts over
@@ -135,10 +139,10 @@ func (p *preparer) prepare(ctx context.Context, it item, link *found, t *tv, fro
 // resumeAt is where a video starts: where it was stopped, else a YouTube link's own t= (the
 // browser extension sends one).
 func (p *preparer) resumeAt(it item) int {
-	switch {
-	case p.positions.Has(it.Src):
-		return p.positions.Saved(it.Src)
-	case it.Kind == "url":
+	if place, ok := p.remembered(it); ok {
+		return place.ResumeAt()
+	}
+	if it.Kind == "url" {
 		return youtube.Start(it.Src)
 	}
 	return 0
@@ -170,7 +174,7 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 		}
 		v = p.link(it, link, target, resume, encoder)
 	default:
-		v, err = p.file(ctx, it, target, resume, dir, encoder, note)
+		v, err = p.file(ctx, it, target, asked, resume, dir, encoder, note)
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -182,7 +186,7 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 	return v, nil
 }
 
-func (p *preparer) file(ctx context.Context, it item, target Target, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
+func (p *preparer) file(ctx context.Context, it item, target Target, asked bool, resume int, dir string, encoder func() *Encoder, note func(string)) (*prepared, error) {
 	demo := demomode.Active()
 	if demo != nil && !demo.AllowsMediaFile(it.Src) {
 		return nil, demomode.ErrOutside
@@ -190,11 +194,30 @@ func (p *preparer) file(ctx context.Context, it item, target Target, resume int,
 	if st, err := os.Stat(it.Src); err != nil || !st.Mode().IsRegular() {
 		return nil, &Error{"file is gone: " + it.Src, "the file is gone"}
 	}
+	of := places.FileMedia(it.Src) // before it's read: a file that's replaced meanwhile isn't this one
 	info, err := Probe(ctx, it.Src)
 	if err != nil {
 		return nil, err
 	}
-	v := &prepared{length: info.Duration, resume: resume}
+	v := &prepared{length: info.Duration, resume: resume, of: of}
+	if !asked {
+		if v.notice = p.placeLost(it, info.Duration); v.notice != "" {
+			v.resume = 0
+		}
+	}
+	music := info.audioOnly()
+	if isAudioFile(it.Src) || music {
+		if !music {
+			return nil, &Error{"not an audio-only file", "not an audio-only file"}
+		}
+		if it.Transcode || !info.directMusic(it.Src) {
+			v.convert = &Conversion{Inputs: []string{it.Src}, Music: true,
+				Audio: []string{"-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", "-ac", "2"}}
+		} else {
+			v.file = it.Src
+		}
+		return v, nil
+	}
 	if it.Subs && demo == nil {
 		note("Looking for subtitles…")
 		v.subs = FindSubs(ctx, it.Src, info, dir)
@@ -255,11 +278,14 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 			return nil, err
 		}
 	}
-
-	if !asked && !p.positions.Has(it.Src) {
+	if _, ok := p.remembered(it); !asked && !ok {
 		resume = int(found.Position) // nothing remembered here: where the server says it was stopped
 	}
-	v := &prepared{title: found.Title, length: found.Duration, resume: resume}
+	server := it.Server
+	if server == "" {
+		server, _ = p.library.Server(it.Src)
+	}
+	v := &prepared{title: found.Title, length: found.Duration, resume: resume, of: places.Media{Server: server}}
 	if it.Subs && found.Subs != nil {
 		note("Fetching subtitles…")
 		v.subs = p.library.FetchSubs(ctx, found.Subs, dir)

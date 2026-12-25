@@ -64,7 +64,7 @@ func TestInstalledCastAndDLNAFileErrorsStayPrivateInTheLog(t *testing.T) {
 			t.Errorf("missing file: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 		}
 		r = b.Beam("cast", "play", empty)
-		if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "no videos in "+empty) {
+		if r.Code != 1 || r.Out != "" || !strings.Contains(r.Err, "no videos or music in "+empty) {
 			t.Errorf("empty folder: exit %d, stdout %q, stderr %q", r.Code, r.Out, r.Err)
 		}
 		b.Input(missing+"\n").Beam("cast", "--stdin").Want(1, "", "cast: no such file: line 1 of stdin\n")
@@ -73,7 +73,7 @@ func TestInstalledCastAndDLNAFileErrorsStayPrivateInTheLog(t *testing.T) {
 	}
 	log, err := os.ReadFile(h.Path("state/beam/beam.log"))
 	must(t, err)
-	for _, want := range []string{"no such file: …", "no videos in …"} {
+	for _, want := range []string{"no such file: …", "no videos or music in …"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("log omitted %q", want)
 		}

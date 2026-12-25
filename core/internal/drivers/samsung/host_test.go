@@ -3,6 +3,7 @@ package samsung
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -180,6 +181,26 @@ func TestFollowsTheTV(t *testing.T) {
 	}
 	if !s.audioTarget("127.0.0.1").ConfirmedName || s.audioTarget(emptied).ConfirmedName {
 		t.Error("the limits for the TV aren't told that it's the one named")
+	}
+}
+
+// A pinned TV that moved is only one that doesn't answer: nothing goes to where it is now.
+func TestAPinnedTVIsntFollowed(t *testing.T) {
+	fresh(t, savedAt(emptied, tvMAC))
+	searches := lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
+	tv := newFakeTV(t)
+	token(t, "12345678")
+	tv.tokens["12345678"] = true
+	d := tv.at(emptied, tvMAC)
+	d.pinned = true
+	if _, err := d.Connect(t.Context(), device.PairNever); err == nil {
+		t.Error("it was found")
+	}
+	if h, err := d.Host(t.Context()); h != emptied || err != nil {
+		t.Errorf("host %q, %v", h, err)
+	}
+	if *searches != 0 || conf(t) != savedAt(emptied, tvMAC) {
+		t.Errorf("%d searches; the config is %q", *searches, conf(t))
 	}
 }
 
@@ -420,4 +441,87 @@ func logged(t *testing.T) string {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(config.StateDir(), "beam.log"))
 	return string(b)
+}
+
+// Off says of another TV in standby that it's another, not that this one is off, and turns the TV off where
+// it is now.
+func TestOffIsForThisTV(t *testing.T) {
+	fresh(t, savedAt("127.0.0.1", otherMAC))
+	lan(t, "", map[string]string{"127.0.0.1": tvMAC})
+	tv := newFakeTV(t)
+	tv.set(func() { tv.power = "standby" })
+	if note, err := tv.at("127.0.0.1", otherMAC).TurnOff(context.Background()); !errors.Is(err, follow.ErrAnother) {
+		t.Errorf("another: %q, %v", note, err)
+	}
+
+	fresh(t, savedAt(emptied, tvMAC))
+	lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
+	tv = newFakeTV(t)
+	if note, err := tv.at(emptied, tvMAC).TurnOff(context.Background()); note == "already off" || errors.Is(err, follow.ErrAnother) {
+		t.Errorf("moved: %q, %v", note, err)
+	}
+	if conf(t) != savedAt("127.0.0.1", tvMAC) {
+		t.Errorf("the config is %q", conf(t))
+	}
+}
+
+// A TV on a cable is known by the cable's MAC address, which its device info doesn't have: status keeps it,
+// and tvs shows the TV.
+func TestATVOnACable(t *testing.T) {
+	const cable = "02:00:00:00:00:32"
+	fresh(t, savedAt("127.0.0.1", cable))
+	lan(t, "", map[string]string{"127.0.0.1": cable})
+	d := newFakeTV(t).at("127.0.0.1", cable)
+	if _, err := connect(t, d).Status(context.Background()); err != nil {
+		t.Error(err)
+	}
+	if conf(t) != savedAt("127.0.0.1", cable) {
+		t.Errorf("the config is %q", conf(t))
+	}
+	if !d.Inventory(context.Background(), device.Config{Host: "127.0.0.1", Fields: map[string]string{"mac": cable}}).Reachable {
+		t.Error("tvs takes it for another TV")
+	}
+}
+
+// A command that was stopped while it asked who's there has learnt nothing: the next asks again.
+func TestStoppedWhileAskingWhoItIs(t *testing.T) {
+	fresh(t, savedAt("127.0.0.1", otherMAC))
+	lan(t, "", nil)
+	ctx, stop := context.WithCancel(context.Background())
+	macOf = func(string) string { stop(); return tvMAC }
+	d := newFakeTV(t).at("127.0.0.1", otherMAC)
+	d.Host(ctx)
+	if _, err := d.Host(context.Background()); !errors.Is(err, follow.ErrAnother) {
+		t.Errorf("another TV is there: %v", err)
+	}
+}
+
+// SAMSUNGTV_HOST is the address, also when it's the one saved and the TV has been found elsewhere.
+func TestTheSavedAddressGiven(t *testing.T) {
+	fresh(t, savedAt(emptied, tvMAC))
+	lan(t, "127.0.0.1", map[string]string{"127.0.0.1": tvMAC})
+	d := newFakeTV(t).at(emptied, tvMAC)
+	if h, err := d.Host(context.Background()); h != "127.0.0.1" || err != nil {
+		t.Fatalf("%q, %v", h, err)
+	}
+	t.Setenv("SAMSUNGTV_HOST", emptied)
+	if h, err := d.Host(context.Background()); h != emptied || err != nil {
+		t.Errorf("%q, %v", h, err)
+	}
+}
+
+// Pairing is with whichever TV is at the address: it's how another one takes the saved one's place. And
+// it stays at that address, though the saved TV was found elsewhere before.
+func TestPairingWithAnotherTV(t *testing.T) {
+	fresh(t, savedAt("127.0.0.1", otherMAC))
+	lan(t, "", map[string]string{"127.0.0.1": tvMAC})
+	tv := newFakeTV(t)
+	d := tv.at("127.0.0.1", otherMAC)
+	d.at = &spot{moved: "127.0.0.9", asked: time.Now()}
+	if _, err := d.PairAt(context.Background(), "127.0.0.1", io.Discard); err != nil {
+		t.Error(err)
+	}
+	if _, _, _, prompts, _ := tv.state(); prompts != 1 {
+		t.Errorf("prompts %d", prompts)
+	}
 }

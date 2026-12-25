@@ -25,7 +25,7 @@ type Token struct {
 
 // LoadToken is the key there is; with renew, or when there's none, a new one.
 func LoadToken(renew bool) (*Token, error) {
-	t := &Token{path: filepath.Join(config.StateDir(), "web-token")}
+	t := &Token{path: tokenPath()}
 	if !renew && t.read() {
 		return t, nil
 	}
@@ -80,3 +80,12 @@ func (t *Token) Get() string {
 	}
 	return t.value
 }
+
+// SavedToken is the key that's there, "" when there's none: it never makes one.
+func SavedToken() string {
+	t := &Token{path: tokenPath()}
+	t.read()
+	return t.value
+}
+
+func tokenPath() string { return filepath.Join(config.StateDir(), "web-token") }

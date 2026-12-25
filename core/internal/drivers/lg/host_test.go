@@ -43,6 +43,8 @@ func TestFindHostTakesMDNSOnlyForTheSameTV(t *testing.T) {
 			"10.0.0.7", map[string]string{"10.0.0.7": "aa:bb:cc:dd:ee:00"}, "10.0.0.2"},
 		{"a saved host without a MAC is kept", tvConf{host: "10.0.0.2"},
 			"10.0.0.9", map[string]string{"10.0.0.9": "11:22:33:44:55:66"}, "10.0.0.2"},
+		{"a pinned TV isn't followed", tvConf{host: "10.0.0.2", mac: "AA:BB:CC:DD:EE:FF", pinned: true},
+			"10.0.0.7", map[string]string{"10.0.0.7": "aa:bb:cc:dd:ee:ff"}, "10.0.0.2"},
 		{"nothing saved takes mDNS", tvConf{}, "10.0.0.9", nil, "10.0.0.9"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

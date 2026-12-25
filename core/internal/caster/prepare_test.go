@@ -197,7 +197,7 @@ esac`})
 		t.Errorf("%+v, %v", info, err)
 	}
 	want := "ffprobe -v error -show_entries format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height," +
-		"avg_frame_rate,r_frame_rate:stream_tags=language,title:stream_disposition=default -of json /v/good.mkv"
+		"avg_frame_rate,r_frame_rate:stream_tags=language,title:stream_disposition=default,attached_pic -of json /v/good.mkv"
 	if got := ran(); !slices.Equal(got, []string{want}) {
 		t.Errorf("ran %q", got)
 	}
@@ -340,7 +340,7 @@ case $5 in *.mkv) echo track >"$last";; *) read -r l <"$5"; [ "$l" != bad ] || e
 	}
 }
 
-func TestFolderVideos(t *testing.T) {
+func TestFolderMedia(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"e10.mkv", "e2.MP4", ".hidden.mkv", "notes.txt", "E1.mkv"} {
 		os.WriteFile(filepath.Join(dir, n), nil, 0o600)
@@ -349,10 +349,10 @@ func TestFolderVideos(t *testing.T) {
 	os.Symlink("none", filepath.Join(dir, "broken.mkv"))
 	os.Symlink("e10.mkv", filepath.Join(dir, "e3.mkv"))
 	want := []string{dir + "/E1.mkv", dir + "/e2.MP4", dir + "/e3.mkv", dir + "/e10.mkv"}
-	if got := FolderVideos(dir); !slices.Equal(got, want) {
+	if got := FolderMedia(dir); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
-	if got := FolderVideos(dir + "/none"); got != nil {
+	if got := FolderMedia(dir + "/none"); got != nil {
 		t.Errorf("got %q", got)
 	}
 }

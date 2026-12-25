@@ -71,7 +71,7 @@ func TestSavedAsNeverAsksALineOfAnotherKind(t *testing.T) {
 	}
 	defer tv.Close()
 	s := readTestSettings(t, "[tv.hall]\nkind = 'samsung'\nhost = '"+tv.Host()+"'\nmac = '02:00:00:00:00:31'\n")
-	got, others := savedAs(t.Context(), s, discover.Device{IP: tv.Host(), Kind: "lg"})
+	got, others := savedAs(t.Context(), s, discover.Device{IP: tv.Host(), Kind: "lg"}, nil)
 	if got != "hall" || others != nil {
 		t.Errorf("%q %q", got, others)
 	}

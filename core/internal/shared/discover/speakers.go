@@ -158,7 +158,7 @@ func musicCastDescription(ctx context.Context, ip netip.Addr) (description, bool
 		return description{}, false
 	}
 	// YXC introduced device_id in API 1.17. Earlier versions returned
-	// system_id. Neither is used as a saved identity.
+	// system_id. Only a device_id is used to know the speaker again (the driver's ID).
 	if strings.TrimSpace(info.ID) == "" && (info.Version >= 1.17 || strings.TrimSpace(info.SystemID) == "") {
 		return description{}, false
 	}

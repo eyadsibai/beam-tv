@@ -20,6 +20,10 @@ func truncateUTF8(text string, max int) string {
 }
 
 func didlVideo(title, url, protocol, subsURL string) string {
+	class := "object.item.videoItem"
+	if strings.HasPrefix(protocol, "http-get:*:audio/") {
+		class = "object.item.audioItem"
+	}
 	sub := ""
 	if subsURL != "" {
 		sub = `<res protocolInfo="http-get:*:text/srt:*">` + escape(subsURL) + `</res>` +
@@ -29,6 +33,6 @@ func didlVideo(title, url, protocol, subsURL string) string {
 		`xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ` +
 		`xmlns:sec="http://www.sec.co.kr/">` +
 		`<item id="0" parentID="-1" restricted="1"><dc:title>` + escape(truncateUTF8(title, 110)) + `</dc:title>` +
-		`<upnp:class>object.item.videoItem</upnp:class>` +
+		`<upnp:class>` + class + `</upnp:class>` +
 		`<res protocolInfo="` + protocol + `">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
 }

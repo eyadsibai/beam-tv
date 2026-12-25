@@ -427,7 +427,7 @@ func TestPeekKeepsThePowerStateAtItsDeadline(t *testing.T) {
 			}
 		})
 		host, port, _ := net.SplitHostPort(strings.TrimPrefix(ssap.URL, "https://"))
-		conf := tvConf{"living", host, ""}
+		conf := tvConf{name: "living", host: host}
 		keyfile, err := conf.keyFile()
 		if err != nil {
 			t.Fatal(err)

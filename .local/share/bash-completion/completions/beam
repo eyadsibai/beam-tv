@@ -26,10 +26,10 @@ _beam_androidtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTIN
   RED GREEN YELLOW BLUE"
 _beam_cectv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE
   PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE"
-_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status
+_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status
   resync watch videos thumbs quit"
 # beam cast takes these, or files
-_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit"
+_beam_beam_cast_cmds="play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status resync quit"
 _beam_screen_cmds="on off toggle extend mirror audio headless status setup pair"
 _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
@@ -37,7 +37,7 @@ _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a 
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
 _beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos speaker vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
-  videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu palette web agents mcp youtube test-screen demo message present"
+  videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu palette web agents mcp youtube test-screen demo message present move"
 
 # As beam picks it (naming.Path): rimokon's folder, or beam's while the other isn't there or is empty.
 # A link by the new name is in use wherever it leads, but for one to itself (settings move makes one).
@@ -133,9 +133,10 @@ _beam_tool() {
       case $sub in
         play|add)
           if [[ ${COMP_WORDS[COMP_CWORD-1]} == --to ]]; then _beam_reply "$(_beam_tvs)"  # a name; commas between more
-          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          elif [[ $_beam_cur == -* ]]; then _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
           fi ;;
         status) _beam_reply "--json" ;;
+        history) _beam_reply "--clear" ;;
       esac ;;
     tv-screen)
       case ${COMP_WORDS[COMP_CWORD-1]} in
@@ -242,7 +243,7 @@ _beam() {
     setup) _beam_reply "--yes" ;;
     firewall) ((n == 1)) && _beam_reply "remove" ;;
     menu) ((n == 1)) && _beam_reply "install remove" ;;
-    web) _beam_reply "--port --new-token --host" ;;
+    web) _beam_reply "--port --new-token --host --guest --tv --expires --max-vol --guest-list --guest-revoke" ;;
     agents)
       if ((n == 1)); then _beam_reply "install status remove"
       elif [[ ${COMP_WORDS[i+1]} == install || ${COMP_WORDS[i+1]} == remove ]]; then
@@ -262,7 +263,7 @@ _beam() {
         _beam_reply "--toggle --check"
       elif ((n == 1)); then
         if [[ $_beam_cur == -* ]]; then
-          _beam_reply "--plan --transcode --no-subs --folder --library --stdin --to --all --window"
+          _beam_reply "--plan --transcode --no-subs --from-start --folder --library --stdin --to --all --window"
         else
           _beam_reply "$_beam_beam_cast_cmds"
           local f
@@ -275,9 +276,9 @@ _beam() {
         _beam_reply "$(_beam_tvs)"
       elif [[ $_beam_cur == -* ]]; then
         if [[ ${COMP_WORDS[i+1]} == --plan ]]; then
-          _beam_reply "--json --transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--json --transcode --no-subs --from-start --folder --library --stdin --to --all"
         else
-          _beam_reply "--transcode --no-subs --folder --library --stdin --to --all"
+          _beam_reply "--transcode --no-subs --from-start --folder --library --stdin --to --all"
         fi
       fi ;;
     settings)

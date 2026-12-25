@@ -10,7 +10,14 @@ import (
 // Receiver status is a read, even when no receiver app is running. An answer
 // does not establish the HDMI display's power state.
 func (d *Driver) Inventory(ctx context.Context, conf device.Config) device.Inventory {
-	c, err := castv2.Dial(ctx, conf.Host)
+	host := conf.Host
+	if d.known != nil {
+		var err error
+		if host, err = d.where(ctx, false); err != nil {
+			return device.Inventory{} // another device's answer isn't this one's
+		}
+	}
+	c, err := castv2.Dial(ctx, host)
 	if err != nil {
 		return device.Inventory{}
 	}

@@ -98,6 +98,7 @@ type Player struct {
 
 	mu                       sync.Mutex
 	refuse                   bool // SetAVTransportURI fails
+	reportsOnly              bool // acknowledges playback but never fetches the video
 	clockStands              bool // test control: report the base instead of the clock
 	transport, uri, duration string
 	playedAt                 time.Time
@@ -139,6 +140,10 @@ func (p *Player) Refuse(on bool) {
 	defer p.mu.Unlock()
 	p.refuse = on
 }
+
+// ReportsOnly emulates a renderer whose local player cannot fetch the
+// stream, while the transport reports that the video is playing.
+func (p *Player) ReportsOnly(yes bool) { p.mu.Lock(); p.reportsOnly = yes; p.mu.Unlock() }
 
 // ClockStands freezes playback's clock at its base position. It also lets
 // in-process test callers read a stopped position set by Ends.
@@ -283,10 +288,12 @@ func (p *Player) Do(action, body string) (int, string) {
 		}
 		if p.transport != "PAUSED_PLAYBACK" { // from the start; a resume goes on from where it paused
 			p.base = 0
-			f := &Fetch{At: Seconds(Monotonic())}
-			p.fetches = append(p.fetches, f)
-			p.wg.Add(1)
-			go p.fetch(p.uri, f)
+			if !p.reportsOnly {
+				f := &Fetch{At: Seconds(Monotonic())}
+				p.fetches = append(p.fetches, f)
+				p.wg.Add(1)
+				go p.fetch(p.uri, f)
+			}
 		}
 		if p.transport != "PLAYING" {
 			p.playedAt = p.now()

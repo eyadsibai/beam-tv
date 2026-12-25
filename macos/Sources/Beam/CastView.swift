@@ -123,7 +123,8 @@ struct CastView: View {
                 List(matches) { video in
                     VideoRow(video: video, playing: caster.active && video.path == caster.src,
                              play: { caster.play(video) }, add: { caster.add(video) },
-                             folder: { caster.play(video, folder: true) })
+                             folder: { caster.play(video, folder: true) },
+                             fromStart: { caster.play(video, fromStart: true) })
                 }
                 .listStyle(.inset)
             }
@@ -290,6 +291,7 @@ struct VideoRow: View {
     let play: () -> Void
     let add: () -> Void
     let folder: () -> Void
+    let fromStart: () -> Void
     @State private var hover = false
 
     var body: some View {
@@ -304,8 +306,11 @@ struct VideoRow: View {
             Spacer()
             if hover {
                 Button(action: play) { Image(systemName: video.container ? "folder" : "play.fill") }
-                    .help(video.container ? "Open folder" : "Play now")
+                    .help(video.container ? "Open folder" : video.position > 0 ? "Resume at \(Caster.time(video.position))" : "Play now")
                 if !video.container && !video.path.isEmpty {
+                    if video.position > 0 {
+                        Button(action: fromStart) { Image(systemName: "arrow.counterclockwise") }.help("Play from start")
+                    }
                     Button(action: add) { Image(systemName: "plus") }.help("Add to the queue")
                 }
                 if !video.library || video.episode || video.dlna && !video.path.isEmpty {

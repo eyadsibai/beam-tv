@@ -177,7 +177,7 @@ func TestOffKnocksTheDriversPort(t *testing.T) {
 	}
 	defer ln.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	d := &Driver{conf: tvConf{"living", "127.0.0.1", ""}, port: port}
+	d := &Driver{conf: tvConf{name: "living", host: "127.0.0.1"}, port: port}
 	if d.Off(context.Background()) {
 		t.Error("a TV that answers on its port is off")
 	}

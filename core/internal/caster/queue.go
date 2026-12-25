@@ -16,6 +16,12 @@ import (
 // ---------- the queue's file ----------
 
 func (p *queuePlayer) loadQueue() {
+	if p.queueFile != "" {
+		if _, err := os.Stat(p.moveFile()); err == nil {
+			p.interrupted = true
+			p.message = "A move was interrupted. Check both TVs before resuming playback."
+		}
+	}
 	data, err := os.ReadFile(p.queueFile)
 	if err != nil {
 		return
@@ -33,7 +39,8 @@ func (p *queuePlayer) loadQueue() {
 			continue
 		}
 		it := item{Src: src, Kind: text(i.Get("kind")), Title: text(i.Get("title")), Server: text(i.Get("server")),
-			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration")))}
+			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration"))),
+			fromStart: i.Get("from_start") == true}
 		if delay := number(i.Get("subtitle_offset_ms")); delay >= -float64(maxSubtitleOffset) && delay <= float64(maxSubtitleOffset) {
 			it.delay = subtitleOffset(delay)
 		}
@@ -76,6 +83,9 @@ func (p *queuePlayer) saveQueue() {
 	for _, i := range p.items {
 		o := py.NewObject().Set("src", i.Src).Set("kind", i.Kind).Set("title", i.Title).Set("transcode", i.Transcode).
 			Set("subs", i.Subs).Set("duration", i.Duration)
+		if i.fromStart {
+			o.Set("from_start", true)
+		}
 		if i.delay != 0 {
 			o.Set("subtitle_offset_ms", py.Number(strconv.FormatInt(int64(i.delay), 10)))
 		}
@@ -166,7 +176,8 @@ func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
 
 func (p *queuePlayer) newItem(src string, opts *py.Object) item {
 	it := item{Src: src, Kind: "file", Title: src[strings.LastIndexByte(src, '/')+1:],
-		Transcode: py.Truthy(opts.Get("transcode")), Subs: !py.Truthy(opts.Get("no_subs"))}
+		Transcode: py.Truthy(opts.Get("transcode")), Subs: !py.Truthy(opts.Get("no_subs")),
+		fromStart: py.Truthy(opts.Get("from_start"))}
 	switch {
 	case isLibrary(src):
 		it.Kind, it.Title = "library", src
@@ -222,7 +233,7 @@ func (p *queuePlayer) move(from, to int) {
 
 // finished is a video seen to its end: on to the next.
 func (p *queuePlayer) finished() {
-	p.kept(p.positions.Forget(p.current().Src))
+	p.keep(p.current(), p.on.length, true)
 	switch {
 	case p.index+1 >= len(p.items):
 		p.takeBack()

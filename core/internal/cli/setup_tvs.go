@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -20,19 +21,56 @@ import (
 func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Dict) ([]string, error) {
 	as := make([]string, len(tvs))
 	others := make([][]string, len(tvs))
+	moves := tvMoves(ctx, s, tvs)
+	moved := make([]*move, len(tvs))
+	labels := make([]string, len(tvs))
 	for i, d := range tvs {
-		as[i], others[i] = savedAs(ctx, s, d)
+		as[i], others[i] = savedAs(ctx, s, d, moves)
+		labels[i] = as[i]
+		if m := movedHere(d, moves); m != nil && m.name == as[i] {
+			moved[i] = m
+			if m.ask {
+				labels[i] = ""
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	b.showTVs(tvs, as)
+	for _, m := range moves {
+		if m.claims != nil {
+			b.sayClaims(m)
+		}
+	}
+	b.showTVs(tvs, labels)
 	picked, err := b.pickTVs(ctx, len(tvs))
 	if err != nil {
 		return nil, err
 	}
 	var names []string
+	doubtful := contested(moves)
 	for _, i := range picked {
+		doubt := slices.Contains(doubtful, tvs[i].IP)
+		if moved[i] != nil {
+			yes, err := b.isMoved(ctx, *moved[i])
+			if err != nil {
+				return nil, err
+			}
+			if !yes {
+				moved[i], doubt = nil, true
+				as[i], others[i] = savedAs(ctx, s, tvs[i], nil)
+			}
+		}
+		// It would be the current TV from now on. One that's saved here already stays as it is
+		if doubt && !savedHere(s, as[i], tvs[i]) {
+			yes, err := b.asNew(ctx, tvs[i], "TV")
+			if err != nil {
+				return nil, err
+			}
+			if !yes {
+				continue
+			}
+		}
 		if as[i] == "" {
 			for _, n := range others[i] {
 				fmt.Fprintf(b.stderr, "%s was at this address, but this looks like another TV\n", n)
@@ -43,11 +81,24 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 			return nil, err
 		}
 		names = append(names, name)
+		if moved[i] != nil && name == as[i] {
+			b.sayMoved(*moved[i])
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
 	}
 	if _, err := config.UseTV(names[0]); err != nil {
 		return nil, b.cantSave(err, "BEAM_TV="+names[0])
 	}
 	return names, nil
+}
+
+// savedHere says whether name is a TV of d's kind saved at d's address.
+func savedHere(s *config.Dict, name string, d discover.Device) bool {
+	_, all := config.TVs(s)
+	tv := all[name]
+	return tv != nil && tv.Value("kind") == d.Kind && tv.Value("host") == d.IP
 }
 
 // showTVs lists the TVs found, a numbered row each, with the names as they're saved under.
@@ -159,7 +210,8 @@ func (b *beam) saveTV(d discover.Device, name string) error {
 func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) error {
 	about := device.About(d.Kind)
 	if !about.Remote || !about.Casts() {
-		return nil
+		b.learn(ctx, name)
+		return ctx.Err()
 	}
 	if about.NetworkDebugging {
 		if err := b.offerADB(ctx, d, name); err != nil {
@@ -171,6 +223,22 @@ func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) e
 	}
 	b.answers(ctx, name, io.Discard) // learns its MAC, for turning it on
 	return ctx.Err()
+}
+
+// learn has a TV that isn't paired known by its id from now on (device.Recogniser).
+func (b *beam) learn(ctx context.Context, name string) {
+	s, err := config.Settings()
+	if err != nil {
+		return
+	}
+	_, all := config.TVs(s)
+	drv, err := device.Open(tvConfig(name, all[name]))
+	if err != nil {
+		return
+	}
+	if r, ok := drv.(device.Recogniser); ok {
+		r.Learn(ctx)
+	}
 }
 
 // offerADB offers an Android TV's network debugging: optional, like LG's Developer Mode.

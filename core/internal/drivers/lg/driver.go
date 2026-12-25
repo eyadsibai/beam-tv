@@ -377,7 +377,7 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 			if err != nil {
 				return err
 			}
-			protectMute = settings.VolumeLimits() != nil
+			protectMute = device.Limited(ctx, settings)
 			var admitted bool
 			n, admitted, err = admitMute(want, "unmute", reservation, protectMute)
 			if err != nil {

@@ -36,6 +36,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
@@ -78,8 +79,11 @@ type Server struct {
 	Token *Token
 	demo  *demoSession
 
-	patience time.Duration // for a connection that sends nothing, or less than it said (10 s)
-	keyNow   func() string // the key as it is now, instead of Token's (a test's)
+	patience time.Duration                                                // for a connection that sends nothing, or less than it said (10 s)
+	keyNow   func() string                                                // the key as it is now, instead of Token's (a test's)
+	connect  func(context.Context, device.Config) (device.Session, error) // to a guest's TV (a test's)
+
+	guests guestBook
 
 	mu     sync.Mutex
 	broken map[int]time.Time // status -> when a broken request with it was last logged
@@ -126,6 +130,7 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 	}()
 	err := srv.Serve(listener{l, s})
 	end()
+	s.guests.close()
 	s.Beam.Close()
 	if ctx.Err() != nil {
 		return nil
@@ -246,10 +251,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
-	case "GET":
-		q.get()
-	case "POST":
-		q.post()
+	case "GET", "POST":
+		if q.path == "/guest" || strings.HasPrefix(q.path, "/guest/") {
+			q.guest()
+		} else if r.Method == "GET" {
+			q.get()
+		} else {
+			q.post()
+		}
 	case "OPTIONS":
 		q.preflight()
 	default:

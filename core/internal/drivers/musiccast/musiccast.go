@@ -22,7 +22,9 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.RegisterSpeaker("musiccast", device.SpeakerKind{New: New, Port: defaultPort}) }
+func init() {
+	device.RegisterSpeaker("musiccast", device.SpeakerKind{New: New, Port: defaultPort, ID: ID, Search: "urn:schemas-upnp-org:device:MediaRenderer:1"})
+}
 
 const defaultPort = 80
 
@@ -38,6 +40,7 @@ type Speaker struct {
 	host string // as set up, which some messages say; a request says it in its usual form
 	port int
 	zone string
+	same bool // it was followed to host, so it's the one of its name (SpeakerConfig.Found)
 }
 
 // New is the MusicCast device at c.Host, with its port= and zone= (the main zone without
@@ -51,7 +54,29 @@ func New(c device.SpeakerConfig) (device.Speaker, error) {
 	if zone == "" {
 		zone = "main"
 	}
-	return &Speaker{info: device.Info{Kind: "musiccast", Name: c.Name, Host: c.Host}, host: c.Host, port: port, zone: zone}, nil
+	return &Speaker{info: device.Info{Kind: "musiccast", Name: c.Name, Host: c.Host}, host: c.Host, port: port, zone: zone, same: c.Found}, nil
+}
+
+// longestID is far more than the 12 characters a device_id has.
+const longestID = 64
+
+// ID asks the device at c.Host for its device_id: "" for one from before there was one (API 1.17), and false
+// when it doesn't answer as a MusicCast does.
+func ID(ctx context.Context, c device.SpeakerConfig) (id string, said bool) {
+	port, err := speaker.Port(c, defaultPort)
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	info, err := (&Speaker{host: c.Host, port: port}).get(ctx, "system/getDeviceInfo")
+	if err != nil {
+		return "", false
+	}
+	if id, _ = info.Get("device_id").(string); len(id) > longestID {
+		id = ""
+	}
+	return id, true
 }
 
 func (s *Speaker) Info() device.Info { return s.info }
@@ -226,7 +251,7 @@ func (s *Speaker) AudioOutput(context.Context) (device.AudioTarget, device.Speak
 }
 
 func (s *Speaker) audioTarget() device.AudioTarget {
-	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: s.zone}
+	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: s.zone, ConfirmedName: s.same}
 }
 
 // SetVolume sets the zone's volume to a percentage of its range, or moves it by Step.

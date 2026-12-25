@@ -315,7 +315,7 @@ function __beam_sleep_args
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status resync quit
 
 # beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub
@@ -369,6 +369,7 @@ complete -c beam -n __beam_needs_command -a type -d "Type into the TV's keyboard
 complete -c beam -n __beam_needs_command -a gridtype -d "Type on an app's letter grid (Plex, Prime Video, Shahid)"
 complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
+complete -c beam -n __beam_needs_command -a move -d 'Continue playback on another TV'
 complete -c beam -n __beam_needs_command -a demo -d 'Try a simulated TV and speaker'
 complete -c beam -n '__beam_at demo' -l help
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
@@ -441,6 +442,12 @@ complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'
 complete -c beam -n '__beam_at web' -l host -x -d 'Address to listen on'
 complete -c beam -n '__beam_at web' -l new-token -d 'A new link; phones open it again'
+complete -c beam -n '__beam_at web' -l guest -d "A link for a guest: one TV, for a time"
+complete -c beam -n '__beam_at web' -l tv -x -a '(__beam_tvs)' -d "The guest's TV"
+complete -c beam -n '__beam_at web' -l expires -x -d "When the guest's link ends: 3h, 90m"
+complete -c beam -n '__beam_at web' -l max-vol -x -d "How loud a guest may go, 0 to 100"
+complete -c beam -n '__beam_at web' -l guest-list -d "The guest links there are"
+complete -c beam -n '__beam_at web' -l guest-revoke -x -d "End a guest link, by its ID"
 complete -c beam -n '__beam_at mcp' -l help -d 'What it does and how to add it'
 complete -c beam -n '__beam_at youtube 0' -a search -d 'Search YouTube (--on-tv: on the TV)'
 complete -c beam -n '__beam_at youtube 0' -l stdin -d 'The link from stdin'
@@ -455,6 +462,7 @@ complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets off
 complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args); and not contains -- --window (__beam_args)' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l no-subs -d 'No subtitles'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l from-start -d 'Whatever place is remembered'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l folder -d 'Then the rest of its folder'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l library -d 'Items from a Jellyfin or Plex library'
