@@ -16,6 +16,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/tvpages"
 )
 
 // What a kind registers of itself is what its driver does: each yes or no is held against the
@@ -139,6 +140,11 @@ func TestWhatAKindSaysOfItsSession(t *testing.T) {
 			_, lister := drv.(device.AppLister) // it lists the apps that Rimokon knows, unless adb says better
 			_, typer := s.(device.Typer)
 			_, types := drv.(device.TextTyper)
+			_, shoots := s.(device.Screenshotter)
+			_, shootsOverADB := drv.(device.Screenshotter)
+			if says := tvpages.Answers(kind)["shot"] != tvpages.No; says != (shoots || shootsOverADB) {
+				t.Errorf("its page on the website says it shows its screen: %t", says)
+			}
 			_, front := s.Foreground(ended)
 			_, list := s.Apps(ended)
 			for what, is := range map[string][2]bool{

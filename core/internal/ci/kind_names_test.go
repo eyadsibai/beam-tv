@@ -24,6 +24,9 @@ var kindNames = []struct {
 	why string
 	in  []string
 }{
+	{"the words of the website's page for each kind; what works is asked of device.Kind", []string{
+		"tvpages/tvpages.go pages: lg samsung androidtv roku chromecast dlna cec",
+	}},
 	{"the ContentDirectory library protocol, independent of the receiving TV", []string{
 		"shared/library/library.go DLNAKind: dlna",
 	}},

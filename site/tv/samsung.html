@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samsung TV: control it from Linux or a Mac | Rimokon</title>
+<meta name="description" content="What Rimokon does with a Samsung Tizen TV from Linux or a Mac: which models, what to switch on, how to pair it, and what it can&#39;t do.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#bcdccb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#240a23" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="canonical" href="https://rimokon.dev/tv/samsung.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rimokon">
+<meta property="og:title" content="Samsung TV: control it from Linux or a Mac">
+<meta property="og:description" content="What Rimokon does with a Samsung Tizen TV from Linux or a Mac: which models, what to switch on, how to pair it, and what it can&#39;t do.">
+<meta property="og:url" content="https://rimokon.dev/tv/samsung.html">
+<meta property="og:image" content="https://rimokon.dev/assets/social.png">
+<link rel="preload" href="../fonts/latin-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="ri" viewBox="22 14 76 98"><path fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round" d="M36 28V62M84 28V60C84 82 72 94 52 98"/></symbol>
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.7a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9.5a4 4 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></symbol>
+  <symbol id="arrows" viewBox="0 0 24 24"><path d="M8.5 6L12 2.5 15.5 6M8.5 18l3.5 3.5 3.5-3.5M6 8.5L2.5 12 6 15.5M18 8.5l3.5 3.5-3.5 3.5"/></symbol>
+  <symbol id="apps" viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z"/></symbol>
+  <symbol id="type" viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="cast" viewBox="0 0 24 24"><path d="M3 8V5h18v14h-7M3 12a7 7 0 0 1 7 7M3 17a2 2 0 0 1 2 2"/></symbol>
+  <symbol id="window" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18"/></symbol>
+  <symbol id="shot" viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M12 9.5v5M9.5 12h5"/></symbol>
+  <symbol id="playing" viewBox="0 0 24 24"><path d="M3 12h7M17 12h4"/><circle cx="13.5" cy="12" r="3.5"/></symbol>
+  <symbol id="message" viewBox="0 0 24 24"><path d="M3 4h18v12h-9l-5 4.5V16H3z"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><path d="M2.5 4H15v9H2.5zM19 9h2.5v11H10v-2.5"/></symbol>
+</svg>
+<header class="mast celadon">
+ <div class="wrap">
+  <a class="brand" href="../" aria-label="Rimokon"><svg aria-hidden="true" viewBox="0 0 440 118"><use href="#ri" x="0" y="4" width="85" height="110"/><path transform="translate(118 93) scale(.84)" d="M12.2 0C10.7 0 9.4 -0.6 8.3 -1.7C7.1 -2.8 6.6 -4.2 6.6 -5.7L6.6 -46.3C6.6 -47.8 7.1 -49.2 8.3 -50.3C9.4 -51.4 10.7 -52 12.2 -52L17.1 -52C18.6 -52 20 -51.4 21 -50.3C22.1 -49.2 22.7 -47.8 22.7 -46.3L22.7 -42.1C22.7 -42 22.7 -42 22.8 -42C22.9 -42 23 -42 23 -42.1C27.1 -47.6 32.9 -50.9 40.3 -51.8C41.8 -52 43.1 -51.5 44.3 -50.4C45.4 -49.3 45.9 -47.9 45.9 -46.3L45.9 -45.5C45.9 -44 45.4 -42.6 44.3 -41.5C43.1 -40.4 41.8 -39.7 40.2 -39.6C34.8 -39 30.6 -37.1 27.6 -34C24.7 -31 23.2 -26.9 23.2 -22L23.2 -5.7C23.2 -4.2 22.6 -2.8 21.5 -1.7C20.5 -0.6 19.1 0 17.6 0ZM61.3 0C59.8 0 58.4 -0.6 57.3 -1.7C56.2 -2.8 55.6 -4.2 55.6 -5.7L55.6 -46.3C55.6 -47.8 56.2 -49.2 57.3 -50.3C58.4 -51.4 59.8 -52 61.3 -52L66.9 -52C68.4 -52 69.8 -51.4 70.9 -50.3C72 -49.2 72.6 -47.8 72.6 -46.3L72.6 -5.7C72.6 -4.2 72 -2.8 70.9 -1.7C69.8 -0.6 68.4 0 66.9 0ZM61.3 -62C59.8 -62 58.4 -62.6 57.3 -63.7C56.2 -64.8 55.6 -66.2 55.6 -67.7L55.6 -69.3C55.6 -70.8 56.2 -72.2 57.3 -73.3C58.4 -74.4 59.8 -75 61.3 -75L66.9 -75C68.4 -75 69.8 -74.4 70.9 -73.3C72 -72.2 72.6 -70.8 72.6 -69.3L72.6 -67.7C72.6 -66.2 72 -64.8 70.9 -63.7C69.8 -62.6 68.4 -62 66.9 -62ZM90 0C88.5 0 87.1 -0.6 86 -1.7C84.9 -2.8 84.3 -4.2 84.3 -5.7L84.3 -46.3C84.3 -47.8 84.9 -49.2 86 -50.3C87.1 -51.4 88.5 -52 90 -52L93.7 -52C95.3 -52 96.7 -51.4 97.8 -50.3C98.9 -49.3 99.5 -47.9 99.6 -46.3L99.7 -45.4C99.7 -45.3 99.7 -45.3 99.8 -45.3C99.9 -45.3 100 -45.3 100 -45.4C103.9 -50.5 108.4 -53 113.5 -53C116.6 -53 119 -52.4 120.8 -51.3C122.6 -50.3 124.3 -48.3 125.8 -45.5C125.8 -45.4 125.9 -45.3 126 -45.3L126.2 -45.5C130.8 -50.5 135.6 -53 140.6 -53C146.3 -53 150.4 -51.5 152.9 -48.5C155.4 -45.4 156.7 -40.3 156.7 -33L156.7 -5.7C156.7 -4.2 156.1 -2.8 155 -1.7C153.9 -0.6 152.5 0 151 0L146.6 0C145.1 0 143.7 -0.6 142.6 -1.7C141.5 -2.8 140.9 -4.2 140.9 -5.7L140.9 -32C140.9 -35.6 140.5 -38 139.7 -39.2C138.9 -40.3 137.4 -40.9 135.2 -40.9C133.7 -40.9 132.2 -40.3 130.8 -39C129.3 -37.7 128.6 -36.5 128.6 -35.3L128.6 -5.7C128.6 -4.2 128 -2.8 126.9 -1.7C125.8 -0.6 124.4 0 122.9 0L118.5 0C117 0 115.6 -0.6 114.5 -1.7C113.4 -2.8 112.8 -4.2 112.8 -5.7L112.8 -32C112.8 -35.6 112.4 -38 111.6 -39.2C110.9 -40.3 109.4 -40.9 107.2 -40.9C105.7 -40.9 104.2 -40.3 102.7 -39C101.2 -37.7 100.5 -36.5 100.5 -35.3L100.5 -5.7C100.5 -4.2 99.9 -2.8 98.8 -1.7C97.7 -0.6 96.3 0 94.8 0ZM195.6 -38C193.9 -40.5 191.4 -41.7 188.1 -41.7C184.8 -41.7 182.3 -40.5 180.6 -38C179 -35.5 178.2 -31.5 178.2 -26C178.2 -20.5 179 -16.5 180.6 -14C182.3 -11.5 184.8 -10.3 188.1 -10.3C191.4 -10.3 193.9 -11.5 195.6 -14C197.2 -16.5 198 -20.5 198 -26C198 -31.5 197.2 -35.5 195.6 -38ZM207.4 -6.1C202.8 -1.4 196.4 1 188.1 1C179.8 1 173.4 -1.4 168.8 -6.1C164.2 -10.8 161.9 -17.5 161.9 -26C161.9 -34.5 164.2 -41.2 168.8 -45.9C173.4 -50.6 179.8 -53 188.1 -53C196.4 -53 202.8 -50.6 207.4 -45.9C212 -41.2 214.3 -34.5 214.3 -26C214.3 -17.5 212 -10.8 207.4 -6.1ZM226.1 0C224.6 0 223.3 -0.6 222.2 -1.7C221 -2.8 220.5 -4.2 220.5 -5.7L220.5 -69.3C220.5 -70.8 221 -72.2 222.2 -73.3C223.3 -74.4 224.6 -75 226.1 -75L231 -75C232.5 -75 233.9 -74.4 234.9 -73.3C236.1 -72.2 236.6 -70.8 236.6 -69.3L236.6 -32.4C236.6 -32.3 236.6 -32.3 236.7 -32.3L236.9 -32.4L249.4 -47.6C251.8 -50.5 254.9 -52 258.6 -52L265.8 -52C266.9 -52 267.7 -51.5 268.2 -50.5C268.7 -49.5 268.5 -48.6 267.8 -47.7L250.7 -27.6C250.4 -27.2 250.4 -26.8 250.7 -26.3L268 -4.4C268.7 -3.5 268.7 -2.5 268.2 -1.5C267.7 -0.5 266.9 0 265.8 0L258.6 0C254.9 0 251.8 -1.5 249.5 -4.5L236.9 -20.9C236.8 -21 236.8 -21 236.7 -21C236.6 -21 236.6 -21 236.6 -20.9L236.6 -5.7C236.6 -4.2 236.1 -2.8 234.9 -1.7C233.9 -0.6 232.5 0 231 0ZM301 -38C299.3 -40.5 296.8 -41.7 293.5 -41.7C290.2 -41.7 287.7 -40.5 286 -38C284.4 -35.5 283.6 -31.5 283.6 -26C283.6 -20.5 284.4 -16.5 286 -14C287.7 -11.5 290.2 -10.3 293.5 -10.3C296.8 -10.3 299.3 -11.5 301 -14C302.6 -16.5 303.4 -20.5 303.4 -26C303.4 -31.5 302.6 -35.5 301 -38ZM312.8 -6.1C308.2 -1.4 301.8 1 293.5 1C285.2 1 278.8 -1.4 274.2 -6.1C269.6 -10.8 267.3 -17.5 267.3 -26C267.3 -34.5 269.6 -41.2 274.2 -45.9C278.8 -50.6 285.2 -53 293.5 -53C301.8 -53 308.2 -50.6 312.8 -45.9C317.4 -41.2 319.7 -34.5 319.7 -26C319.7 -17.5 317.4 -10.8 312.8 -6.1ZM331 0C329.5 0 328.2 -0.6 327.1 -1.7C325.9 -2.8 325.4 -4.2 325.4 -5.7L325.4 -46.3C325.4 -47.8 325.9 -49.2 327.1 -50.3C328.2 -51.4 329.5 -52 331 -52L335.1 -52C336.7 -52 338.1 -51.4 339.1 -50.3C340.3 -49.3 340.8 -47.9 340.9 -46.3L341 -45.5C341 -45.4 341 -45.4 341.1 -45.4L341.3 -45.6C345.6 -50.5 350.8 -53 356.9 -53C363 -53 367.3 -51.3 370 -47.8C372.7 -44.4 374 -38.6 374 -30.3L374 -5.7C374 -4.2 373.5 -2.8 372.4 -1.7C371.3 -0.6 369.9 0 368.4 0L364 0C362.5 0 361.1 -0.6 360 -1.7C358.9 -2.8 358.3 -4.2 358.3 -5.7L358.3 -29.8C358.3 -33.8 357.8 -36.5 356.7 -38C355.6 -39.5 353.7 -40.3 350.9 -40.3C348.6 -40.3 346.4 -39.3 344.4 -37.4C342.5 -35.5 341.5 -33.5 341.5 -31.3L341.5 -5.7C341.5 -4.2 341 -2.8 339.9 -1.7C338.8 -0.6 337.4 0 335.9 0ZM0 -107.5"/></svg></a>
+  <nav aria-label="Rimokon"><a href="../#tvs">All TVs</a><a href="../#install">Install</a><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md">Guide</a><a href="https://github.com/eyadsibai/rimokon">GitHub</a></nav>
+ </div>
+</header>
+<main id="main" class="kind">
+<section class="celadon first" aria-labelledby="name">
+ <div class="wrap">
+  <div class="which">
+   <h1 id="name">Samsung</h1>
+   <p>Samsung TVs with Tizen, from 2016 or newer. An older one gets no remote, but it may still take casts, like <a href="dlna.html">other TVs with DLNA</a>.</p>
+   <p>Tested with a simulator of Samsung’s remote control, not yet on a real TV.</p>
+   <div class="actions"><a class="go" href="../#install">Install Rimokon</a></div>
+  </div>
+  <div class="answers">
+   <ul class="padkeys" aria-label="What works">
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#power"/></svg></span>On and off<span class="vh">: Yes</span></li>
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#sound"/></svg></span>Volume<span class="vh">: Yes</span></li>
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#arrows"/></svg></span>Arrows and OK<span class="vh">: Yes</span></li>
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#apps"/></svg></span>Open apps<span class="vh">: Yes</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#type"/></svg></span>Typing<span class="vh">: No</span></li>
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#play"/></svg></span>YouTube<span class="vh">: Yes</span></li>
+    <li class="a-y"><span class="cap"><svg class="i" aria-hidden="true"><use href="#cast"/></svg></span>Casting<span class="vh">: Yes</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#window"/></svg></span>Linux remote<span class="vh">: No</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#shot"/></svg></span>Screenshots<span class="vh">: No</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#playing"/></svg></span>What’s playing<span class="vh">: No</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#message"/></svg></span>Messages<span class="vh">: No</span></li>
+    <li class="a-n"><span class="cap"><svg class="i" aria-hidden="true"><use href="#screen"/></svg></span>Second screen<span class="vh">: No</span></li>
+   </ul>
+   <p class="legend" aria-hidden="true"><span class="y">Works</span><span class="p">Partly</span><span class="n">Doesn’t</span></p>
+  </div>
+ </div>
+</section>
+<section class="mist" aria-labelledby="switch">
+ <div class="wrap split">
+  <div>
+   <h2 id="switch">Switch on first</h2>
+   <dl class="settings">
+    <div><dt>Power On with Mobile</dt><dd>In General &gt; Network &gt; Expert Settings. Rimokon needs it to turn the TV on.</dd></div>
+   </dl>
+  </div>
+  <div class="pairing">
+   <h2 id="pair">Set it up</h2>
+   <ol>
+    <li>Turn the TV on, and connect it to the same network as your computer. A guest network won’t do.</li>
+    <li>Run <code>rimokon setup</code> and choose the TV from its list. If it isn’t there, give its address: <code>rimokon setup &lt;address&gt;</code>.</li>
+    <li>The TV asks whether to allow “Beam”, Rimokon’s old name. Allow it within 45 seconds.</li>
+    <li>Run <code>rimokon status</code> to see that it answers.</li>
+   </ol>
+   <p>Rimokon keeps the TV’s token on your computer, so the TV asks only once.</p>
+  </div>
+ </div>
+</section>
+<section class="ink" aria-labelledby="can">
+ <div class="wrap">
+  <h2 id="can">What you can do</h2>
+  <dl class="does">
+   <div><dt><code>rimokon on</code></dt><dd>Turn it on, and off with <code>rimokon off</code>. <code>rimokon off --in 45m</code> is a sleep timer.</dd></div>
+   <div><dt><code>rimokon vol 20</code></dt><dd>Set the volume, or step it with <code>rimokon vol up</code>. <code>rimokon mute</code> mutes it.</dd></div>
+   <div><dt><code>rimokon remote</code></dt><dd>A remote in the terminal: arrows, OK, Back, Home and volume.</dd></div>
+   <div><dt><code>rimokon app netflix</code></dt><dd>Open an app by its name. Many TVs from 2020 or newer don’t list their apps; there it’s the apps Rimokon knows.</dd></div>
+   <div><dt><code>rimokon youtube LINK</code></dt><dd>Play a YouTube video in the TV’s own YouTube app.</dd></div>
+   <div><dt><code>rimokon cast movie.mkv</code></dt><dd>On most models: play files, folders and web links, with subtitles. What the TV can’t play is converted.</dd></div>
+   <div><dt><code>rimokon key --hold 1s right</code></dt><dd>Hold a key down, for up to 30 seconds.</dd></div>
+  </dl>
+  <h3 id="cant">What it can’t do</h3>
+  <ul class="nots">
+   <li>Type into the TV’s search boxes.</li>
+   <li>Use the remote window on Linux.</li>
+   <li>Show the TV’s screen on your computer.</li>
+   <li>Say what’s playing in the TV’s own apps.</li>
+   <li>Show a short message over what’s on.</li>
+   <li>Be a wireless screen for your computer.</li>
+  </ul>
+ </div>
+</section>
+<section class="celadon" aria-labelledby="wrong">
+ <div class="wrap split">
+  <div>
+   <h2 id="wrong">If something’s wrong</h2>
+   <h3>The TV doesn’t ask</h3>
+   <p>Open Settings &gt; General &gt; External Device Manager &gt; Device Connect Manager &gt; Device List on the TV and remove Beam. Then run <code>rimokon pair</code>.</p>
+   <h3>The TV doesn’t turn on</h3>
+   <p>Check Power On with Mobile, above. Rimokon also needs the TV’s MAC address, which <code>rimokon setup</code> saves while the TV is on.</p>
+   <h3>“another device answers at the TV’s address”</h3>
+   <p>Another TV has the address now, and yours wasn’t found. Turn yours on and run <code>rimokon setup</code>.</p>
+  </div>
+  <div class="tell">
+   <p>For anything else, <code>rimokon doctor</code> checks the whole setup and says what to fix. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/troubleshooting.md">More fixes</a></p>
+   <h3>Did yours work?</h3>
+   <p><a href="https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml">Tell us the model and what worked</a>, so that the next person knows.</p>
+  </div>
+ </div>
+</section>
+</main>
+<footer class="ink"><div class="wrap">
+ <nav class="kinds" aria-label="Other kinds of TV"><a href="lg.html">LG</a><a href="androidtv.html">Android TV and Google TV</a><a href="roku.html">Roku</a><a href="chromecast.html">Chromecast</a><a href="dlna.html">Other TVs with DLNA</a><a href="cec.html">HDMI-CEC</a></nav>
+ <div class="ends">
+ <p>Rimokon also sets the volume of Sonos, Denon and Marantz, and Yamaha MusicCast speakers that play a TV’s sound. Denon and Marantz receivers over IP Control are tested on a simulator only.</p>
+ <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a>, under the <a href="https://github.com/eyadsibai/rimokon/blob/main/LICENSE">MIT license</a>. Rimokon is an independent, free and open source project. It isn’t affiliated with, sponsored or endorsed by the makers of the TVs, speakers and apps it works with.</p></div>
+</div></footer>
+</body>
+</html>

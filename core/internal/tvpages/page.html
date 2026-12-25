@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.P.Title}} | Rimokon</title>
+<meta name="description" content="{{.P.About}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#bcdccb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#240a23" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/favicon.svg" sizes="any" type="image/svg+xml">
+<link rel="canonical" href="https://rimokon.dev/tv/{{.P.File}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rimokon">
+<meta property="og:title" content="{{.P.Title}}">
+<meta property="og:description" content="{{.P.About}}">
+<meta property="og:url" content="https://rimokon.dev/tv/{{.P.File}}">
+<meta property="og:image" content="https://rimokon.dev/assets/social.png">
+<link rel="preload" href="../fonts/latin-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../site.css">
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  {{.Letter}}
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.7a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9.5a4 4 0 0 1 0 5M19 7a8 8 0 0 1 0 10"/></symbol>
+  <symbol id="arrows" viewBox="0 0 24 24"><path d="M8.5 6L12 2.5 15.5 6M8.5 18l3.5 3.5 3.5-3.5M6 8.5L2.5 12 6 15.5M18 8.5l3.5 3.5-3.5 3.5"/></symbol>
+  <symbol id="apps" viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z"/></symbol>
+  <symbol id="type" viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="cast" viewBox="0 0 24 24"><path d="M3 8V5h18v14h-7M3 12a7 7 0 0 1 7 7M3 17a2 2 0 0 1 2 2"/></symbol>
+  <symbol id="window" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18"/></symbol>
+  <symbol id="shot" viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M12 9.5v5M9.5 12h5"/></symbol>
+  <symbol id="playing" viewBox="0 0 24 24"><path d="M3 12h7M17 12h4"/><circle cx="13.5" cy="12" r="3.5"/></symbol>
+  <symbol id="message" viewBox="0 0 24 24"><path d="M3 4h18v12h-9l-5 4.5V16H3z"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><path d="M2.5 4H15v9H2.5zM19 9h2.5v11H10v-2.5"/></symbol>
+</svg>
+<header class="mast celadon">
+ <div class="wrap">
+  <a class="brand" href="../" aria-label="Rimokon">{{.Logo}}</a>
+  <nav aria-label="Rimokon"><a href="../#tvs">All TVs</a><a href="../#install">Install</a><a href="https://github.com/eyadsibai/rimokon/blob/main/docs/using-beam.md">Guide</a><a href="https://github.com/eyadsibai/rimokon">GitHub</a></nav>
+ </div>
+</header>
+<main id="main" class="kind">
+<section class="celadon first" aria-labelledby="name">
+ <div class="wrap">
+  <div class="which">
+   <h1 id="name">{{.P.Name}}</h1>
+   <p>{{words .P.Works}}</p>
+   <p>{{words .P.Tested}}</p>
+   <div class="actions"><a class="go" href="../#install">Install Rimokon</a></div>
+  </div>
+  <div class="answers">
+   <ul class="padkeys" aria-label="What works">{{range .P.Keys}}
+    <li class="a-{{.Answer}}"><span class="cap"><svg class="i" aria-hidden="true"><use href="#{{.Icon}}"/></svg></span>{{.Name}}<span class="vh">: {{.Answer.Word}}</span></li>{{end}}
+   </ul>
+   <p class="legend" aria-hidden="true"><span class="y">Works</span><span class="p">Partly</span><span class="n">Doesn’t</span></p>
+  </div>
+ </div>
+</section>
+<section class="mist" aria-labelledby="switch">
+ <div class="wrap split">
+  <div>
+   <h2 id="switch">Switch on first</h2>
+   <dl class="settings">{{range .P.Switch}}
+    <div><dt>{{words .Run}}</dt><dd>{{words .Text}}</dd></div>{{end}}
+   </dl>
+  </div>
+  <div class="pairing">
+   <h2 id="pair">Set it up</h2>
+   <ol>{{range .P.Pair}}
+    <li>{{words .}}</li>{{end}}
+   </ol>
+   <p>{{words .P.Paired}}</p>
+  </div>
+ </div>
+</section>
+<section class="ink" aria-labelledby="can">
+ <div class="wrap">
+  <h2 id="can">What you can do</h2>
+  <dl class="does">{{range .P.Can}}
+   <div><dt><code>{{.Run}}</code></dt><dd>{{words .Text}}</dd></div>{{end}}
+  </dl>{{with .P.Cant}}
+  <h3 id="cant">What it can’t do</h3>
+  <ul class="nots">{{range .}}
+   <li>{{words .}}</li>{{end}}
+  </ul>{{end}}
+ </div>
+</section>
+<section class="celadon" aria-labelledby="wrong">
+ <div class="wrap split">
+  <div>
+   <h2 id="wrong">If something’s wrong</h2>{{range .P.Problems}}
+   <h3>{{words .Run}}</h3>
+   <p>{{words .Text}}</p>{{end}}
+  </div>
+  <div class="tell">
+   <p>For anything else, <code>rimokon doctor</code> checks the whole setup and says what to fix. <a href="https://github.com/eyadsibai/rimokon/blob/main/docs/troubleshooting.md">More fixes</a></p>
+   <h3>Did yours work?</h3>
+   <p><a href="https://github.com/eyadsibai/rimokon/issues/new?template=tv_report.yml">Tell us the model and what worked</a>, so that the next person knows.</p>
+  </div>
+ </div>
+</section>
+</main>
+<footer class="ink"><div class="wrap">
+ <nav class="kinds" aria-label="Other kinds of TV">{{range .P.Others}}<a href="{{.File}}">{{.Name}}</a>{{end}}</nav>
+ <div class="ends">
+ <p>Rimokon also sets the volume of Sonos, Denon and Marantz, and Yamaha MusicCast speakers that play a TV’s sound. Denon and Marantz receivers over IP Control are tested on a simulator only.</p>
+ <p>By <a href="https://github.com/eyadsibai">Eyad Sibai</a>, under the <a href="https://github.com/eyadsibai/rimokon/blob/main/LICENSE">MIT license</a>. Rimokon is an independent, free and open source project. It isn’t affiliated with, sponsored or endorsed by the makers of the TVs, speakers and apps it works with.</p></div>
+</div></footer>
+</body>
+</html>

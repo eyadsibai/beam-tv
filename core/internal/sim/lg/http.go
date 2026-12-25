@@ -449,7 +449,9 @@ func (s *Sim) fetchVideo(ctx context.Context, link string) int {
 		req.Header.Set("Range", "bytes=0-65535")
 	}
 	// No proxy, whatever the environment says: a TV has none
-	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: netdial.Dialer{}.DialContext}}
+	// It asks from its own address, as a TV does: only that one is let in
+	dial := netdial.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(s.opts.Host)}}
+	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial.DialContext}}
 	if s.opts.Demo != nil {
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}

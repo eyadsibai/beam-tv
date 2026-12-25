@@ -40,6 +40,7 @@ var oldNameWords = []struct{ file, words, why string }{
 	{"core/internal/drivers/androidtv/driver.go", `^Beam$`, "the name in an Android TV's pairing"},
 	{"core/internal/drivers/samsung/remote.go", `^Beam$`, "the name in a Samsung TV's list of devices"},
 	{"core/internal/drivers/samsung/pair.go", `remove Beam from the TV's Settings`, "the name in a Samsung TV's list of devices"},
+	{"core/internal/tvpages/tvpages.go", `whether to allow “Beam”, Rimokon.s old name|on the TV and remove Beam\.`, "the name in a Samsung TV's question and list of devices"},
 	{"core/internal/drivers/cec/client.go", `^Beam$`, "the name this computer has over HDMI-CEC"},
 	{"core/internal/shared/youtube/lounge.go", `^Beam$`, "the name YouTube on the TV knows"},
 	{"core/internal/shared/library/fetch.go", `^Beam$`, "the name in a Jellyfin or Plex server's list of devices"},

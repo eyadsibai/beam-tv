@@ -122,6 +122,18 @@ for s in 16 32; do rsvg-convert -w $s /tmp/small.svg -o extension/icons/beam-$s.
 - **Links to one part** (`#browser`, `#in-brew`, `#network`, `#agents`) open whatever is hiding it. Keep these names.
 - **Planned things** stay out of the tour. The [preview of the remotes](../site/remote-study.html) belongs to its [decision record](design/remote-controls.md) and draws each system’s own look inside this one.
 
+### A page for each kind of TV
+
+[site/tv](../site/tv) has a page for each kind, for people who search for their own TV. Its first screen shows twelve keys: a solid key works on that TV, a half one works partly, and a ring is one it lacks. The table on the home page uses the same three marks.
+
+Don’t edit these pages by hand. Their words are in [tvpages.go](../core/internal/tvpages/tvpages.go) and their layout in [page.html](../core/internal/tvpages/page.html). What works comes from what the driver registers. After a change, write them again, in `core`:
+
+```sh
+RIMOKON_GOLDEN=write go test ./internal/tvpages
+```
+
+The same tests fail when the home page’s table or the README’s says something else than these pages.
+
 ## The README
 
 Badges use `labelColor=3A1238` and the colour `BCDCCB`. A badge that reports a state, such as CI, keeps the state’s own colour.
