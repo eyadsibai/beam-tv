@@ -303,7 +303,7 @@ function __beam_sleep_args
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent history remove move clear stop status resync quit
 
 # beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub
@@ -435,6 +435,7 @@ complete -c beam -n '__beam_at cast 0' -l plan -d 'Preview media and targets off
 complete -c beam -n '__beam_at cast; and contains -- --plan (__beam_args); and not contains -- --window (__beam_args)' -l json -d 'Print the plan as JSON'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l transcode -d 'Always convert with ffmpeg'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l no-subs -d 'No subtitles'
+complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l from-start -d 'Whatever place is remembered'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l folder -d 'Then the rest of its folder'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l stdin -d 'Files and links from stdin, one a line'
 complete -c beam -n '__beam_at cast; and not __beam_cast_sub; and not contains -- --window (__beam_args)' -l library -d 'Items from a Jellyfin or Plex library'

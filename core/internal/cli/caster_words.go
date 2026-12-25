@@ -36,7 +36,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		return b.die("usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)")
 	}
 	switch args[0] {
-	case "pause", "resume", "toggle", "seek", "sub-offset", "recent", "next", "prev", "jump", "restart",
+	case "pause", "resume", "toggle", "seek", "sub-offset", "recent", "history", "next", "prev", "jump", "restart",
 		"remove", "move", "clear", "stop", "status", "quit", "resync", "-h", "--help", "help":
 		return b.foregroundCommand(ctx, "cast", args...)
 	}

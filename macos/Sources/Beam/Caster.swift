@@ -271,8 +271,9 @@ final class Caster: ObservableObject {
         p.start("beam", ["tv", "youtube", "--stdin"], input: link + "\n")
     }
 
-    func play(_ video: Video, folder: Bool = false) {
-        cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + broadcastArgs, [video.path])
+    /// fromStart: whatever is remembered of it.
+    func play(_ video: Video, folder: Bool = false, fromStart: Bool = false) {
+        cast((folder && !broadcasting ? ["play", "--folder"] : ["play"]) + (fromStart ? ["--from-start"] : []) + broadcastArgs, [video.path])
     }
 
     func playLink(_ link: String) { cast(["play"] + broadcastArgs, [link]) }

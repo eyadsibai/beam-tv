@@ -418,9 +418,9 @@ func TestHowAVideoEnds(t *testing.T) {
 			k.is("playing", "") // not yet: some TVs say so for a moment
 			k.after(time.Second)
 			k.is(c.state, c.message)
-			if c.state == "idle" && k.positions.Has(a) || c.at >= 540 && k.positions.Has(a) ||
-				c.state != "idle" && c.at < 540 && k.positions.Saved(a) != int(c.at) {
-				t.Error("what's remembered of it:", k.positions.get(a))
+			p, ok := k.positions.store().Get(a)
+			if watched := c.state == "idle" || c.at >= 570; !ok || p.Watched != watched || !watched && p.ResumeAt() != int(c.at) {
+				t.Errorf("what's remembered of it: %+v", p)
 			}
 			if k.attempt != nil || len(k.server.doors) != 0 {
 				t.Error("it can still be fetched")

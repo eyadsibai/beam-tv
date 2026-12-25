@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/caster/recent"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -60,13 +61,15 @@ type queuePlayer struct {
 
 // queueOn is how the TV has the video that's on. A video that's got ready starts it over (forget).
 type queueOn struct {
-	mode    string  // direct, stream, or app
-	offset  float64 // where in the video a conversion starts
-	length  float64 // seconds; 0 when unknown
-	resumed int     // where it was started from, seconds
-	keeps   int     // where it was to be, but the TV didn't take it there: that stays saved until it has come so far (#782)
-	subs    bool    // it has subtitles
-	played  bool    // it has played
+	mode    string       // direct, stream, or app
+	offset  float64      // where in the video a conversion starts
+	length  float64      // seconds; 0 when unknown
+	resumed int          // where it was started from, seconds
+	keeps   int          // where it was to be, but the TV didn't take it there: that stays saved until it has come so far (#782)
+	subs    bool         // it has subtitles
+	of      places.Media // which video it is
+	notice  string       // why its place wasn't gone on from, until the next command
+	played  bool         // it has played
 }
 
 // queueAsked is what commands asked for that the TV hasn't done yet.
@@ -230,6 +233,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 	}
 	if saysHeldJump(p.message) {
 		p.message = ""
+		p.on.notice = ""
 	}
 	if done, err := p.steer(cmd, args, opts); done {
 		return err
@@ -431,9 +435,14 @@ const noJump = " didn't take the jump"
 
 // heldJump begins what status says of a jump that waited until the video plays, or of the place to resume
 // from, when the TV refused it then. It's said until the next command, or the end of the video (#782).
+// lostPlace begins what it says, for as long, of a place that a file isn't gone on from.
+const lostPlace = "The file isn't the one that was stopped at "
+
 const heldJump = "The TV" + noJump + " to "
 
-func saysHeldJump(message string) bool { return strings.HasPrefix(message, heldJump) }
+func saysHeldJump(message string) bool {
+	return strings.HasPrefix(message, heldJump) || strings.HasPrefix(message, lostPlace)
+}
 
 func (p *queuePlayer) seek(where string) error {
 	if p.state == "idle" { // a queue from its file, say: no service has played it

@@ -106,7 +106,7 @@ func (m *member) lookStart(l looked, settled bool) {
 			m.asked.pending, m.asked.owes = 0, true
 			m.pos.at, m.pos.seen = m.on.offset+now.Sub(fetched.First).Seconds(), now
 			m.pos.flow.until = fetched.Last.Add(flowGap)
-			m.state, m.message = "playing", ""
+			m.state, m.message = "playing", g.notice
 		})
 		if g.server.Debug {
 			g.log("INFO", "broadcast: "+m.name+": starting: the TV fetches the stream as it plays it, so it plays")
@@ -156,6 +156,11 @@ func (m *member) firstPlays(l looked, at float64, known bool) {
 				}
 			})
 		}
+	}
+	if said == "" {
+		g.mu.Lock()
+		said = g.notice
+		g.mu.Unlock()
 	}
 	m.asked.pending, m.asked.owes = 0, true // and it may have been paused since
 	if !from.IsZero() {

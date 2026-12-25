@@ -145,7 +145,7 @@ To apply the new timing now, run `rimokon cast stop` followed by
 `rimokon cast resume`. In the Linux Cast window, press **Stop**, then
 **Play**. Rimokon resumes from the saved position if you have played at
 least 30 seconds and more than a minute remains. Near the beginning or
-end it starts over.
+end it starts over ([the rule](#where-each-video-was-stopped)).
 
 If you prefer to keep watching, the offset takes effect on the next load.
 A seek in a converted stream reloads the captions. A direct seek does not.
@@ -167,6 +167,18 @@ expire on access.
   Add `--purge` to erase it too.
 
 These commands leave saved resume positions alone.
+
+### Where each video was stopped
+
+Rimokon remembers where you stopped each video that you cast from this computer, also after it left the queue, and goes on from there the next time. It starts over if you stopped in its first 30 seconds, or in its last 5% (a minute at most), when it counts as watched.
+
+- `rimokon cast --from-start movie.mkv` plays it from the start this once, whatever is remembered, also a place that Jellyfin or Plex keeps or the time in a YouTube link. It works with `cast add`, `--folder` and `--to` too. In the Cast window, choose **Play from start** (`0` on Linux) next to a video that would go on.
+- `rimokon cast history` lists the last 1,000 videos, the latest first: when, how far, and what. It shows a file by its name without its folder, and never a link's address.
+- `rimokon cast history --clear` forgets them all. A video that's playing is saved again, so stop it first if the list is to stay empty. Your Jellyfin or Plex server keeps its own places.
+
+If another file has taken a video's path, the new one plays from its start, and `rimokon cast status` says so.
+
+The places are in `$XDG_STATE_HOME/cast/positions.json` (normally `~/.local/state/cast/positions.json`), which only you can read. The file has the full paths and links, since that's how a video is found again. None of it goes in the log or anywhere else.
 
 ### One video on several TVs
 

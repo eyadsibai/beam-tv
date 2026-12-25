@@ -13,6 +13,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
@@ -107,7 +108,7 @@ func (s *Server) Recent(ctx context.Context, limit int) ([]Row, error) {
 func (s *Server) rows(items []*py.Object, limit int) []Row {
 	var rows []Row
 	seen := map[string]bool{}
-	all := positions()
+	all, _ := places.Default().Places() // (none when they can't be read)
 	for _, it := range items {
 		if id := s.api.id(it); isID(id) && len(rows) < limit && !seen[id] {
 			seen[id] = true
@@ -117,13 +118,15 @@ func (s *Server) rows(items []*py.Object, limit int) []Row {
 	return rows
 }
 
-func (s *Server) row(it, all *py.Object) Row {
+func (s *Server) row(it *py.Object, all map[string]places.Place) Row {
 	r := s.api.row(s, it)
 	r.id, r.library, r.server = s.api.id(it), s.Name, s.Kind
 	r.src = s.Src(r.id)
-	if r.position = remembered(all, r.src); r.position == nil {
-		r.position = resumeAt(r.stoppedAt, float64(r.duration))
+	at, ok := s.remembered(all, r.src)
+	if !ok {
+		at = places.ResumeAt(r.stoppedAt, float64(r.duration))
 	}
+	r.position = at
 	return r
 }
 

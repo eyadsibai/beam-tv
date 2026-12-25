@@ -21,6 +21,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -756,8 +757,8 @@ func TestWhereToGoOn(t *testing.T) {
 	for _, k := range []struct {
 		pos, length float64
 		want        int
-	}{{29.9, 600, 0}, {30, 600, 30}, {539.9, 600, 539}, {540, 600, 0}, {30, 0, 30}} {
-		if got := resumeAt(k.pos, k.length); got != k.want {
+	}{{29.9, 600, 0}, {30, 600, 30}, {569.9, 600, 569}, {570, 600, 0}, {30, 0, 30}} {
+		if got := places.ResumeAt(k.pos, k.length); got != k.want {
 			t.Errorf("%v of %v: %d, want %d", k.pos, k.length, got, k.want)
 		}
 	}
