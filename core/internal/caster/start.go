@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // forget is what was known of the video that was last on, and of a jump to its place. Two things stay:
@@ -178,6 +179,19 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			failed(errors.New("something went wrong in Rimokon; see: rimokon logs"))
 		}
 	}()
+	if was.host == "" { // the client didn't say: it's older, or found no TV; or the queue comes from its file
+		t, err := p.finder.where(a.ctx, was.name)
+		if err != nil {
+			failed(fmt.Errorf("can't find the TV%w", err))
+			return
+		}
+		was = t
+	}
+	// A queued item may start hours after it was added.
+	if remoteReceiver(was.name, was.host) && !forApp(it, was.cast()) {
+		failed(route.ErrMedia)
+		return
+	}
 	// Check a media server again at the instant this queue item is selected.
 	// Use the local copy, never retain a signed URL in the queue or history.
 	if it.Kind == "library" {
@@ -186,14 +200,6 @@ func (p *queuePlayer) ready(a *attempt, was tv, it item) {
 			failed(err)
 			return
 		}
-	}
-	if was.host == "" { // the client didn't say: it's older, or found no TV; or the queue comes from its file
-		t, err := p.finder.where(a.ctx, was.name)
-		if err != nil {
-			failed(fmt.Errorf("can't find the TV%w", err))
-			return
-		}
-		was = t
 	}
 	var link *found
 	if it.Kind == "url" && !forApp(it, was.cast()) {
@@ -326,7 +332,7 @@ func (p *queuePlayer) serve(a *attempt) (err error) {
 	if v.app != "" || v.remote != "" && v.subs == "" {
 		return nil // the TV needs nothing from here
 	}
-	if a.base, a.closeDoor, err = p.server.Open(p.tv.facing, p.tv.addresses); err != nil {
+	if a.base, a.closeDoor, err = p.server.openFor(p.tv.name, p.tv.host, p.tv.facing, p.tv.addresses); err != nil {
 		return err
 	}
 	if v.convert != nil && v.media != nil {
@@ -396,6 +402,10 @@ func (p *queuePlayer) load() bool {
 		p.heard.loaded(p.now())
 		return true
 	case v.app != "": // its YouTube app didn't take it: as any other link, then
+		if remoteReceiver(p.tv.name, p.tv.host) {
+			p.fail(route.ErrMedia)
+			return false
+		}
 		again := *c
 		again.noApp = true
 		p.getReady("Streaming the link instead…", again, int(p.pos.at))

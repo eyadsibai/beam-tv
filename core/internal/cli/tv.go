@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"io"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -459,6 +461,9 @@ func parseClock(s string) (d time.Duration, relative, ok bool) {
 func (c *command) tvCast(args []string) int {
 	if device.About(c.kind).ControlOnly {
 		return c.cantDo("cast media")
+	}
+	if route.Remote(c.drv.Info().Host) && !caster.AppOnly(args) {
+		return c.say(route.ErrMedia)
 	}
 	if len(args) == 0 {
 		return c.usage("usage: " + c.voice().named() + " cast <file|dir|url>...   (see: cast --help)")

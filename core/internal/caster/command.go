@@ -28,6 +28,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 )
@@ -292,6 +293,9 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 		if tv := os.Getenv("BEAM_TV"); err != nil && tv != "" {
 			// With no address it would play on whichever TV the service has now
 			return nil, nil, fmt.Errorf("can't find the address of the TV %s%w", py.Repr(tv), err)
+		}
+		if (cmd == "play" || cmd == "add") && remoteReceiver(name, host) && !allForApp(args, py.Truthy(opts.Get("transcode")), usesCast(tvLine(name))) {
+			return nil, nil, route.ErrMedia
 		}
 		opts.Set("host", host).Set("tv", name)
 		if c.via(name) == "chromecast" {
@@ -652,7 +656,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 		if kind == "" {
 			kind = config.DefaultKind
 		}
-		why = groupRefusal(kind, host)
+		why = groupRefusal(kind, host, route.To(host, known[name].Value("remote")).Remote())
 		if why != "" {
 			skipped = append(skipped, py.NewObject().Set("name", name).Set("kind", kind).Set("why", why))
 			fmt.Fprintf(c.stderr, "cast: skipping %s: %s\n", name, why)
@@ -666,9 +670,11 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 	return members, skipped, nil
 }
 
+const remoteSkip = "it's reached over a remote route"
+
 // groupRefusal is the offline condition that excludes a configured TV from
 // a broadcast, shared by the actual caster and its plan.
-func groupRefusal(kind, host string) string {
+func groupRefusal(kind, host string, remote bool) string {
 	switch {
 	case device.About(kind).ControlOnly:
 		return device.About(kind).Name + " can't take a video"
@@ -676,6 +682,8 @@ func groupRefusal(kind, host string) string {
 		return "it's controlled over HDMI-CEC, which can't take a video"
 	case host == "":
 		return "it has no address in the settings"
+	case remote:
+		return remoteSkip
 	default:
 		return ""
 	}

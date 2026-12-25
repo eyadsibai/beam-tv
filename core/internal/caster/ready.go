@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,6 +107,22 @@ func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
 		}
 	}
 	return &found{l, page}, nil
+}
+
+// AppOnly lets the CLI pass a receiver link through. Only the caster
+// reads stdin, so defer that decision to parse, before it starts a service.
+func AppOnly(args []string) bool {
+	if len(args) > 0 && (args[0] == "play" || args[0] == "add") {
+		args = args[1:]
+	}
+	items, flags, _, _, err := playOptions(args)
+	return err == nil && !flags["--library"] && (flags["--stdin"] || allForApp(items, flags["--transcode"], usesCast(tvLine(""))))
+}
+
+func allForApp(links []string, transcode, cast bool) bool {
+	return len(links) > 0 && !slices.ContainsFunc(links, func(s string) bool {
+		return !IsURL(s) || !forApp(item{Src: s, Kind: "url", Transcode: transcode}, cast)
+	})
 }
 
 // forApp says whether a video is one for a Cast device's YouTube app.

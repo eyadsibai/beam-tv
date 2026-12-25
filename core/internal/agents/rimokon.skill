@@ -51,6 +51,8 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 - On Roku, use `rimokon tv --help` for ECP controls. Use `vol up` or `vol down` for volume and `app` for installed channels. Choose a different TV for casting. If control is blocked, ask the user to check **Control by mobile apps**. Tested on the simulator only.
 - If a Samsung TV has forgotten this computer, ask the user to turn it on, verify its address and run `rimokon -t NAME pair`. They can accept the new prompt. Use `rimokon setup` if its address changed.
 
+For a TV on an owner-approved private route, use `rimokon setup --remote HOST --kind KIND [--name NAME]` only with explicit pairing permission. Prefer direct controls. With `remote = true` or a routed tunnel, serve media and share the screen at home. Never enable a VPN, SSH relay or firewall access for the user.
+
 ## Common requests
 
 | The user says | Run |
