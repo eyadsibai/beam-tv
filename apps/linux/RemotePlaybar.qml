@@ -19,14 +19,15 @@ ColumnLayout {
     textFormat: Text.PlainText
     Layout.fillWidth: true
     elide: Text.ElideRight
+    horizontalAlignment: Text.AlignLeft
     text: {
       var p = remote.playing
       if (!p) return ""
       var glyph = p.state === "paused" ? "󰏤" : (p.state === "buffering" ? "󰑓" : "󰐊")
-      if (p.state === "ad") return glyph + "  " + strings.t("remote.play.ad")
+      if (p.state === "ad") return I18n.marked(glyph, strings.t("remote.play.ad"))
       // No length to draw the bar against (Android TV doesn't say one): where it is
       var at = !(p.duration > 0) && p.position > 0 ? " · " + remote.svc.formatTime(p.position) : ""
-      return glyph + "  " + (p.title || p.app) + (p.channel ? " · " + p.channel : "") + at
+      return I18n.marked(glyph, I18n.apart(p.title || p.app) + (p.channel ? " · " + I18n.apart(p.channel) : "") + at)
     }
     color: remote.foreground
     font.family: remote.fontFamily

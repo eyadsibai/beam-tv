@@ -63,6 +63,11 @@ QtObject {
     return text
   }
 
+  // A name or a message in another script stays in one piece between Arabic words and numbers
+  function apart(text) { return rightToLeft && text ? "\u2068" + text + "\u2069" : text }
+  // A mark before a line that may begin with such a name: it comes first in the window's direction
+  function marked(glyph, text) { return (rightToLeft ? "\u200f" : "") + glyph + "  " + text }
+
   // OMARCHY_LANGUAGE_FILE moves it, as for Omarchy's shell (tests pin a language with it)
   property WatchedFile languageFile: WatchedFile {
     path: Quickshell.env("OMARCHY_LANGUAGE_FILE") || (root.configHome + "/omarchy/language")

@@ -257,8 +257,8 @@ func TestACastShowsInTheRemote(t *testing.T) {
 	s.quit()
 }
 
-// A cast on another TV than the remote's says which, as the phone page does, and its buttons are for
-// that TV: next with this one's name would bring the film here.
+// A cast on another TV than the remote's says which, as the phone page does, and its buttons name
+// that TV.
 func TestACastOnAnotherTVSaysWhich(t *testing.T) {
 	for _, tc := range []struct{ lang, playing, paused, failed string }{
 		{"en", "Casting on den · 2 of 3 · subtitles", "Casting on den · Paused · 2 of 3 · subtitles", "den · The TV can't play this · 2 of 3 · subtitles"},
@@ -285,6 +285,35 @@ func TestACastOnAnotherTVSaysWhich(t *testing.T) {
 			s.sees("remote", "the other TV's name in the Cast tab", func(l looked) bool { return l.text(tc.playing) && slices.Contains(l.Bars, 601) })
 			s.one("testDrag", "remote", "601", "120", "release")
 			requireCalls(t, s.smoke, "beam -t =den cast seek 120")
+			s.quit()
+		})
+	}
+}
+
+// A title stands at the side the window begins at, whatever language it's in: at the right in Arabic,
+// over the line that says how it plays. YouTube's has its mark in the same line, and that comes first.
+func TestATitleStandsWhereTheWindowBegins(t *testing.T) {
+	for lang, right := range map[string]bool{"en": false, "ar": true} {
+		t.Run(lang, func(t *testing.T) {
+			s := strip(t, "LANGUAGE="+lang)
+			at := func(surface, title string) {
+				t.Helper()
+				l := s.sees(surface, title, func(l looked) bool { return l.text(title) })
+				if slices.Contains(l.Rights, title) != right {
+					t.Errorf("%s: %q is at the right: %v", surface, title, !right)
+				}
+			}
+			s.says("tv", `{"playing":{"app":"YouTube","title":"A ferry crosses the sea","channel":"Boats","state":"playing","position":61,"duration":300}}`)
+			video := "󰐊  A ferry crosses the sea · Boats"
+			if right {
+				video = "\u200f󰐊  \u2068A ferry crosses the sea\u2069 · \u2068Boats\u2069"
+			}
+			at("remote", video)
+			s.says("cast", `{"state":"playing",`+boats+`}`)
+			const cast = "Boats"
+			at("remote", cast)
+			at("cast", cast)
+			at("cast", "Harbour") // in the queue
 			s.quit()
 		})
 	}

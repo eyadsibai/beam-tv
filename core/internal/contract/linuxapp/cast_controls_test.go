@@ -19,6 +19,7 @@ import (
 // how many switches and boxes to type in, and the remote's keys and groups of keys.
 type looked struct {
 	Texts, Buttons  []string
+	Rights          []string // the texts that stand at the right
 	Tips            []string // of the buttons, as many: one without words has only that
 	Switches, Boxes int
 	Bars            []float64
@@ -108,7 +109,7 @@ func (s *smoke) withLook() {
         let at = item.mapToItem(null, 0, 0)
         return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y, tip: item.tip || "" }
       }
-      let found = { texts: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [], typing: false }
+      let found = { texts: [], rights: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [], typing: false }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
@@ -117,7 +118,10 @@ func (s *smoke) withLook() {
         else if (item.iconText !== undefined) { found.buttons.push(item.text || ""); found.tips.push(item.tooltipText || "") }
         else if (isKey(item)) found.keys.push(shape(item, children.find(c => c.radius !== undefined)))
         else if (item.radius !== undefined && children.some(row => Array.from(row.children).some(isKey))) found.groups.push(shape(item, item))
-        else if (typeof item.text === "string" && item.font !== undefined) found.texts.push(item.text)
+        else if (typeof item.text === "string" && item.font !== undefined) {
+          found.texts.push(item.text)
+          if (item.effectiveHorizontalAlignment === Text.AlignRight) found.rights.push(item.text)
+        }
       })
       return JSON.stringify(found)
     }
