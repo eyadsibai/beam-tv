@@ -349,7 +349,7 @@ func bindScheduleAction(s *config.Dict, sel schedule.Selection, words []string) 
 		}
 		a.App = app.Label
 	case "message":
-		if sel.Type != "tv" || device.About(kind).NoNetwork || len(arg) == 0 {
+		if about := device.About(kind); sel.Type != "tv" || about.NoNetwork || about.ControlOnly || len(arg) == 0 {
 			return schedule.Action{}, invalid
 		}
 		if arg[0] == "--" {
