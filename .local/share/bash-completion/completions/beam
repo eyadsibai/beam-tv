@@ -227,6 +227,7 @@ _beam() {
       if ((n == 1)); then _beam_reply "$(_beam_tvs)"
       elif ((n == 2)); then _beam_reply_lines "$(compgen -d -- "$_beam_cur")"; fi ;;
     demo) _beam_reply "--help" ;;
+    move) _beam_reply "--off" ;;
     test-screen) _beam_reply "--panel-care" ;;
     message)
       case ${COMP_WORDS[COMP_CWORD-1]} in

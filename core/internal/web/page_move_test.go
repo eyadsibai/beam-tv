@@ -37,13 +37,14 @@ at({ pinned: true }); at({ tvs: [{ id: "living" }] }); at({ tv: {} });
   await moveTo();                       // back on "Move to…"
   $("move").value = "bed_room";
   const first = moveTo();
-  out.push([$("moving").textContent, String($("move").disabled), $("move").value]);
+  out.push([shown()[0], String($("move").disabled), $("move").value]);
   $("move").value = "den"; await moveTo(); // one at a time
   at({ tv: { id: "living", on: false } });
   answer({ data: { said: "It moved." } }); await first;
   $("move").value = "den";
   const second = moveTo(); answer(null); await second;
-  out.push([$("moving").textContent, String($("move").disabled)], said, asked.map((a) => JSON.stringify(a)));
+  show({});
+  out.push([shown()[0], String($("move").disabled)], said, asked.map((a) => JSON.stringify(a)));
   console.log(JSON.stringify(out));
 })();`
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -59,7 +60,8 @@ at({ pinned: true }); at({ tvs: [{ id: "living" }] }); at({ tv: {} });
 	}
 	others := []string{"Move to…", "bed room", "den"}
 	want := [][]string{others, {"Move to…", "living", "bed room"}, nil, others, nil, nil, nil,
-		{"Moving to bed room… living goes on until it plays there.", "true", ""}, others, {"", "false"}, {"It moved."},
+		{"Moving to bed room…", "true", ""}, {"Moving to bed room…", "bed room", "den"}, {"Move to…", "false"},
+		{"living goes on until it plays on bed room", "It moved.", "living goes on until it plays on den"},
 		{`["move",{"from":"living","to":"bed_room"}]`, `["move",{"from":"living","to":"den"}]`}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("\n got %q\nwant %q", got, want)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -45,16 +46,21 @@ func TestRemoteMovesToAnotherTV(t *testing.T) {
 
 	set("living_room", "den", "guest_room")
 	s.call("testAsk")
-	s.sees("remote", "the move's button alone", func(l looked) bool { return slices.Contains(l.Tips, move) && !slices.Contains(l.Buttons, "Move to den") })
+	before := s.sees("remote", "the move's button alone", func(l looked) bool {
+		return slices.Contains(l.Tips, move) && !slices.Contains(l.Buttons, "Move to den")
+	})
 	s.one("testPress", "remote", move)
 	s.sees("remote", "the other TVs", func(l looked) bool {
 		return slices.Contains(l.Buttons, "Move to den") && slices.Contains(l.Buttons, "Move to guest room") && !slices.Contains(l.Buttons, "Move to living room")
 	})
 	s.write("hold-move", "", 0600)
 	s.one("testPress", "remote", "Move to guest room")
-	s.sees("remote", "the move going on", func(l looked) bool {
+	going := s.sees("remote", "the move going on", func(l looked) bool {
 		return l.text("Moving to guest room…") && l.text("living room goes on until it plays there") && !slices.Contains(l.Buttons, "Move to den")
 	})
+	if !reflect.DeepEqual(going.Keys, before.Keys) {
+		t.Errorf("the keys moved from\n%v to\n%v", before.Keys, going.Keys)
+	}
 	requireCalls(t, s.smoke, "beam -t =living_room move =guest_room")
 	if err := os.Remove(filepath.Join(s.home, "hold-move")); err != nil {
 		t.Fatal(err)

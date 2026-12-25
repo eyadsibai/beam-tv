@@ -177,6 +177,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam help conf", "config")
 	matches(t, c, "beam dem", "demo")
 	matches(t, c, "beam demo --h", "--help")
+	matches(t, c, "beam mov", "move")
+	matches(t, c, "beam move --o", "--off")
 	matches(t, c, "beam -t office help confi", "config")
 	matches(t, c, "beam help test-sc", "test-screen")
 	matches(t, c, "beam pre", "present")

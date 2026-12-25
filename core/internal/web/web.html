@@ -99,7 +99,7 @@ header{display:flex;align-items:center;gap:12px}
 .row:has(button:nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(4,minmax(0,1fr))}
 .group{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .apps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.pick select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--key);border:0;border-radius:24px;padding:0 18px;min-height:52px}
+.pick select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--key);border:0;border-inline-end:16px solid var(--key);border-radius:24px;padding:0 0 0 18px;min-height:52px}
 .type{display:flex}
 .type input{flex:1;min-width:0;font:inherit;font-size:16px;color:var(--ink);background:var(--key);border:0;
   border-radius:24px;padding:0 18px;min-height:52px;user-select:text;-webkit-user-select:text}
@@ -179,7 +179,6 @@ header{display:flex;align-items:center;gap:12px}
 
   <section class="group pick" id="move-card" hidden>
     <select id="move" aria-label="Move to another TV"></select>
-    <p class="muted" id="moving" role="status" dir="auto"></p>
   </section>
 
   <section class="ring" id="ring" aria-label="Remote">
@@ -444,26 +443,30 @@ function showCast(c) {
 // ---- end of the cast
 
 // ---- moving to another TV: the TV that's shown goes on until the other one plays
-let moving = false;
+let moving = "";  // the TV it's going to: said in the list, so that the keys below stay where they are
 const plain = (name) => name.replace(/_/g, " ");
 function showMove(s) {
   const tv = s.tv || {}, casting = ["playing", "paused"].includes(s.cast?.state);
   const others = demo || s.pinned || !tv.id ? [] : (s.tvs || []).filter((t) => t.id !== tv.id);
   $("move-card").hidden = !moving && (!others.length || tv.on === false && !casting);
-  rebuild("move", ["", ...others.map((t) => t.id)], (id) => id, (id) => el("option", { value: id }, id ? plain(id) : "Move to…"));
+  const first = moving ? `Moving to ${plain(moving)}…` : "Move to…";
+  rebuild("move", ["", ...others.map((t) => t.id)], (id) => id || first, (id) => el("option", { value: id }, id ? plain(id) : first));
 }
 async function moveTo() {
   const to = $("move").value, from = state?.tv?.id;
   $("move").value = "";
   if (!to || !from || moving) return;
-  moving = $("move").disabled = true;
-  $("moving").textContent = `Moving to ${plain(to)}… ${plain(from)} goes on until it plays there.`;
+  moving = to;
+  $("move").disabled = true;
+  showMove(state);
+  toast(`${plain(from)} goes on until it plays on ${plain(to)}`);
   try {
     const j = await act("move", { from, to });
     if (j) toast(j.data.said, 10000);
   } finally {
-    moving = $("move").disabled = false;
-    $("moving").textContent = "";
+    moving = "";
+    $("move").disabled = false;
+    if (state) showMove(state);
   }
 }
 // ---- end of moving
