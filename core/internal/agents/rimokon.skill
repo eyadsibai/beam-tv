@@ -53,6 +53,8 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 
 For a TV on an owner-approved private route, use `rimokon setup --remote HOST --kind KIND [--name NAME]` only with explicit pairing permission. Prefer direct controls. With `remote = true` or a routed tunnel, serve media and share the screen at home. Never enable a VPN, SSH relay or firewall access for the user.
 
+Preview a saved scene with `rimokon -t =NAME activity SCENE --plan`. Start it with `rimokon -t =NAME activity SCENE`. On request, `activity stop` puts back settings that still match and leaves power alone. Use `activity stop --keep` to leave the room as it is. Check `activity status` after an interruption. Ask before forgetting a record. Never retry a step whose reply was lost.
+
 ## Common requests
 
 | The user says | Run |

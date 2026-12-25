@@ -131,10 +131,13 @@ func (m *member) lookStart(l looked, settled bool) {
 func (m *member) firstPlays(l looked, at float64, known bool) {
 	g := m.g
 	var from time.Time // when it said PLAYING, its clock standing at 0:00 since (#636)
-	said, waits := "", m.asked.pending > 0
+	said, waits, jumps := "", m.asked.pending > 0, false
 	if waits && m.takesHeldJump() {
-		m.heard.clock.from = m.asked.pending - m.on.offset // as for a jump
-		m.doubts()
+		jumps = true
+		m.jumped(m.asked.pending)
+		m.do(func() { // its old place is its start, not the place it was to be
+			m.pos.taken = taken{}.takes(m.asked.pending, m.on.offset, m.on.offset, g.now())
+		})
 	} else {
 		if waits { // it plays on from its start, and is believed (#782)
 			to := clock(m.asked.pending)
@@ -165,7 +168,7 @@ func (m *member) firstPlays(l looked, at float64, known bool) {
 	m.asked.pending, m.asked.owes = 0, true // and it may have been paused since
 	if !from.IsZero() {
 		m.do(func() { m.pos.seen, m.pos.stand = from, from }) // it plays from when it said so
-	} else {
+	} else if !jumps {
 		m.moved(m.pos.at)
 	}
 	m.set("playing", said)
