@@ -201,13 +201,13 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
 .pick input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
 .pick input:focus-visible+span {outline:3px solid var(--ink);outline-offset:4px}
 .tbl {position:relative;overflow:auto;max-height:44rem;margin-bottom:48px;scrollbar-color:var(--ink) var(--bg)}
-table {border-spacing:0;width:100%;min-width:76rem;table-layout:fixed;font-size:16px;line-height:1.4}
+table {border-spacing:0;width:100%;min-width:80rem;table-layout:fixed;font-size:16px;line-height:1.4}
 th,td {border-bottom:3px solid var(--line);padding:15px 14px 15px 0;text-align:start;vertical-align:baseline;overflow-wrap:anywhere;background:var(--bg)}
 th {font-weight:800}
 thead th {position:sticky;top:0;z-index:2;border-color:var(--ink);font-size:17px}
-tr>:first-child {width:19%;position:sticky;left:0;z-index:1}
+tr>:first-child {width:17%;position:sticky;left:0;z-index:1}
 thead tr th:first-child {z-index:3}
-tr>:last-child {width:19%}
+tr>:last-child {width:16%}
 table small {display:block;color:var(--soft);font-size:15px;font-weight:500}
 .y {font-weight:800}
 .y::before,.p::before,.n::before {content:"";display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:8px;box-shadow:inset 0 0 0 3px var(--ink);vertical-align:-1px}
@@ -215,12 +215,13 @@ table small {display:block;color:var(--soft);font-size:15px;font-weight:500}
 .p::before {background:linear-gradient(90deg,var(--ink) 50%,#0000 50%)}
 .n {color:var(--soft)}
 .n::before {box-shadow:inset 0 0 0 3px var(--line)}
-.compat:has(#tv-lg:checked) :is(.ss,.atv,.cc,.dlna,.cec),
-.compat:has(#tv-ss:checked) :is(.lg,.atv,.cc,.dlna,.cec),
-.compat:has(#tv-atv:checked) :is(.lg,.ss,.cc,.dlna,.cec),
-.compat:has(#tv-cc:checked) :is(.lg,.ss,.atv,.dlna,.cec),
-.compat:has(#tv-dlna:checked) :is(.lg,.ss,.atv,.cc,.cec),
-.compat:has(#tv-cec:checked) :is(.lg,.ss,.atv,.cc,.dlna) {display:none}
+.compat:has(#tv-lg:checked) :is(.ss,.atv,.rk,.cc,.dlna,.cec),
+.compat:has(#tv-ss:checked) :is(.lg,.atv,.rk,.cc,.dlna,.cec),
+.compat:has(#tv-atv:checked) :is(.lg,.ss,.rk,.cc,.dlna,.cec),
+.compat:has(#tv-rk:checked) :is(.lg,.ss,.atv,.cc,.dlna,.cec),
+.compat:has(#tv-cc:checked) :is(.lg,.ss,.atv,.rk,.dlna,.cec),
+.compat:has(#tv-dlna:checked) :is(.lg,.ss,.atv,.rk,.cc,.cec),
+.compat:has(#tv-cec:checked) :is(.lg,.ss,.atv,.rk,.cc,.dlna) {display:none}
 .compat:has(.pick input:not(#tv-all):checked) table {min-width:0;font-size:17px}
 .compat:has(.pick input:not(#tv-all):checked) .tbl {max-height:none}
 .compat:has(.pick input:not(#tv-all):checked) tr>:first-child {width:42%}
@@ -306,6 +307,44 @@ footer {padding-block:var(--band) 56px}
   tr>:first-child {width:8.6rem}
   .compat:has(.pick input:not(#tv-all):checked) table {font-size:15px}
   .compat:has(.pick input:not(#tv-all):checked) :is(tr>:first-child) {width:38%}
+}
+/* A page for one kind of TV (site/tv, made by core/internal/tvpages). Its keys are the ones this TV has:
+   a solid key works, a half one partly, and a ring is a key it lacks. The table's dots say the same */
+.kind h1 {font-size:clamp(46px,6.2vw,88px);text-wrap:balance}
+.kind h2 {font-size:clamp(32px,3.4vw,48px);margin-bottom:28px}
+.first .wrap {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px clamp(32px,6vw,96px);align-items:center}
+.kind>.first {padding-top:clamp(40px,5vw,72px)!important}
+.which p {margin-top:20px;font-size:20px;line-height:1.5;max-width:32em}
+.padkeys {list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px 10px;text-align:center;font-size:16px;font-weight:800;line-height:1.25}
+.cap {width:clamp(58px,6.4vw,84px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;margin:0 auto 10px;background:var(--strong);color:var(--on-strong)}
+.cap .i {width:44%;height:44%;stroke-width:2.4}
+.a-p .cap {background:linear-gradient(90deg,var(--strong) 50%,var(--key) 50%)}
+.a-p .cap .i {color:var(--ink);background:var(--key);border-radius:50%;width:58%;height:58%;padding:7%}
+.a-n {color:var(--soft);font-weight:500}
+.a-n .cap {background:none;color:var(--soft);box-shadow:inset 0 0 0 3px var(--line)}
+.legend {display:flex;justify-content:center;gap:28px;margin-top:30px;font-size:16px}
+.settings>div {padding-block:18px;border-top:3px solid var(--line)}
+.settings>div:last-child {border-bottom:3px solid var(--line)}
+.settings dt {font-size:20px;line-height:1.3;margin-bottom:6px}
+.kind .pairing ol {margin-top:0}
+.does>div {display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:4px clamp(24px,4vw,64px);padding-block:16px;border-top:3px solid var(--line);align-items:baseline}
+.does dt {font-size:19px;line-height:1.35}
+.kind #cant {margin:56px 0 20px}
+#wrong~h3 {font-size:22px;letter-spacing:-.01em;line-height:1.25;margin:30px 0 8px}
+.tell {background:var(--key);border-radius:34px;padding:clamp(24px,3vw,40px)}
+.tell h3 {margin:28px 0 10px}
+.kinds a {font-size:clamp(20px,2vw,28px);letter-spacing:-.02em}
+.kinds {gap:8px 34px}
+.pages {display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0;margin:20px 0 48px}
+.pages a {display:block;font-size:17px;line-height:1.2;padding:14px 22px;border-radius:26px;background:var(--key);text-decoration:none}
+.pages a:hover {background:var(--pad);box-shadow:inset 0 0 0 3px var(--ink)}
+.pages a:focus-visible {border-radius:26px}
+@media (max-width:900px) {.first .wrap {grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px) {
+  .which p {font-size:18px}
+  .padkeys {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cap {width:68px}
+  .does>div {grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after {transition:none!important;animation:none!important}
