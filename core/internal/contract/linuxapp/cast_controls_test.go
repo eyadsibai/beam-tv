@@ -34,6 +34,12 @@ type controls struct {
 
 func newControls(t *testing.T, env ...string) *controls {
 	t.Helper()
+	return newControlsWith(t, func(cast string) string { return cast }, env...)
+}
+
+// newControlsWith has another caster.
+func newControlsWith(t *testing.T, change func(cast string) string, env ...string) *controls {
+	t.Helper()
 	s := &controls{newSmoke(t), map[string]int{}}
 	s.copyApp()
 	says := func(who string) string {
@@ -46,7 +52,7 @@ func newControls(t *testing.T, env ...string) *controls {
 		}
 		return strings.Replace(text, old, with, 1)
 	}
-	s.write("bin/cast", replace(fakeCast, `echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600`, says("cast")), 0755)
+	s.write("bin/cast", change(replace(fakeCast, `echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600`, says("cast"))), 0755)
 	const volume = `    if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi` + "\n"
 	s.write("bin/beam", replace(fakeBeam, volume, volume+"    { "+says("tv")+"; } &\n"), 0755)
 	s.withLook()
@@ -82,6 +88,7 @@ func (s *smoke) withLook() {
       return all
     }
     function testLook(surface: string): string {
+      let name = item => item.text || (item.tooltipText ? "tip: " + item.tooltipText : "") // a button without words goes by its tooltip
       let isKey = function(item) { return item.glyph !== undefined && item.keyName !== undefined && item.size !== undefined }
       let shape = function(item, round) { return { width: item.width, height: item.height, radius: round.radius } }
       let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
@@ -90,15 +97,22 @@ func (s *smoke) withLook() {
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
         else if (item.checked !== undefined && item.toggled !== undefined) found.switches++
         else if (item.placeholderText !== undefined) found.boxes++
-        else if (item.iconText !== undefined) found.buttons.push(item.text || "")
+        else if (item.iconText !== undefined) found.buttons.push(name(item))
         else if (isKey(item)) found.keys.push(shape(item, children.find(c => c.radius !== undefined)))
         else if (item.radius !== undefined && children.some(row => Array.from(row.children).some(isKey))) found.groups.push(shape(item, item))
         else if (typeof item.text === "string" && item.font !== undefined) found.texts.push(item.text)
       })
       return JSON.stringify(found)
     }
+    // Out of the box to type in, so that the list has the cursor
+    function testLeaveBox(surface: string): int {
+      let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)
+      boxes.forEach(item => item.focus = false)
+      return boxes.length
+    }
     function testPress(surface: string, words: string): int {
-      let named = testAll(surface).filter(item => item.iconText !== undefined && item.text === words)
+      let name = item => item.text || (item.tooltipText ? "tip: " + item.tooltipText : "")
+      let named = testAll(surface).filter(item => item.iconText !== undefined && name(item) === words)
       named.forEach(item => item.clicked())
       return named.length
     }
@@ -349,6 +363,57 @@ func TestSeekBarsTimeFollowsTheVideoAgain(t *testing.T) {
 			}
 			s.says(c.who, c.at(302))
 			shows("where the video goes on", "5:02")
+			s.quit()
+		})
+	}
+}
+
+// A video that would go on from a place can be started over instead (#681); one that wouldn't has no
+// such button.
+func TestAVideoCanBeStartedOver(t *testing.T) {
+	en := appWords(t, "en")
+	word := func(key string) string { return "tip: " + en["cast.tip."+key].(string) }
+	resume := strings.Replace(word("resumeAt"), "%1", "41:10", 1)
+	for _, c := range []struct {
+		position int
+		has, not []string
+		press    string
+		asked    string
+	}{
+		{0, []string{word("play")}, []string{resume, word("playFromStart")}, word("play"), "cast play --stdin"},
+		{2470, []string{resume, word("playFromStart")}, []string{word("play")}, resume, "cast play --stdin"},
+		{2470, []string{resume, word("playFromStart")}, []string{word("play")}, word("playFromStart"), "cast play --from-start --stdin"},
+	} {
+		t.Run(fmt.Sprint(c.position, " ", c.press), func(t *testing.T) {
+			s := newControlsWith(t, func(cast string) string {
+				const videos = `"size":1048576,"mtime":0}]`
+				if strings.Count(cast, videos) != 1 {
+					t.Fatal("not one list of videos")
+				}
+				return strings.Replace(cast, videos, fmt.Sprintf(`"size":1048576,"mtime":0,"position":%d,"duration":5525}]`, c.position), 1)
+			})
+			s.sees("cast", "the video", func(l looked) bool { return l.text("Holiday") })
+			s.one("testLeaveBox", "cast")
+			l := s.sees("cast", "the video's buttons", func(l looked) bool { return slices.Contains(l.Buttons, c.has[0]) })
+			for _, b := range c.has {
+				if !slices.Contains(l.Buttons, b) {
+					t.Errorf("no button %q; it has %q", b, l.Buttons)
+				}
+			}
+			for _, b := range c.not {
+				if slices.Contains(l.Buttons, b) {
+					t.Errorf("it has the button %q", b)
+				}
+			}
+			if strings.Contains(s.calls(), "cast play") {
+				t.Error("looking played it")
+			}
+			s.one("testPress", "cast", c.press)
+			for end := time.Now().Add(20 * time.Second); !strings.Contains(s.calls(), c.asked); time.Sleep(50 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("it didn't ask for %q: %s", c.asked, s.calls())
+				}
+			}
 			s.quit()
 		})
 	}
