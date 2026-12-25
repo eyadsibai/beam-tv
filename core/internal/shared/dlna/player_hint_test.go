@@ -28,9 +28,9 @@ type rendererFixture struct {
 	player                          *simkit.Player
 	first, second                   string
 	moved, changed, noService, hang atomic.Bool
-	down                            atomic.Bool  // the first can't be read yet
-	downs                           atomic.Int32 // reads of it meanwhile
-	deaf                            atomic.Int32 // searches it won't answer
+	down                            atomic.Bool                  // the first can't be read yet
+	downs                           atomic.Int32                 // reads of it meanwhile
+	asked                           atomic.Pointer[atomic.Int32] // Insist's: answers only from the second request on
 	reads, wrong                    atomic.Int32
 	started, stopped                chan struct{}
 }
@@ -113,7 +113,8 @@ func rendererWithFirewall(t *testing.T) *rendererFixture {
 	}
 	r.first, r.second = server(true), server(false)
 	r.ssdp.AllowAnswer = func(a simkit.SSDPAnswer) bool {
-		return strings.HasPrefix(a.Location, r.second) == r.moved.Load() && r.deaf.Add(-1) < 0
+		asked := r.asked.Load()
+		return strings.HasPrefix(a.Location, r.second) == r.moved.Load() && (asked == nil || asked.Load() > 1)
 	}
 	answer := func(base string) simkit.SSDPAnswer {
 		return simkit.SSDPAnswer{ST: AVT, Location: base + "/description.xml", USN: "uuid:fixture"}

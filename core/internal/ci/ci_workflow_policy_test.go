@@ -184,7 +184,7 @@ func TestCIWorkflowSchedulingPolicy(t *testing.T) {
 		const unpack = `tar -xJf "$archive" -C "$RUNNER_TEMP" shellcheck-v0.11.0/shellcheck`
 		const binary = `"$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck"`
 		proofLines(t, shellcheck, `archive="$RUNNER_TEMP/shellcheck-v0.11.0.linux.x86_64.tar.xz"`, fetch, verify, unpack,
-			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/release-files.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh`)
+			binary+` scripts/tv-emulator tests/e2e/run scripts/distro-check install.sh packaging/install-shared.sh packaging/aur/install-files.sh packaging/aur/check-files.sh packaging/aur/check-upgrade.sh packaging/aur/check-arm64.sh .local/share/bash-completion/completions/beam tests/own-network.sh .github/ci-plan.sh .github/release-files.sh .github/apt-install.sh .github/apt-media-cache-key.sh .github/linux-check.sh`)
 		if strings.Index(shellcheck, fetch) >= strings.Index(shellcheck, verify) || strings.Index(shellcheck, verify) >= strings.Index(shellcheck, unpack) || strings.Index(shellcheck, unpack) >= strings.Index(shellcheck, binary) {
 			t.Error("native ShellCheck must verify the pinned archive before unpacking and running it")
 		}
