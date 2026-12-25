@@ -47,7 +47,7 @@ func (p Playback) Control(ctx context.Context, action string) error {
 
 func localControl(ctx context.Context, cmd string, opts *py.Object) (*py.Object, error) {
 	dir, err := runtime.Find("cast")
-	if err != nil || ctx.Err() != nil {
+	if err != nil || dir == "" || ctx.Err() != nil { // "" is no folder yet, and not this one
 		return nil, noPlayback
 	}
 	deadline := time.Now().Add(time.Second)

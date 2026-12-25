@@ -195,3 +195,15 @@ func TestMQTTStopIsForTheFilmThatWasShown(t *testing.T) {
 		t.Errorf("told the caster %q, not to stop the film shown", got)
 	}
 }
+
+// With no runtime folder there's no caster, whatever is called control.sock in the folder that
+// this runs from.
+func TestMQTTNeverTalksToASocketInTheCurrentFolder(t *testing.T) {
+	sandbox(t, "[tv.den]\nkind='lg'\nhost='127.0.0.1'\n")
+	t.Chdir(t.TempDir())
+	casting(t, "control.sock").set("not-ours", nil)
+	d := exported(t, mqtt.Export{Kind: "tv", Name: "den"})[0].Device
+	if got := d.Observe(t.Context()); got["cast"] != "" {
+		t.Error("a stranger's socket was asked:", got)
+	}
+}
