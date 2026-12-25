@@ -11,7 +11,7 @@ if [[ ! $repetitions =~ ^([1-9]|10)$ ]]; then
 fi
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
-swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Tests/ShellTests/main.swift
+swiftc -o "$out/shelltests" Sources/Beam/Shell.swift Sources/Beam/Pin.swift Sources/Beam/ActionError.swift Sources/Beam/SpeakerOutput.swift Sources/Beam/ComingUp.swift Tests/ShellTests/main.swift
 # A deliberately stalled case must fail with its own name before the full
 # suite runs. Native Swift CI exercises the watchdog itself on every run.
 witness_status=0
@@ -35,3 +35,5 @@ swiftc -o "$out/caststatetests" Sources/Beam/CastState.swift Tests/CastStateTest
 # The native Swift remote receives volume/mute updates from a sealed LG simulator.
 RIMOKON_MAC_SWIFT_VOLUME=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacPipeVolumeSimulator$' -v ./internal/contract/frontend
 RIMOKON_MAC_SWIFT_HOLD=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacAndroidHoldSimulator$' -v ./internal/contract/androidtv
+# What the app does: its Store, panel and remote window, with a rimokon that writes down its commands.
+RIMOKON_MAC_SWIFT_APP=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacApp$' -v ./internal/contract/frontend
