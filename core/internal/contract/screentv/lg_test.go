@@ -251,14 +251,17 @@ func TestLG_OffWithAnAppTheTVWontOpen(t *testing.T) {
 }
 
 func TestLG_OffWhileItWaitsForMoonlight(t *testing.T) {
-	// The desktop's part is done by then, so off doesn't wait; the on ends without a word
+	// The desktop's part is done by then, so off doesn't wait. The on ends without a word
+	// of its own: only, when the off takes over two seconds, that it waits for it
 	h, tv := newLG(t)
 	h.paired()
 	tv.sim.Set(to{"power": "off"})
 	p := h.With("BEAM_TEST_SCREEN_PACE=1").Program("tv-screen", "on") // it waits 35 s for the TV
 	h.startedUntil(extended+waiting, p)
 	h.ok(off, "", "off")
-	p.Wait().Want(0, extended+waiting, "")
+	r := p.Wait()
+	r.Err = desktop.InItsTurn(r.Err)
+	r.Want(0, extended+waiting, "")
 	if tv.showing() == lgMoonlight { // nothing is left open on the TV
 		t.Error("Moonlight is left open on the TV")
 	}
