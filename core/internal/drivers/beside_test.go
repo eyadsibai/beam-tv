@@ -21,7 +21,9 @@ func TestFilesBesideAKey(t *testing.T) {
 	}
 	for _, kind := range []string{"lg", "samsung", "androidtv"} {
 		t.Run(kind, func(t *testing.T) {
-			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			for _, dir := range []string{"HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"} {
+				t.Setenv(dir, t.TempDir())
+			}
 			must(t, device.TVSetup().AddTV("den", kind, host))
 			key := device.About(kind).Key
 			beside, write := note(kind, key)
