@@ -248,7 +248,7 @@ func (m *member) hold() error {
 // begin hands the TV the video, once there's a TV and a video.
 func (m *member) begin() error {
 	g := m.g
-	if g.video != "" && !m.cast() && (m.kind == "lg" || m.kind == "samsung") {
+	if g.video != "" && !m.cast() && device.About(m.kind).YouTube {
 		m.note("Opening YouTube…")
 		if err := m.hold(); err != nil {
 			return err

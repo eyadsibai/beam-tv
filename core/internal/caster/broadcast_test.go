@@ -2162,3 +2162,30 @@ func TestABroadcastGoesOnThroughAResumesGrace(t *testing.T) {
 		}
 	}
 }
+
+// An Android TV without Google Cast opens the link in its own YouTube app, as an LG or a Samsung does (#861).
+// One with it goes that way, and a TV with no such app is cast to.
+func TestAnAndroidTVsOwnYouTubeAppInABroadcast(t *testing.T) {
+	const link = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+	w, to := newWall(t, "den androidtv", "cast androidtv cast", "old dlna")
+	w.prep.visit = nowhere
+	w.prep.resolve = func(context.Context, string, *Encoder) (*Link, error) {
+		return &Link{Title: "A song", Info: Info{Streams: []Stream{}}}, nil
+	}
+	w.do("play", to, link)
+	w.states("den playing", "cast playing", "old playing")
+	if mode := text(w.row("den").Get("mode")); mode != "tvapp" {
+		t.Errorf("den is played to by %q", mode)
+	}
+	if h := w.last("cast"); h.app != "dQw4w9WgXcQ" {
+		t.Errorf("cast was given %+v", h)
+	}
+	if h := w.last("old"); h.url == "" {
+		t.Errorf("old was given %+v", h)
+	}
+	w.do("stop", nil)
+	w.put(func() { slices.Sort(w.ran) })
+	if want := []string{"den|tv stop|", "den|tv youtube --stdin|" + link + "\n"}; !slices.Equal(w.ran, want) {
+		t.Errorf("%q", w.ran)
+	}
+}
