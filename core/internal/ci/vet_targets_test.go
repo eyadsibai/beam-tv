@@ -22,7 +22,8 @@ func TestGoJobVetsLinuxAndDarwin(t *testing.T) {
 	var linux, darwin bool
 	for _, line := range strings.Split(step, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "if:") || strings.HasPrefix(line, "continue-on-error:") {
+		// One of the job's shards, which always runs (TestLinuxCasterContractMatrices)
+		if line != "if: matrix.shard == 'rest'" && strings.HasPrefix(line, "if:") || strings.HasPrefix(line, "continue-on-error:") {
 			t.Errorf("both vet targets must run and fail the job without exceptions: %s", line)
 		}
 		switch line {

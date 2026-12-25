@@ -105,6 +105,7 @@ func (h *Home) start(what string, argv []string, on files) *Process {
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	h.runs.add(p)
 	h.t.Cleanup(p.stop)
 	return p
 }
@@ -304,4 +305,29 @@ func (o *output) String() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.b.String()
+}
+
+// runs are the programs started in a home, for what a wait that ends in vain says.
+type runs struct {
+	mu  sync.Mutex
+	all []*Process
+}
+
+func (r *runs) add(p *Process) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.all = append(r.all, p)
+}
+
+// said is what those still running have written so far.
+func (r *runs) said() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var said strings.Builder
+	for _, p := range r.all {
+		if !p.hasEnded() {
+			fmt.Fprintf(&said, "\n%s still runs, after %v; stdout %q, stderr %q", p.what, time.Since(p.began).Round(time.Millisecond), p.Out(), p.Err())
+		}
+	}
+	return said.String()
 }
