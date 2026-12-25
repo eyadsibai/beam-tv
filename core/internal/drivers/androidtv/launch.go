@@ -11,6 +11,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
@@ -199,6 +200,9 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 
 // wakePacket sends the TV at h, which doesn't answer, a Wake-on-LAN packet.
 func (d *Driver) wakePacket(h string) (string, error) {
+	if route.Remote(h) {
+		return "", route.ErrWake
+	}
 	if d.elsewhere() {
 		return "", device.Errorf(device.ErrCantDo, fmt.Sprintf("the TV at %s doesn't answer, and Wake-on-LAN needs "+
 			"its MAC address, which is only saved for the configured TV (ANDROIDTV_HOST points elsewhere)", h))

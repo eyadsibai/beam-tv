@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
+
+	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
 // The settings are plain values (strict.go): every line blank, a comment, or one plain
@@ -114,4 +117,174 @@ func Describe(err error) string {
 			1+bytes.Count(e.data[:start], []byte("\n")))
 	}
 	return err.Error()
+}
+
+// ParseSettings reads KEY=value lines as the shell reads them (quotes, export, $VAR),
+// skipping comments and lines that don't parse.
+func ParseSettings(text string) *Dict {
+	out := NewDict()
+	for _, line := range py.SplitLines(text) {
+		key, value, ok := assignment([]rune(line))
+		if !ok {
+			continue
+		}
+		words, err := shellWords(value)
+		if err != nil {
+			continue
+		}
+		out.Set(key, strings.Join(words, " "))
+	}
+	return out
+}
+
+// assignment matches `\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`.
+func assignment(line []rune) (key string, value []rune, ok bool) {
+	i := 0
+	for i < len(line) && py.IsSpace(line[i]) {
+		i++
+	}
+	if j := i + 6; j < len(line) && string(line[i:j]) == "export" && py.IsSpace(line[j]) {
+		for j < len(line) && py.IsSpace(line[j]) {
+			j++
+		}
+		if key, value, ok = name(line, j); ok {
+			return
+		}
+	}
+	return name(line, i)
+}
+
+func name(line []rune, i int) (string, []rune, bool) {
+	start := i
+	for i < len(line) && (line[i] == '_' || line[i] < 0x80 && (isAlpha(byte(line[i])) || i > start && line[i] >= '0' && line[i] <= '9')) {
+		i++
+	}
+	if i == start || i >= len(line) || line[i] != '=' {
+		return "", nil, false
+	}
+	return string(line[start:i]), line[i+1:], true
+}
+
+func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+var errUnclosed = errors.New("no closing quotation")
+
+// shellWords splits a value the way bash reads it: '...' is literal, "..." and bare words
+// expand $VAR, backslashes escape, # at the start of a word starts a comment.
+func shellWords(text []rune) ([]string, error) { return shellWordsWith(text, os.Getenv) }
+
+// shellWordsWith is shellWords with the variables' values from get.
+func shellWordsWith(text []rune, get func(string) string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var lit []rune // characters waiting to be expanded (bare or in double quotes)
+	started := false
+	flush := func() {
+		if len(lit) > 0 {
+			word.WriteString(expand(string(lit), get))
+			lit = lit[:0]
+		}
+	}
+	n := len(text)
+	for i := 0; i < n; {
+		c := text[i]
+		switch {
+		case c == ' ' || c == '\t':
+			if started {
+				flush()
+				words = append(words, word.String())
+				word.Reset()
+				started = false
+			}
+			i++
+		case c == '#' && !started:
+			i = n
+		case c == '\'':
+			end := -1
+			for j := i + 1; j < n; j++ {
+				if text[j] == '\'' {
+					end = j
+					break
+				}
+			}
+			if end < 0 {
+				return nil, errUnclosed
+			}
+			flush()
+			word.WriteString(string(text[i+1 : end]))
+			started, i = true, end+1
+		case c == '"':
+			flush() // the quotes end a variable name: "$HOME"x is $HOME then x
+			i++
+			for {
+				if i >= n {
+					return nil, errUnclosed
+				}
+				c = text[i]
+				if c == '"' {
+					flush()
+					i++
+					break
+				}
+				if c == '\\' && i+1 < n && strings.ContainsRune("\"\\$`", text[i+1]) {
+					flush()
+					word.WriteRune(text[i+1])
+					i += 2
+				} else {
+					lit = append(lit, c)
+					i++
+				}
+			}
+			started = true
+		case c == '\\':
+			if i+1 < n {
+				flush()
+				word.WriteRune(text[i+1])
+			}
+			started, i = true, i+2
+		default:
+			lit = append(lit, c)
+			started, i = true, i+1
+		}
+	}
+	if started {
+		flush()
+		words = append(words, word.String())
+	}
+	return words, nil
+}
+
+// expand replaces $VAR and ${VAR} with get's value (unset is empty).
+func expand(text string, get func(string) string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] != '$' {
+			b.WriteByte(text[i])
+			i++
+			continue
+		}
+		if i+1 < len(text) && text[i+1] == '{' {
+			if n := identLen(text[i+2:]); n > 0 && i+2+n < len(text) && text[i+2+n] == '}' {
+				b.WriteString(get(text[i+2 : i+2+n]))
+				i += n + 3
+				continue
+			}
+		}
+		if n := identLen(text[i+1:]); n > 0 {
+			b.WriteString(get(text[i+1 : i+1+n]))
+			i += n + 1
+			continue
+		}
+		b.WriteByte('$')
+		i++
+	}
+	return b.String()
+}
+
+func identLen(s string) int {
+	i := 0
+	for i < len(s) && (s[i] == '_' || isAlpha(s[i]) || i > 0 && s[i] >= '0' && s[i] <= '9') {
+		i++
+	}
+	return i
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
 )
 
@@ -116,6 +117,9 @@ var play = (*dlna.Player).Play
 // TV stops or a signal stops it. A signal before the cast starts ends the process as the
 // signal would (dieBySignal).
 func cast(ctx context.Context, host, path, subs string, port int) error {
+	if route.Remote(host) {
+		return route.ErrMedia
+	}
 	if !isFile(path) {
 		return errors.New("no such file: " + path)
 	}

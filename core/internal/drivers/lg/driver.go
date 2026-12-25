@@ -22,7 +22,7 @@ import (
 )
 
 func init() {
-	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true,
+	device.Register("lg", device.Kind{New: New, PairWords: pairWords, Searched: true, WakeOnLAN: true, Activities: true,
 		Ports: []int{3001, 3000}, LatePlayer: true,
 		Name: "LG webOS", SetupWords: "LG webOS: full control", Key: clientKey, Moonlight: moonlightID,
 		Remote: true, MediaKeys: true, OpensApps: true, ListsApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
@@ -325,6 +325,15 @@ func volumeStateOf(v *py.Object) (device.Volume, bool, error) {
 	}
 	_, muteKnown := muted.(bool)
 	return vol, muteKnown, nil
+}
+
+// ObservedMute distinguishes a missing answer from a confirmed unmute.
+func (s *session) ObservedMute(ctx context.Context) (bool, error) {
+	v, answered, err := s.volumeState(ctx, 4*time.Second)
+	if err == nil && !answered {
+		return false, errors.New("the TV did not report mute")
+	}
+	return v.Muted, err
 }
 
 // SetVolume sets the level, or steps it up or down one.

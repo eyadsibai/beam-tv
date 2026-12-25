@@ -1013,26 +1013,12 @@ FloatingWindow {
         }
 
         // ---- more than one TV or speaker: ask for another. It asks first, as a command does ----
-        Flow {
+        TvMenu {
+          remote: win
           visible: win.svc.devices.length > 1
           Layout.fillWidth: true
           Layout.maximumWidth: card.most
           Layout.alignment: Qt.AlignHCenter
-          spacing: Style.space(4)
-          Repeater {
-            model: win.svc.devices
-            Button {
-              required property var modelData
-              text: modelData.label
-              iconText: modelData.type === "speaker" ? "󰓃" : win.svc.speakers.length > 0 ? "󰔂" : ""
-              tooltipText: modelData.about
-              selected: modelData.current
-              bordered: true
-              foreground: win.foreground
-              fontFamily: win.fontFamily
-              onClicked: { win.leaveTextBox(); if (modelData.current) win.svc.dropSwitch(); else win.svc.askSwitch("", "remote", modelData.id, modelData.type === "speaker") }
-            }
-          }
         }
 
         // ---- asked to move to another TV: until answered, it stays on this one ----

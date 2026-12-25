@@ -124,6 +124,8 @@ func encoderWorks(ctx context.Context, args ...string) bool {
 // Conversion is how ffmpeg turns media into a stream its TV plays.
 type Conversion struct {
 	Inputs   []string // a file, or a link's picture and perhaps its sound, at the relay's addresses
+	From     []string // what comes before an input that's neither
+	Program  string   // the ffmpeg that can read it, "" for the PATH's
 	Live     bool     // it can't be started further in
 	MP4      bool     // in fragments, for a Cast device; else Matroska
 	Music    bool     // only the audio track, in an MP3 stream
@@ -165,9 +167,12 @@ func (c *Conversion) Args(at float64, onCPU bool) []string {
 		if at != 0 && !c.Live {
 			args = append(args, "-ss", py.FloatRepr(at))
 		}
-		args = append(args, "-i", in)
+		args = append(append(args, c.From...), "-i", in)
 	}
 	if c.Music {
+		if c.Live { // each bit goes out as it's made
+			args = append(args, "-flush_packets", "1")
+		}
 		return slices.Concat(args, []string{"-map", "0:a:0", "-vn"}, c.Audio, []string{"-f", "mp3", "pipe:1"})
 	}
 	sound := "0:a:0?"

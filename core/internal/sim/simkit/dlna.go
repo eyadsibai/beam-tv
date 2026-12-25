@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -84,7 +85,7 @@ type Fetch struct {
 // Player is a MediaRenderer's AVTransport, as a TV's DLNA player answers it: SetAVTransportURI,
 // Play, Pause, Stop, Seek and the Get*Info actions. Playback follows a clock from Play, which
 // stands still while paused. Play fetches the whole video, as a TV does, from the TV's own
-// address.
+// address, and reads an MP4's length from it: that one stops by itself at its end.
 type Player struct {
 	// Get, set before it's used, fetches a video instead, in a way of the TV's own. It returns
 	// the HTTP status (0: no answer).
@@ -101,6 +102,7 @@ type Player struct {
 	reportsOnly              bool // acknowledges playback but never fetches the video
 	clockStands              bool // test control: report the base instead of the clock
 	transport, uri, duration string
+	length                   time.Duration // the video's, from the video itself (0: not known)
 	playedAt                 time.Time
 	base                     time.Duration // where playback was when its clock last started
 	asked                    time.Duration // where it says it is until its clock starts (LandsOn; 0: at base)
@@ -130,7 +132,7 @@ func (p *Player) Closed() bool { return p.ctx.Err() != nil }
 func (p *Player) Clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.transport, p.uri, p.duration, p.base = "NO_MEDIA_PRESENT", "", "", 0
+	p.transport, p.uri, p.duration, p.length, p.base = "NO_MEDIA_PRESENT", "", "", 0, 0
 	p.actions, p.times, p.fetches = nil, nil, nil
 }
 
@@ -205,6 +207,7 @@ func (p *Player) GoesOnWhole() {
 func (p *Player) State() PlayerState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.over()
 	st := PlayerState{State: p.transport, URI: p.uri, Position: p.position(), Actions: append([]string{}, p.actions...),
 		ActionTimes: [][2]any{}, Fetches: []Fetch{}, Refuse: p.refuse}
 	for i, a := range p.actions {
@@ -235,10 +238,27 @@ func (p *Player) played() time.Duration {
 			at += played
 		}
 	}
-	if total, ok := hmsSeconds(p.duration); ok {
-		at = min(at, time.Duration(total)*time.Second)
+	if total := p.total(); total > 0 {
+		at = min(at, total)
 	}
 	return at
+}
+
+// total is the video's length, from the video or else the metadata; 0 when neither says (p.mu held).
+func (p *Player) total() time.Duration {
+	if p.length > 0 {
+		return p.length
+	}
+	s, _ := hmsSeconds(p.duration)
+	return time.Duration(s) * time.Second
+}
+
+// over stops a video that has come to the end that's in it (p.mu held). A length that only the metadata
+// gives holds the clock, as in the recorded conversations.
+func (p *Player) over() {
+	if p.length > 0 && p.transport == "PLAYING" && !p.clockStands && p.played() >= p.length {
+		p.transport, p.base = "STOPPED", 0
+	}
 }
 
 var hms = regexp.MustCompile(`^(\d+):(\d\d):(\d\d)(?:\.\d+)?$`)
@@ -265,6 +285,7 @@ func (p *Player) Do(action, body string) (int, string) {
 	arg := func(name string) string { return html.UnescapeString(Arg(body, name)) }
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.over()
 	p.actions, p.times = append(p.actions, action), append(p.times, Seconds(Monotonic()))
 	if !slices.Contains(playerActions, action) {
 		return 500, Fault(401, "Invalid Action")
@@ -278,7 +299,7 @@ func (p *Player) Do(action, body string) (int, string) {
 		if p.refuse {
 			return 500, Fault(714, "Illegal MIME-type")
 		}
-		p.uri, p.transport, p.base, p.duration = arg("CurrentURI"), "STOPPED", 0, ""
+		p.uri, p.transport, p.base, p.duration, p.length = arg("CurrentURI"), "STOPPED", 0, "", 0
 		if m := durationAttr.FindStringSubmatch(arg("CurrentURIMetaData")); m != nil {
 			p.duration = m[1]
 		}
@@ -379,15 +400,33 @@ func (p *Player) fetch(link string, f *Fetch) {
 	p.mu.Lock()
 	f.Status = resp.StatusCode
 	p.mu.Unlock()
-	for buf := make([]byte, 64<<10); ; {
-		n, err := resp.Body.Read(buf)
+	body := counted{resp.Body, func(n int) {
 		p.mu.Lock()
+		defer p.mu.Unlock()
 		f.Bytes += int64(n)
-		p.mu.Unlock()
-		if err != nil {
-			return
+	}}
+	length := mp4Length(body)
+	p.mu.Lock()
+	if p.uri == link && length > 0 {
+		p.length = length
+		if s := int(length / time.Second); p.duration == "" {
+			p.duration = fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 		}
 	}
+	p.mu.Unlock()
+	io.Copy(io.Discard, body)
+}
+
+// counted tells how much is read of it.
+type counted struct {
+	io.Reader
+	add func(n int)
+}
+
+func (c counted) Read(b []byte) (int, error) {
+	n, err := c.Reader.Read(b)
+	c.add(n)
+	return n, err
 }
 
 // fetchStall is how long a fetch waits for anything more to come.

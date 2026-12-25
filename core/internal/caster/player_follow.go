@@ -18,6 +18,9 @@ func (p *queuePlayer) savePosition() {
 
 // keep saves where the video that's on is, or that it was seen to its end.
 func (p *queuePlayer) keep(c *item, at float64, ended bool) {
+	if p.attempt != nil && p.attempt.video.live() { // there's no going back to it
+		return
+	}
 	err := p.positions.seen(*c, p.on.of, at, p.on.length, ended)
 	p.kept(err)
 	if err == nil && c.fromStart { // asked for once: this is its place now
@@ -44,6 +47,12 @@ func (p *queuePlayer) Poll() {
 	}
 	if p.state != "starting" && p.state != "playing" && p.state != "paused" || p.attempt != nil && p.attempt.again {
 		return
+	}
+	if c := p.current(); c != nil && c.Kind == computerSound {
+		if why := p.refused(); why != nil { // a TV may say that it plays nothing at all
+			p.fail(why)
+			return
+		}
 	}
 	now := p.now()
 	if p.state != "starting" {
@@ -422,7 +431,7 @@ func (p *queuePlayer) fetched() Fetch {
 // fetch from. nil when that isn't why, or it went on without.
 func (p *queuePlayer) refused() *Error {
 	if a := p.attempt; a != nil && a.sent != nil && a.sent.Failed() {
-		return p.server.Refused()
+		return gaveUp(p.current().Kind, a.sent.Reached(), p.server)
 	}
 	return nil
 }
@@ -432,7 +441,8 @@ func (p *queuePlayer) refused() *Error {
 func (p *queuePlayer) over(l looked) {
 	nearEnd := p.on.length > 0 && p.sure() >= p.on.length-30 && p.positionTrusted()
 	// A DLNA TV doesn't say which: near the end, or with all of a conversion sent, it's the end
-	ended := nearEnd || p.on.mode == "stream" && p.attempt.sent.Done()
+	// (this computer's sound has no other end than ffmpeg's giving up)
+	ended := nearEnd || p.on.mode == "stream" && (p.attempt.sent.Done() || p.current().Kind == computerSound && p.attempt.sent.Failed())
 	if p.tv.cast() { // a Cast device does, but for its YouTube app, which may not
 		ended = l.why == "FINISHED" || l.why == "" && p.on.mode == "app" && nearEnd && !l.taken
 	}

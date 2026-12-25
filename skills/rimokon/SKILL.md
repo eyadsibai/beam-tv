@@ -23,7 +23,8 @@ When the user asks how to set up another AI assistant, `rimokon agents` shows in
 |---|---|
 | `rimokon tvs --json` | The TVs set up: `[{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]` |
 | `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos, musiccast or denon-avr |
-| `rimokon present TV FOLDER` | Shows a folder of local PNG and JPEG photos on that TV, one at a time. TV is its full saved name. It must be on, with nothing playing; end a cast first with `rimokon cast quit`. It runs in a terminal and takes `next`, `prev` and `stop` |
+| `rimokon present TV[,TV2] FOLDER\|FILE` | Shows a folder of PNG and JPEG photos, a PDF or slides (.pptx, .ppt, .odp) on those TVs, a page at a time. A TV is its full saved name. It must be on, with nothing playing; end a cast first with `rimokon cast quit`. It keeps running until it is stopped, so start it in the background or in a terminal of its own |
+| `rimokon present next\|prev\|N\|stop\|status [--json]` | Turns the pages of the presentation that runs on this computer, ends it, or says which page it is on |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
 | Every room at a glance | `rimokon status --all` (or `--all --json`). Omit TV and speaker selectors. Three seconds per device. `-` means unreported, `no answer` means unreachable or busy. LG power and app need a key accepted within the last 7 days |
@@ -50,6 +51,10 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 - A saved LG or Samsung TV can move to a new address automatically when its MAC matches, and an Android TV when its certificate's key does. A saved Chromecast, Sonos, HEOS or MusicCast can too, when its ID and MAC both match, and a saved Roku or Denon/Marantz receiver when its MAC does. If Rimokon says another (on Android TV: a different) device answers at the TV's, Roku's, Cast device's or speaker's address, ask the user to check the device's network settings and run `rimokon setup`. Don't bypass a mismatch with an address override.
 - On Roku, use `rimokon tv --help` for ECP controls. Use `vol up` or `vol down` for volume and `app` for installed channels. Choose a different TV for casting. If control is blocked, ask the user to check **Control by mobile apps**. Tested on the simulator only.
 - If a Samsung TV has forgotten this computer, ask the user to turn it on, verify its address and run `rimokon -t NAME pair`. They can accept the new prompt. Use `rimokon setup` if its address changed.
+
+For a TV on an owner-approved private route, use `rimokon setup --remote HOST --kind KIND [--name NAME]` only with explicit pairing permission. Prefer direct controls. With `remote = true` or a routed tunnel, serve media and share the screen at home. Never enable a VPN, SSH relay or firewall access for the user.
+
+Preview a saved scene with `rimokon -t =NAME activity SCENE --plan`. Start it with `rimokon -t =NAME activity SCENE`. On request, `activity stop` puts back settings that still match and leaves power alone. Use `activity stop --keep` to leave the room as it is. Check `activity status` after an interruption. Ask before forgetting a record. Never retry a step whose reply was lost.
 
 ## Common requests
 
@@ -81,6 +86,8 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 | Show YouTube's results on the TV itself, for the user to pick with the remote | `rimokon youtube search --on-tv "query"` (LG only; other kinds exit 2 saying so). The search can wake the TV from Quick Start+ standby when its MAC address is saved. The TV's YouTube app opens its results page. Use `rimokon tv key DOWN`, `RIGHT`, and `ENTER` to move and pick |
 | Play a file, folder or link | `rimokon cast FILE-DIR-OR-URL...` (web links use optional yt-dlp with scoped media cookies and a non-DASH alternative where available) |
 | Play music from local files or an album folder | `rimokon cast song.mp3`, `rimokon cast ~/Music/album` (music and video files in natural order). MP3, and AAC in M4A, go as they are; other audio such as FLAC is converted to MP3 with ffmpeg. The same pause, seek, next and resume work |
+| Play only the sound of a link, radio station or video | `rimokon cast --audio LINK-OR-FILE`. A station is live: `rimokon cast status --json` has `"live": true`, and it can't be jumped in |
+| Play what the computer is playing on the TV | `rimokon cast --audio desktop` (Linux with PipeWire or PulseAudio; not on a Mac). It's live and some seconds behind, so it's for music, not for a video watched on the computer. `rimokon cast stop` ends it |
 | A link with a token in it (`?token=`, `?sig=`, a signed address) | Pipe it instead, so it stays out of the process list: `printf '%s\n' "$URL" \| rimokon cast --stdin`; `rimokon youtube --stdin` and `rimokon youtube search [--on-tv] --stdin` read one line the same way |
 | A YouTube link to play | `rimokon youtube` (a watch, youtu.be, shorts, live or embed link, or a bare id; its `t=` start time is kept on LG and Android TV). A playlist or channel link, YouTube's home page or a link cut short has no video: it says which; ask for one video's link. `rimokon youtube search` refuses a link (it's for words) |
 | Play a movie or show from Jellyfin or Plex | `rimokon library search "title" --json`, pick an item, then `rimokon cast --library ID` (`--folder` too: the rest of that season). `rimokon library recent --json` lists what's new; `rimokon library list --json` the servers set up |

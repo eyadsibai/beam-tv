@@ -102,7 +102,7 @@ Item {
   property bool watchCast: false
   readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   // No jump in a video that only waits, paused, to start: the caster refuses it
-  readonly property bool castCanSeek: casting && cs.waiting !== true
+  readonly property bool castCanSeek: casting && cs.waiting !== true && cs.live !== true
   readonly property string castPath: String(cs.src || "")
   readonly property string castName: String(cs.title || "")
   readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")
@@ -581,6 +581,7 @@ Item {
   // Words Beam recognizes as commands: only these are named; anything else (a title,
   // a word of a search) is "…"
   readonly property var knownWords: [
+    "activity",
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
     "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "agents", "alert", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "demo", "devmode", "discover", "doctor", "explain", "extend",
@@ -731,7 +732,7 @@ Item {
   function nextCast() { castCmd(["next"]) }
 
   function browseVideo() {
-    if (!browseProcess.running) browseProcess.running = true
+    filePicker.open()
   }
 
   function formatTime(secs) {
@@ -861,28 +862,7 @@ Item {
     }
   }
 
-  // GTK file chooser for videos outside the usual folders.
-  Process {
-    id: browseProcess
-    property bool exited: false
-    command: ["zenity", "--file-selection", "--title=" + strings.t("service.browse.title"),
-      "--file-filter=" + strings.t("service.browse.videos") + " | *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.ts *.MP4 *.MKV *.MOV",
-      "--file-filter=" + strings.t("service.browse.all") + " | *"]
-    stdout: StdioCollector { id: browseOut; waitForEnd: true }
-    onRunningChanged: {
-      if (running) exited = false
-      // A missing zenity binary never emits onExited.
-      else if (!exited) Qt.callLater(function() {
-        if (!browseProcess.exited) { root.lastError = strings.t("service.needZenity"); root.log("WARN", "zenity isn't installed") }
-      })
-    }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      exited = true
-      var path = String(browseOut.text || "").trim()
-      if (code === 0 && path !== "") root.cast(path)
-    }
-  }
+  FilePicker { id: filePicker; svc: root; words: strings }
 
   // Why an action failed (an app that didn't open), said until the next action or for 8 s:
   // the status that follows it doesn't clear it (#303)

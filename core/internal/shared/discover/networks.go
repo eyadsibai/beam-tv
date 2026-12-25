@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // Network is an IPv4 network this computer is directly on, to look for devices in.
@@ -69,6 +71,11 @@ func Networks() ([]Network, error) {
 // A loopback address may be asked even when Off (a simulated TV's, say): what's sent there
 // never leaves this computer.
 func At(addr netip.Addr) ([]Network, error) {
+	// Off must short-circuit before the route lookup opens a UDP
+	// socket for its source address, even though it sends no packet.
+	if (!addr.IsLoopback() && Off()) || route.Remote(addr.String()) {
+		return nil, nil
+	}
 	if addr.Is4() && addr.IsLoopback() {
 		one := netip.PrefixFrom(addr, 32)
 		return []Network{{Own: netip.AddrFrom4([4]byte{127, 0, 0, 1}), Link: one, Search: one, far: true}}, nil
@@ -116,7 +123,7 @@ func sourceFor(addr netip.Addr) netip.Addr {
 // networksOf are the networks to search that one interface is on.
 func networksOf(name string, flags net.Flags, addrs []net.Addr) []Network {
 	// A VPN's interface is point to point, whatever its name
-	if flags&net.FlagUp == 0 || flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+	if route.Tunnel(name) || flags&net.FlagUp == 0 || flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 		return nil
 	}
 	for _, p := range notLANs {

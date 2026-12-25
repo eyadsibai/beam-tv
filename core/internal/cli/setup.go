@@ -24,6 +24,9 @@ import (
 
 const setupHelp = `rimokon setup [ip] [--yes]  find the TVs and speakers on this network, pair them, name them, save them
 
+rimokon setup --remote HOST --kind KIND [--name NAME]  contact only this TV, by address or DNS name.
+Someone at the TV may need to approve pairing or enter a code.
+
 Finds LG webOS, Samsung Tizen, Android/Google TVs and Roku receivers (control), Chromecasts and Nest
 displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
 (HEOS or IP Control) and Yamaha (MusicCast). An Android TV with Chromecast built-in is cast to over Google
@@ -42,6 +45,21 @@ var findDevices = search
 
 // setup is beam setup [ip]: its exit code.
 func (b *beam) setup(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] != "--remote" && slices.Contains(args, "--kind") {
+		args = append([]string{"--remote"}, args...)
+	}
+	if slices.Contains(args, "--remote") {
+		return b.withSetupUndo(ctx, func(ctx context.Context) int {
+			if e := b.remoteSetup(ctx, args); e != nil {
+				var quit exitCode
+				if errors.As(e, &quit) {
+					return int(quit)
+				}
+				return b.failed(e)
+			}
+			return 0
+		})
+	}
 	want := ""
 	renewYes := false
 	for _, arg := range args {

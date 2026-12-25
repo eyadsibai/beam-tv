@@ -9,6 +9,8 @@ struct CastState {
     var message = ""
     /// The queue only waits, paused, for someone to go on with it: no TV has its video yet
     var waiting = false
+    /// A radio station, say: there's no jumping in it
+    var live = false
     var title = ""
     var src = ""
     var position: Double = 0
@@ -26,8 +28,8 @@ struct CastState {
     /// How it is, to show under the title
     var line: String {
         let name = state.prefix(1).uppercased() + state.dropFirst()
-        if message.isEmpty { return name }
-        return ["playing", "paused"].contains(state) ? "\(name) · \(message)" : message
+        guard ["playing", "paused"].contains(state) else { return message.isEmpty ? name : message }
+        return [name, live ? "Live" : "", message].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -49,7 +51,7 @@ struct GroupTV: Hashable {
 
 extension CastState: Decodable {
     enum Fields: String, CodingKey {
-        case state, message, waiting, title, src, position, duration, index, queue, group, name
+        case state, message, waiting, live, title, src, position, duration, index, queue, group, name
     }
 
     /// Nil for a line that isn't the caster's
@@ -64,6 +66,7 @@ extension CastState: Decodable {
         if state.isEmpty { state = "idle" }
         message = o.read(.message, message)
         waiting = o.read(.waiting, waiting)  // an older service doesn't say
+        live = o.read(.live, live)  // only said of one that is
         title = o.read(.title, title)
         src = o.read(.src, src)
         position = o.read(.position, position)

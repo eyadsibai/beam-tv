@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 )
 
@@ -242,7 +243,7 @@ func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(strin
 		return power, err
 	}
 	// With another TV at the saved address, this one can still be found by its name.
-	findable := !direct && override() == "" && !discover.Off()
+	findable := !direct && override() == "" && !discover.Off() && !route.Remote(d.conf.host)
 	woken, lit, last := false, false, ""
 	type looked struct {
 		power string
