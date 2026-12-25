@@ -458,13 +458,20 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 // look asks for the start of the media as ffmpeg will, to tell why it won't be fetched before a TV
 // is woken for it. Any other failure is left for ffmpeg, which asks again.
 func (r *relay) look(ctx context.Context) *Error {
+	_, why := r.glimpse(ctx)
+	return why
+}
+
+// glimpse is a look, with what the answer said of itself.
+func (r *relay) glimpse(ctx context.Context) (http.Header, *Error) {
+	said := glance{}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	req.Header.Set("Range", "bytes=0-")
-	r.serve(glance{}, req, "v", func(string, string) {})
-	return r.refused()
+	r.serve(said, req, "v", func(string, string) {})
+	return said.Header(), r.refused()
 }
 
 // glance takes an answer's start, and no more of it.

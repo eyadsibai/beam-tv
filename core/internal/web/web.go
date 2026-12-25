@@ -379,13 +379,16 @@ func (q *request) extension() string {
 	return ""
 }
 
+// ownPage says whether origin, which a browser sent, is that of the pages served here.
+func (q *request) ownPage(origin string) bool { return origin == "http://"+q.Host }
+
 // maySend says whether the request may use /cast and /tvs; if not, it's been answered.
 func (q *request) maySend() bool {
 	// A browser names the page that a request comes from. Only an extension or a page served
 	// here (/send) may; any other site is refused, whatever it sends. A request with no Origin
 	// comes from outside a browser.
 	ext := q.extension()
-	if o, ok := q.Header["Origin"]; ok && ext == "" && o[0] != "http://"+q.Host {
+	if o, ok := q.Header["Origin"]; ok && ext == "" && !q.ownPage(o[0]) {
 		q.refuse(403, "only the Rimokon extension or this server's own pages can send")
 		return false
 	}
@@ -513,26 +516,12 @@ func (q *request) post() {
 		q.refuse(403, "not signed in")
 		return
 	}
-	// Only the page itself: a JSON body (so another site's form can't post here)
-	ctype, _, _ := strings.Cut(q.Header.Get("Content-Type"), ";")
-	if strings.TrimSpace(ctype) != "application/json" {
-		q.refuse(415, "send JSON")
-		return
-	}
-	data, err := io.ReadAll(io.LimitReader(q.Body, maxBody+1))
-	if err != nil { // less than it said, then nothing
-		panic(http.ErrAbortHandler)
-	}
-	if len(data) > maxBody {
-		q.refuse(413, "too large")
-		return
-	}
-	body, ok := parseBody(data)
+	body, _, ok := q.body()
 	if !ok {
-		q.refuse(400, "bad JSON")
 		return
 	}
 	var a answer
+	var err error
 	switch {
 	case q.s.demo != nil && action == "status":
 		state := maps.Clone(q.s.Beam.status())
@@ -565,6 +554,29 @@ func (q *request) post() {
 		return
 	}
 	q.answer(a)
+}
+
+// body is the JSON object in the request, and its bytes; if it has none, that's been answered. It must say
+// it's JSON, so that another site's form can't post here.
+func (q *request) body() (object, []byte, bool) {
+	ctype, _, _ := strings.Cut(q.Header.Get("Content-Type"), ";")
+	if strings.TrimSpace(ctype) != "application/json" {
+		q.refuse(415, "send JSON")
+		return nil, nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(q.Body, maxBody+1))
+	if err != nil { // less than it said, then nothing
+		panic(http.ErrAbortHandler)
+	}
+	if len(data) > maxBody {
+		q.refuse(413, "too large")
+		return nil, nil, false
+	}
+	body, ok := parseBody(data)
+	if !ok {
+		q.refuse(400, "bad JSON")
+	}
+	return body, data, ok
 }
 
 // parseBody is a request's JSON object; no body is an empty one.

@@ -230,7 +230,7 @@ func (b *beam) unreadable(ctx context.Context, words []string, err error) int {
 		}
 	}
 	if tvHelpRequested(words) {
-		fmt.Fprint(b.stdout, tvHelpText)
+		fmt.Fprint(b.stdout, lgHelp())
 		return 0
 	}
 	if casterHelpRequested(words) {

@@ -74,6 +74,19 @@ func (p TVSetup) AddTV(name, kind, host string, replaceIdentity ...bool) error {
 	if kind != "cec" && !hostRe.MatchString(host) { // cec: a port, /dev/ttyACM0
 		return fmt.Errorf("not an address: %q", host)
 	}
+	return p.addTV(name, kind, host, false, replaceIdentity...)
+}
+
+// AddRemoteTV stores the exact owner-specified endpoint. Never carry a
+// neighbour or broadcast wake address across the route boundary.
+func (p TVSetup) AddRemoteTV(name, kind, host string) error {
+	if !hostRe.MatchString(host) {
+		return fmt.Errorf("not an address: %q", host)
+	}
+	return p.addTV(name, kind, host, true)
+}
+
+func (p TVSetup) addTV(name, kind, host string, remote bool, replaceIdentity ...bool) error {
 	return changeSettings(func(c *change) error {
 		s, err := c.settings()
 		if err != nil {
@@ -91,7 +104,12 @@ func (p TVSetup) AddTV(name, kind, host string, replaceIdentity ...bool) error {
 				return readOnly(fmt.Sprintf("enables receiver power for %s", name))
 			}
 		}
-		if err := c.saveTV(name, p.NewTV(s, name, kind, host, replaceIdentity...)); err != nil {
+		tv := p.NewTV(s, name, kind, host, replaceIdentity...)
+		if remote {
+			tv.Delete("mac")
+			tv.Set("remote", "1")
+		}
+		if err := c.saveTV(name, tv); err != nil {
 			return err
 		}
 		if s.Value("BEAM_TV") != "" {
@@ -394,19 +412,6 @@ func othersThan(keys []string, text string) []string {
 		}
 	}
 	return left
-}
-
-// put writes text to path, all of it or none.
-func put(path, text string, mode fs.FileMode) error {
-	tmp, err := beside(path, text, mode)
-	if err != nil {
-		return err
-	}
-	if err := rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 // restoreTOML restores only the TV and default changed by setup. Unrelated

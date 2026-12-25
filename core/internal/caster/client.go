@@ -81,7 +81,7 @@ func held(dir string) bool {
 func (c *client) open() (*net.UnixConn, error) {
 	for end := time.Now().Add(c.heldWait); ; time.Sleep(50 * time.Millisecond) {
 		conn, err := connect(c.dir, c.helloWait)
-		if conn != nil || err != nil || !held(c.dir) || time.Now().After(end) {
+		if conn != nil || err != nil || !held(c.dir) || presenting(c.dir) || time.Now().After(end) {
 			return conn, err
 		}
 	}
@@ -397,6 +397,9 @@ func (c *client) reach(cmd string, start bool) (conn *net.UnixConn, replaced *ot
 		}
 	}
 	if conn == nil && start {
+		if held(c.dir) && presenting(c.dir) {
+			return nil, nil, errPresenting
+		}
 		conn, err = c.startService()
 	}
 	return conn, nil, err

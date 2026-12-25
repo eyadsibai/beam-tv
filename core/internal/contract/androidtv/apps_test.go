@@ -323,14 +323,14 @@ func TestTyping_ADB(t *testing.T) {
 	h.withADB(nil)
 	h.Beam("type", "--adb", "hello there").Want(0, "", "")
 	h.wantEdits()
-	h.wantADB(append(h.connectCalls(), h.shell("input text hello%sthere"))...)
+	h.wantTyped("hello%sthere")
 }
 
 func TestTyping_WithADBAndNoFieldTheTVAnnounced(t *testing.T) {
 	h := newTV(t)
 	h.withADB(nil)
 	h.Beam("type", "50%s off").Want(0, "", "")
-	h.wantADB(append(h.connectCalls(), h.shell("input text 50%"), h.shell("input text s%soff"))...)
+	h.wantTyped("50%", "s%soff")
 }
 
 func TestTyping_WithADBAndAFieldTheTVAnnounced(t *testing.T) {

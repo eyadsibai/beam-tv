@@ -47,7 +47,7 @@ func TestStrictCasterContractsProvisionRealMediaTools(t *testing.T) {
 					!strings.Contains(step, "packages+=(ffmpeg)") || !strings.Contains(step, "packages+=(yt-dlp)") {
 					t.Fatal("the Linux media tools must share one package-install budget")
 				}
-				for _, binary := range []string{"ffmpeg", "ffprobe", "yt-dlp"} {
+				for _, binary := range []string{"ffmpeg", "ffprobe", "yt-dlp", "pdftoppm"} {
 					if !strings.Contains(step, "          command -v "+binary+" >/dev/null") {
 						t.Errorf("missing %s verification", binary)
 					}
@@ -86,7 +86,7 @@ func TestLinuxMediaProvisioningUsesOneSharedInstall(t *testing.T) {
 		for _, tc := range []struct {
 			name, existing, want string
 			fail                 bool
-		}{{"none", "", "--no-install-recommends ffmpeg yt-dlp\n", false}, {"missing ffprobe", "ffmpeg yt-dlp", "--no-install-recommends ffmpeg\n", false}, {"missing yt-dlp", "ffmpeg ffprobe", "--no-install-recommends yt-dlp\n", false}, {"all", "ffmpeg ffprobe yt-dlp", "", false}, {"failed install", "", "--no-install-recommends ffmpeg yt-dlp\n", true}} {
+		}{{"none", "", "--no-install-recommends ffmpeg yt-dlp poppler-utils\n", false}, {"missing ffprobe", "ffmpeg yt-dlp pdftoppm", "--no-install-recommends ffmpeg\n", false}, {"missing yt-dlp", "ffmpeg ffprobe pdftoppm", "--no-install-recommends yt-dlp\n", false}, {"no poppler", "ffmpeg ffprobe yt-dlp", "--no-install-recommends poppler-utils\n", false}, {"all", "ffmpeg ffprobe yt-dlp pdftoppm", "", false}, {"failed install", "", "--no-install-recommends ffmpeg yt-dlp poppler-utils\n", true}} {
 			t.Run(jobName+"/"+tc.name, func(t *testing.T) {
 				root := t.TempDir()
 				bin := packagingTools(t, "bash", "chmod")
@@ -100,7 +100,7 @@ func TestLinuxMediaProvisioningUsesOneSharedInstall(t *testing.T) {
 printf '%s\n' "$*" >> "$APT_TEST_LOG"
 [ "$APT_TEST_FAIL" = 1 ] && exit 0
 for p; do
- case "$p" in ffmpeg) for tool in ffmpeg ffprobe; do printf '#!/bin/sh\nexit 0\n' > "$APT_TEST_BIN/$tool"; chmod +x "$APT_TEST_BIN/$tool"; done ;; yt-dlp) printf '#!/bin/sh\nexit 0\n' > "$APT_TEST_BIN/yt-dlp"; chmod +x "$APT_TEST_BIN/yt-dlp" ;; esac
+ case "$p" in ffmpeg) for tool in ffmpeg ffprobe; do printf '#!/bin/sh\nexit 0\n' > "$APT_TEST_BIN/$tool"; chmod +x "$APT_TEST_BIN/$tool"; done ;; yt-dlp) printf '#!/bin/sh\nexit 0\n' > "$APT_TEST_BIN/yt-dlp"; chmod +x "$APT_TEST_BIN/yt-dlp" ;; poppler-utils) printf '#!/bin/sh\nexit 0\n' > "$APT_TEST_BIN/pdftoppm"; chmod +x "$APT_TEST_BIN/pdftoppm" ;; esac
 done
 `, 0700)
 				scriptPath := filepath.Join(root, "provision.sh")

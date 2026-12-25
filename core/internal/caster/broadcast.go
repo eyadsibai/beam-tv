@@ -106,7 +106,7 @@ func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broa
 			}
 		})
 	}
-	if it.Kind == "url" && !it.Transcode {
+	if it.Kind == "url" && !it.Transcode && !it.Audio {
 		g.video = youtubeVideo(it.Src)
 	}
 	if !fromStart && !it.fromStart {
@@ -118,7 +118,7 @@ func (p *queuePlayer) newBroadcast(it item, to *py.Object, fromStart bool) *broa
 		if it.Kind != "url" {
 			return nil, nil
 		}
-		return g.prep.lookUp(g.ctx, it.Src)
+		return g.prep.lookUpItem(g.ctx, it)
 	})
 	for _, x := range listed(to.Get("group")) {
 		o := py.AsObject(x)
@@ -332,13 +332,17 @@ func (g *broadcast) status() status {
 		}
 		return int(lead.shown()), tvs
 	}
-	return status{Host: lead.host, TV: lead.name, Via: lead.via, places: places, State: py.NewObject().
+	st := status{Host: lead.host, TV: lead.name, Via: lead.via, places: places, State: py.NewObject().
 		Set("state", state).Set("message", message).Set("waiting", false).Set("index", 0).
 		Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).
 		Set("position", int(lead.shown())).Set("duration", int(length)).
 		Set("mode", lead.on.mode).Set("subtitles", subs).Set("resumed_from", began).Set("via", lead.via).
 		Set("queue", []any{py.NewObject().Set("title", g.title).Set("src", g.item.Src).Set("kind", g.item.Kind).Set("duration", int(length))}).
 		Set("group", append(rows, g.skipped...)).Set("leader", leads)}
+	if g.live() {
+		st.State.Set("live", true)
+	}
+	return st
 }
 
 // tick is the service's look at it: what it logs, and where the video is, remembered as the
@@ -388,14 +392,27 @@ func (g *broadcast) savePosition() {
 	g.keep(at, false)
 }
 
+// live is whether it's a live stream, once it's ready. The lock is held.
+func (g *broadcast) live() bool {
+	for _, f := range g.formats {
+		if f.video.live() {
+			return true
+		}
+	}
+	return false
+}
+
 // keep is as the queue's player's.
 func (g *broadcast) keep(at float64, ended bool) {
 	g.mu.Lock()
-	of, length := g.of, g.length
+	of, length, live := g.of, g.length, g.live()
 	if lead := g.leader(); length == 0 && lead != nil {
 		length = lead.on.length
 	}
 	g.mu.Unlock()
+	if live {
+		return
+	}
 	err := g.positions.seen(g.item, of, at, length, ended)
 	g.kept(err)
 	g.placed = g.placed || err == nil
@@ -453,6 +470,10 @@ func (g *broadcast) pause(paused bool) {
 // seek takes every TV to another place: `where` is a time, or how far from the leader.
 func (g *broadcast) seek(where string) error {
 	g.mu.Lock()
+	if g.live() && g.item.Audio {
+		g.mu.Unlock()
+		return refusal(noJumpLive)
+	}
 	to := g.from
 	if lead := g.leader(); lead != nil {
 		to = g.where(lead)

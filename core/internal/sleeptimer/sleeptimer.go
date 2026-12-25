@@ -218,6 +218,9 @@ func pidFile(dir string, r *record) string { return filepath.Join(dir, r.TV+"."+
 // isToken keeps a record's token, which is part of a file's name, from naming one elsewhere.
 func isToken(s string) bool { return s != "" && strings.Trim(s, "0123456789abcdef") == "" }
 
+// goesBy says whether r is the timer that has this token: not one that was cancelled (nil) or replaced.
+func (r *record) goesBy(token string) bool { return r != nil && r.Token == token }
+
 // read is the TV's timer, or nil.
 func read(dir, tv string) *record {
 	r, _ := readChecked(dir, tv)
@@ -583,7 +586,7 @@ func List(ctx context.Context, beam string, named func(tv string) *TV) []Left {
 
 func same(h held, r *record) bool {
 	is := read(h.dir, r.TV)
-	return is != nil && is.Token == r.Token && is.Fired == r.Fired
+	return is.goesBy(r.Token) && is.Fired == r.Fired
 }
 
 // gone says whether nothing waits for r's time any more, nor is turning the TV off.
@@ -605,7 +608,7 @@ func Current(tv, token string) (TV, bool) {
 		return TV{}, false
 	}
 	r := read(dir, tv)
-	if r == nil || r.Token != token || r.Is == nil {
+	if !r.goesBy(token) || r.Is == nil {
 		return TV{}, false
 	}
 	return *r.Is, true
@@ -616,7 +619,7 @@ func Current(tv, token string) (TV, bool) {
 func Fire(ctx context.Context, tv, token string, stderr io.Writer) int {
 	var r *record
 	err := locked(ctx, changeFor, func(h held) error {
-		if r = read(h.dir, tv); r == nil || r.Token != token || r.Fired != 0 || r.Beam == "" {
+		if r = read(h.dir, tv); !r.goesBy(token) || r.Fired != 0 || r.Beam == "" {
 			r = nil
 			return nil
 		}
@@ -638,8 +641,7 @@ func Fire(ctx context.Context, tv, token string, stderr io.Writer) int {
 			time.Sleep(between)
 			ours := false // not when it was cancelled meanwhile, or another was set: that decides now
 			locked(ctx, changeFor, func(h held) error {
-				is := read(h.dir, tv)
-				ours = is != nil && is.Token == token
+				ours = read(h.dir, tv).goesBy(token)
 				return nil
 			})
 			if !ours {
@@ -652,7 +654,7 @@ func Fire(ctx context.Context, tv, token string, stderr io.Writer) int {
 		}
 	}
 	locked(ctx, changeFor, func(h held) error {
-		if is := read(h.dir, tv); is != nil && is.Token == token {
+		if is := read(h.dir, tv); is.goesBy(token) {
 			h.remove(is)
 		}
 		return nil
@@ -703,7 +705,7 @@ func Wait(ctx context.Context, tv, token string, stderr io.Writer) int {
 	if err := locked(ctx, changeFor, func(h held) error { r = read(h.dir, tv); return nil }); err != nil {
 		return 1
 	}
-	if r == nil || r.Token != token {
+	if !r.goesBy(token) {
 		return 0
 	}
 	for {

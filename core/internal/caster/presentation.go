@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
@@ -105,16 +106,210 @@ func holdPresentation(ctx context.Context, r presentationReceiver, lg bool) erro
 	}
 }
 
-// PresentPhotos is a foreground local-photo session, separate from a cast
+// PresentationTV is one TV a presentation is for. Late is for a kind whose player says that it plays
+// before it does.
+type PresentationTV struct {
+	Name, Host string
+	Cast, Late bool
+}
+
+// presentationScreen is one of them, with the page it was given last and the one it's being given.
+type presentationScreen struct {
+	PresentationTV
+	receiver       presentationReceiver
+	base           string // of the links it's sent
+	release        func() // of the media server
+	old, candidate *Sent
+}
+
+func openPresentationScreen(ctx context.Context, server *Server, tv PresentationTV) (*presentationScreen, error) {
+	host, err := pinPresentationHost(ctx, tv.Host)
+	if err != nil {
+		return nil, err
+	}
+	facing, err := dlna.Facing(ctx, host)
+	if err != nil {
+		return nil, errors.New("couldn't find a local address for the selected TV")
+	}
+	base, release, err := server.Open(facing, []string{host})
+	if err != nil {
+		return nil, errors.New("couldn't open the private presentation media server")
+	}
+	receiver, err := openPresentationReceiver(ctx, host, tv.Cast, server.port())
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &presentationScreen{PresentationTV: tv, receiver: receiver, base: base, release: release}, nil
+}
+
+// show puts a page on the TV and holds it there. The page before it can be fetched until then.
+func (s *presentationScreen) show(ctx context.Context, server *Server, title, clip string) error {
+	s.candidate = &Sent{File: clip, Cast: s.Cast}
+	server.Send(s.candidate)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if err := s.receiver.load(ctx, title, s.base+s.candidate.FilePath()); err != nil {
+		return err
+	}
+	if err := holdPresentation(ctx, s.receiver, s.Late); err != nil {
+		return err
+	}
+	if s.old != nil {
+		s.old.Back()
+	}
+	s.old, s.candidate = s.candidate, nil
+	return nil
+}
+
+// leave lets go of the TV. What another sender has put on it is that sender's: it's never stopped, even
+// when a load or a cancellation was ambiguous. The page's link is there until the TV has been asked.
+func (s *presentationScreen) leave(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	err := s.receiver.stop(ctx)
+	for _, sent := range []*Sent{s.candidate, s.old} {
+		if sent != nil {
+			sent.Back()
+		}
+	}
+	s.receiver.close()
+	s.release()
+	return err
+}
+
+type presentation struct {
+	pages   pages
+	scratch string
+	server  *Server
+	screens []*presentationScreen
+	several bool   // TVs were asked for: what's said names the one it's about
+	clip    string // the page's, on them now
+	ahead   *ahead
+	control *presentationControl
+	out     io.Writer
+}
+
+// onEach does something on every TV at once, and gives what each said of it.
+func (p *presentation) onEach(do func(*presentationScreen) error) []error {
+	errs := make([]error, len(p.screens))
+	var all sync.WaitGroup
+	for i, s := range p.screens {
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			if err := do(s); err != nil {
+				if errs[i] = err; p.several {
+					errs[i] = fmt.Errorf("%s: %w", s.Name, err)
+				}
+			}
+		}()
+	}
+	all.Wait()
+	return errs
+}
+
+// show puts page i, made as clip, on the TVs. With several, one that another sender has taken, or that no
+// longer answers, is left out from there on. The first page has to be on all of them.
+func (p *presentation) show(ctx context.Context, i int, clip string) error {
+	title := fmt.Sprintf("Page %d/%d", i+1, p.pages.count)
+	errs := p.onEach(func(s *presentationScreen) error { return s.show(ctx, p.server, title, clip) })
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	failed := 0
+	for _, err := range errs {
+		if err != nil {
+			failed++
+		}
+	}
+	if failed == len(errs) || failed > 0 && p.clip == "" {
+		return errors.Join(errs...)
+	}
+	var left []*presentationScreen
+	var names []string
+	for n, s := range p.screens {
+		if errs[n] != nil {
+			s.leave(ctx)
+			fmt.Fprintln(p.out, errs[n])
+			continue
+		}
+		left, names = append(left, s), append(names, s.Name)
+	}
+	p.screens = left
+	if p.clip != "" {
+		if err := os.Remove(p.clip); err != nil {
+			return errors.New("couldn't remove the previous presentation page")
+		}
+	}
+	p.clip = clip
+	p.control.shows(i+1, p.pages.count, names)
+	fmt.Fprintln(p.out, title)
+	if i+1 < p.pages.count {
+		p.prepare(ctx, i+1) // most often the one asked for next, and it takes a few seconds
+	}
+	return nil
+}
+
+// turn waits for a page to be asked for, in the terminal or by another command, shows it, and answers.
+// done is the end of the presentation.
+func (p *presentation) turn(ctx context.Context, index int, input <-chan screenInput) (to int, done bool, err error) {
+	var word string
+	answer := func(PresentationState) {}
+	select {
+	case <-ctx.Done():
+		return index, true, ctx.Err()
+	case line, ok := <-input:
+		if !ok || line.err != nil {
+			return index, true, line.err
+		}
+		word = strings.ToLower(strings.TrimSpace(line.text))
+	case turn := <-p.control.turns:
+		word, answer = turn.word, func(s PresentationState) { turn.answer <- s }
+	}
+	if word == "stop" || word == "q" {
+		return index, true, nil // who asked is answered when the TVs are free
+	}
+	to, said := turnTo(word, index, p.pages.count)
+	if to != index {
+		clip, err := p.take(ctx, to)
+		if ctx.Err() != nil {
+			return index, true, ctx.Err()
+		}
+		if err != nil { // the rest of the pages are still good
+			to, said = index, err.Error()
+		} else if err := p.show(ctx, to, clip); err != nil {
+			return index, true, err
+		}
+	}
+	if said != "" {
+		fmt.Fprintln(p.out, said)
+	}
+	state := p.control.now()
+	state.Said = said
+	answer(state)
+	return to, false, nil
+}
+
+// Present is a foreground session of local photos or of a document's pages, separate from a cast
 // queue. A caster lock prevents two Rimokon senders from replacing one another.
 // Each navigation renders a new private page and checks the receiver's current
 // ownership before changing it. EOF, stop or cancellation release all copies.
-func PresentPhotos(ctx context.Context, host string, useCast, lg bool, folder string, in io.Reader, out io.Writer) (err error) {
+func Present(ctx context.Context, tvs []PresentationTV, source string, in io.Reader, out io.Writer) (err error) {
 	dir, unlock, err := lockForeground("the presentation")
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	control, err := listenForTurns(dir)
+	if err != nil {
+		unlock()
+		return err
+	}
+	defer func() {
+		control.listener.Close()
+		unlock()
+		close(control.over)
+	}()
 	scratch, err := os.MkdirTemp(dir, "presentation-")
 	if err != nil {
 		return errors.New("couldn't create a private presentation folder")
@@ -124,130 +319,95 @@ func PresentPhotos(ctx context.Context, host string, useCast, lg bool, folder st
 			err = errors.Join(err, errors.New("couldn't remove presentation files"))
 		}
 	}()
-	fmt.Fprintln(out, "Checking the photos…") // a large album takes a while
-	pages, err := photoAlbum(ctx, folder, scratch)
+	pages, err := presentationPages(ctx, source, scratch, out)
 	if err != nil {
 		return err
-	}
-	// Render the first page before connecting or starting a receiver app.
-	clip, err := photoClip(ctx, scratch, pages[0])
-	if err != nil {
-		return err
-	}
-	host, err = pinPresentationHost(ctx, host)
-	if err != nil {
-		return err
-	}
-	facing, err := dlna.Facing(ctx, host)
-	if err != nil {
-		return errors.New("couldn't find a local address for the selected TV")
 	}
 	portNumber, err := port()
 	if err != nil {
 		return err
 	}
-	server := &Server{Port: portNumber}
-	base, release, err := server.Open(facing, []string{host})
-	if err != nil {
-		return errors.New("couldn't open the private presentation media server")
-	}
-	defer release()
-	receiver, err := openPresentationReceiver(ctx, host, useCast, server.port())
+	p := &presentation{pages: pages, scratch: scratch, server: &Server{Port: portNumber}, several: len(tvs) > 1,
+		control: control, out: out}
+	// Render the first page before connecting or starting a receiver app.
+	p.prepare(ctx, 0)
+	defer p.forget()
+	first, err := p.take(ctx, 0)
 	if err != nil {
 		return err
 	}
-	defer receiver.close()
-	var old, candidate *Sent
 	defer func() {
-		if old != nil {
-			defer old.Back()
-		}
-		if candidate != nil {
-			defer candidate.Back()
-		}
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		if stopErr := receiver.stop(cleanup); stopErr != nil {
-			// A foreign replacement belongs to its sender. Never stop it
-			// as a fallback, even when a load or cancellation was ambiguous.
-			if !errors.Is(err, stopErr) {
+		for _, stopErr := range p.onEach(func(s *presentationScreen) error { return s.leave(ctx) }) {
+			if stopErr != nil && (err == nil || !strings.Contains(err.Error(), stopErr.Error())) { // not said twice
 				err = errors.Join(err, stopErr)
 			}
 		}
 	}()
+	for _, tv := range tvs {
+		s, err := openPresentationScreen(ctx, p.server, tv)
+		if err != nil {
+			if ctx.Err() == nil && p.several {
+				err = fmt.Errorf("%s: %w", tv.Name, err)
+			}
+			return err
+		}
+		p.screens = append(p.screens, s)
+	}
 	inputCtx, endInput := context.WithCancel(ctx)
 	defer endInput()
 	input := screenCheckInput(inputCtx, in)
-	fmt.Fprintln(out, "Local photo presentation. Type next (n), prev (p), or stop (q), then Enter. Ctrl-C stops it.")
-	index := 0
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		candidate = &Sent{File: clip, Cast: useCast}
-		server.Send(candidate)
-		title := fmt.Sprintf("Page %d/%d", index+1, len(pages))
-		loadCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		loadErr := receiver.load(loadCtx, title, base+candidate.FilePath())
-		if loadErr == nil {
-			loadErr = holdPresentation(loadCtx, receiver, lg)
-		}
-		cancel()
-		if loadErr != nil {
-			// Keep the candidate capability alive through the deferred
-			// ownership check. Revocation happens after the stop attempt.
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return loadErr
-		}
-		previous := old
-		old, candidate = candidate, nil
-		if previous != nil {
-			previous.Back()
-			if err := os.Remove(previous.File); err != nil {
-				return errors.New("couldn't remove the previous presentation page")
-			}
-		}
-		fmt.Fprintln(out, title)
-		for {
-			var line screenInput
-			var ok bool
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case line, ok = <-input:
-				if !ok {
-					return nil
-				}
-			}
-			if line.err != nil {
-				return line.err
-			}
-			switch strings.ToLower(strings.TrimSpace(line.text)) {
-			case "stop", "q":
-				return nil
-			case "next", "n":
-				if index+1 == len(pages) {
-					fmt.Fprintln(out, "Last page")
-					continue
-				}
-				index++
-			case "prev", "p":
-				if index == 0 {
-					fmt.Fprintln(out, "First page")
-					continue
-				}
-				index--
-			default:
-				fmt.Fprintln(out, "Type next, prev, or stop.")
-				continue
-			}
-			break
-		}
-		clip, err = photoClip(ctx, scratch, pages[index])
-		if err != nil {
+	fmt.Fprintln(out, "Presenting. Type next (n), prev (p), a page's number, or stop (q), then Enter. Ctrl-C stops it.")
+	if err := p.show(ctx, 0, first); err != nil {
+		return err
+	}
+	for index, done := 0, false; !done; {
+		if index, done, err = p.turn(ctx, index, input); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// ahead is a page that's made while another is shown.
+type ahead struct {
+	index  int
+	clip   string
+	err    error
+	made   chan struct{}
+	cancel context.CancelFunc
+}
+
+func (p *presentation) prepare(ctx context.Context, i int) {
+	ctx, cancel := context.WithCancel(ctx)
+	a := &ahead{index: i, made: make(chan struct{}), cancel: cancel}
+	p.ahead = a
+	go func() {
+		defer close(a.made)
+		a.clip, a.err = p.pages.clip(ctx, p.scratch, i)
+	}()
+}
+
+// forget ends the making of a page that isn't wanted after all, and takes it away.
+func (p *presentation) forget() {
+	if a := p.ahead; a != nil {
+		a.cancel()
+		<-a.made
+		if a.err == nil {
+			os.Remove(a.clip)
+		}
+		p.ahead = nil
+	}
+}
+
+// take is page i's clip: the one that was made ahead, or one made now.
+func (p *presentation) take(ctx context.Context, i int) (string, error) {
+	if p.ahead == nil || p.ahead.index != i {
+		p.forget()
+		p.prepare(ctx, i)
+	}
+	a := p.ahead
+	<-a.made
+	a.cancel()
+	p.ahead = nil
+	return a.clip, a.err
 }

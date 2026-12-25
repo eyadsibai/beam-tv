@@ -138,7 +138,7 @@ FloatingWindow {
   property int seekPreview: -1
   readonly property bool active: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
   // No jump in a video that only waits, paused, to start: the caster refuses it
-  readonly property bool canSeek: active && cs.waiting !== true
+  readonly property bool canSeek: active && cs.waiting !== true && cs.live !== true
   function jump(by) { if (canSeek) cast(["seek", by]) }
   readonly property bool playing: cs.state === "playing"
   readonly property string query: search.text.trim()
@@ -815,7 +815,8 @@ FloatingWindow {
             text: {
               if (!win.cs.title) return ""
               var bits = [win.stateText()]
-              if (win.cs.mode === "stream") bits.push(win.cs.kind === "url" ? strings.t("cast.streamingLink") : strings.t("cast.converting"))
+              if (win.cs.live && (win.playing || win.cs.state === "paused")) bits.push(strings.t("cast.live"))
+              if (win.cs.mode === "stream" && win.cs.kind !== "desktop") bits.push(win.cs.kind === "url" ? strings.t("cast.streamingLink") : strings.t("cast.converting"))
               if (win.cs.subtitles) bits.push(strings.t("cast.subtitles"))
               return bits.join(" · ")
             }

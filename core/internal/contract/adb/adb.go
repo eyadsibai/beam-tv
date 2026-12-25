@@ -7,7 +7,7 @@
 //
 // It records each run's arguments in $ADB_STUB/log, one JSON list a line (what beam calls adb
 // with is part of its contract), and in $ADB_STUB/env, one line a run, ADB_MDNS as it was
-// given ("-" when unset). What it answers comes from files in $ADB_STUB, each optional:
+// given ("-" when unset). What a run of the TV's shell reads (shell sh) goes in $ADB_STUB/script. What it answers comes from files in $ADB_STUB, each optional:
 //
 //	devstate      "", device, unauthorized, offline, gone; "offline>device": offline once, then device
 //	serial        the serial `adb devices` lists (default 192.0.2.31:5555); connect sets it
@@ -31,6 +31,7 @@ package adb
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -65,6 +66,10 @@ func Main(args []string) (code int) {
 		mdns = "-"
 	}
 	appendTo("env", "ADB_MDNS="+mdns)
+	if len(args) == 4 && args[2] == "shell" && args[3] == "sh" {
+		script, _ := io.ReadAll(os.Stdin)
+		appendTo("script", pyJSON([]string{string(script)}))
+	}
 	read := func(name, def string) string {
 		b, err := os.ReadFile(filepath.Join(d, name))
 		if err != nil {

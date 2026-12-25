@@ -36,7 +36,7 @@ func TestCommand_TooLong(t *testing.T) {
 	b := newBridge(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	start := time.Now()
-	code, err := b.command(300*time.Millisecond, io.Discard, io.Discard, "sh", "-c", `sleep 60 & echo $! >"$0"; wait`, pidFile)
+	code, err := b.command(300*time.Millisecond, "", io.Discard, io.Discard, "sh", "-c", `sleep 60 & echo $! >"$0"; wait`, pidFile)
 	if err == nil || code != -1 || time.Since(start) > 5*time.Second {
 		t.Fatalf("exit %d, %v, after %v", code, err, time.Since(start))
 	}
@@ -66,7 +66,7 @@ func TestCommand_AChildThatLeftTheGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(leaverEnv, pidFile) // this program again, as the child (TestMain)
-	b.command(300*time.Millisecond, &out, &errs, "sh", "-c", `"$0" & sleep 60`, self)
+	b.command(300*time.Millisecond, "", &out, &errs, "sh", "-c", `"$0" & sleep 60`, self)
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("took %v", took)
 	}
@@ -103,11 +103,11 @@ func TestCommand_TheEnd(t *testing.T) {
 func TestCommand_Exits(t *testing.T) {
 	b := newBridge(t)
 	var out, errs strings.Builder
-	if code, err := b.command(10*time.Second, &out, &errs, "sh", "-c", "echo hi; echo no >&2; exit 3"); code != 3 || err != nil ||
+	if code, err := b.command(10*time.Second, "", &out, &errs, "sh", "-c", "echo hi; echo no >&2; exit 3"); code != 3 || err != nil ||
 		out.String() != "hi\n" || errs.String() != "no\n" {
 		t.Errorf("exit %d, %v, %q, %q", code, err, out.String(), errs.String())
 	}
-	if _, err := b.command(10*time.Second, io.Discard, io.Discard, "/nonexistent/beam"); err == nil {
+	if _, err := b.command(10*time.Second, "", io.Discard, io.Discard, "/nonexistent/beam"); err == nil {
 		t.Error("a program that isn't there ran")
 	}
 }

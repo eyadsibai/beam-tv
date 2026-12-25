@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"io"
 	"os"
 	"os/exec"
@@ -12,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/commandlist"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -460,6 +463,9 @@ func (c *command) tvCast(args []string) int {
 	if device.About(c.kind).ControlOnly {
 		return c.cantDo("cast media")
 	}
+	if route.Remote(c.drv.Info().Host) && !caster.AppOnly(args) {
+		return c.say(route.ErrMedia)
+	}
 	if len(args) == 0 {
 		return c.usage("usage: " + c.voice().named() + " cast <file|dir|url>...   (see: cast --help)")
 	}
@@ -493,27 +499,46 @@ func tvHelpForKind(kind string) string {
 	if h := voiceOf(kind).help; h != "" {
 		return h
 	}
-	return tvHelpText
+	return lgHelp()
 }
 
 const dlnaHelp = `rimokon tv — a TV set up for DLNA casting.
 
+= status: the TV's player and volume
   rimokon tv status            player state and volume
+= host: the TV's address
   rimokon tv host              the TV's address
+= vol: show or set the volume
+= volume: show or set the volume
   rimokon tv vol [N]           show or set the volume (alias: volume)
+= mute
+= unmute
   rimokon tv mute | unmute     mute or unmute
+= cast: play videos on the TV
   rimokon tv cast <file|dir|url>...  play videos (see: rimokon cast --help)
 `
 
 const chromecastHelp = `rimokon tv — a Google Cast device.
 
+= status: the app on it and its volume
   rimokon tv status            the app on it and its volume
+= host: its address
   rimokon tv host              the TV's address
+= on: check that it answers
   rimokon tv on                check that it answers
+= vol: show or set the volume
+= volume: show or set the volume
   rimokon tv vol [N|up|down]   show or set the volume (alias: volume)
+= mute
+= unmute
   rimokon tv mute | unmute     mute or unmute
+= play: play what's on it
+= pause: pause what's on it
+= stop: stop what's on it
   rimokon tv play | pause | stop  control playback
+= youtube: play a video in its YouTube app
   rimokon tv youtube <url|id>  play a YouTube video
+= cast: play videos on it
   rimokon tv cast <file|dir|url>...  play videos (see: rimokon cast --help)
 `
 
@@ -521,24 +546,46 @@ const chromecastHelp = `rimokon tv — a Google Cast device.
 const samsungHelp = `rimokon tv — the TV's own commands, whatever speaker is linked (rimokon tv vol is the
 TV's volume, rimokon vol the speaker's). On a Samsung Tizen TV (2016+):
 
+= status: model, power state, volume
   rimokon tv status            model, power state, volume
+= on: turn the TV on (Wake-on-LAN) | zsh: turn the TV on
+= off: turn the TV off
   rimokon tv on | off          power on (Wake-on-LAN) / off
+= vol: show or set the volume
   rimokon tv vol [N|up|down]   show or set volume
+= mute: mute | zsh:
+= unmute: unmute | zsh:
   rimokon tv mute | unmute
+= play: play
+= pause: pause
+= stop: stop
+= ff: fast forward
+= rew: rewind
   rimokon tv play|pause|stop|ff|rew
+= input: source menu, or HDMI N
   rimokon tv input [N]         open the source menu, or jump to HDMI N (not every model)
+= apps: list apps
   rimokon tv apps [--json]     list apps (or the IDs Rimokon knows if the TV won't list them)
+= app: launch an app
   rimokon tv app <name|id>     launch an app (e.g. rimokon tv app netflix)
+= open: open a URL in the TV browser
   rimokon tv open <url>        open a URL in the TV browser
+= youtube: play a YouTube video
   rimokon tv youtube <url|id>  play a video in the YouTube app
                                open and youtube take --stdin instead: the link on stdin's
                                first line, kept out of the process list
+= key: press remote keys
   rimokon tv key <KEY>...      press remote keys (UP DOWN LEFT RIGHT ENTER RETURN HOME ...)
+= remote: interactive remote in this terminal
   rimokon tv remote            interactive remote in this terminal
+= cast: play videos on the TV
   rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
+= pair: pair with a TV
   rimokon tv pair [ip]         (re)pair; accept the prompt on the TV. With an address: the
                                TV there, which becomes the current one once it's paired
+= find: look for TVs on the network
   rimokon tv find              look for TVs on the local network (rimokon discover)
+= host: the TV's address
   rimokon tv host              print the TV's address
 
 Not available on Samsung: notify, alert, screen, close, type, gridtype, shot, peek, pipe. Other
@@ -546,30 +593,54 @@ kinds of TV have their own set: see rimokon --help. SAMSUNGTV_HOST overrides a S
 address.
 `
 
+// lgHelp is an LG TV's, as it's printed.
+func lgHelp() string { return commandlist.Text(tvHelpText) }
+
 const tvHelpText = `rimokon tv — the TV's own commands, whatever speaker is linked (rimokon tv vol is the
 TV's volume, rimokon vol the speaker's). On an LG webOS TV:
 
+= status: power state, app on screen, volume
   rimokon tv status              power state, foreground app, volume
+= on: turn the TV on (Wake-on-LAN) | zsh: turn the TV on
+= off: turn the TV off
   rimokon tv on | off            power on (Wake-on-LAN) / off
+= screen: blank the panel, keep the sound (off|on) | zsh: blank the panel, keep the sound
   rimokon tv screen off|on       blank the panel, keep sound (and back)
+= vol: show or set the volume
   rimokon tv vol [N|up|down]     show or set volume
+= mute: mute | zsh:
+= unmute: unmute | zsh:
   rimokon tv mute | unmute
+= play: play
+= pause: pause
+= stop: stop
+= ff: fast forward
+= rew: rewind
   rimokon tv play|pause|stop|ff|rew  media controls
+= input: list inputs, or switch to one
   rimokon tv input [N|name]      list inputs, or switch (rimokon tv input 2 = HDMI 2)
+= apps: list installed apps
   rimokon tv apps [--json]       list installed apps
+= app: launch an app
   rimokon tv app <name|id> [--params JSON]
                                  launch an app; --params passes launch parameters
+= close: close an app
   rimokon tv close [--home] <name|id>
                                  close an app; the TV goes back to what Rimokon opened it over
                                  (--home: to the Home screen)
+= foreground: the app on screen
   rimokon tv foreground          print the id of the app on screen
+= open: open a URL in the TV browser
   rimokon tv open <url>          open a URL in the TV browser
+= youtube: play a YouTube video
   rimokon tv youtube <url|id>    play a video in the YouTube app
+= ytsearch: search YouTube
   rimokon tv ytsearch [--on-tv] <query>
                                  search YouTube: one JSON line per video, or with --on-tv
                                  the results on the TV's own screen
                                  open, youtube and ytsearch take --stdin instead: the link
                                  or search on stdin's first line
+= notify: show a toast on the TV
   rimokon tv notify [--wake] <message> | --stdin
                                  show a toast on the TV
                                  the TV must already be paired and its screen on
@@ -577,26 +648,38 @@ TV's volume, rimokon vol the speaker's). On an LG webOS TV:
                                  exits 3 if it's off or can't be reached
                                  --stdin reads one line (up to 160 characters)
                                  and requires an explicit, exact TV name
+= alert: show a message with an OK button
   rimokon tv alert [--for <duration>] [--wake] <message> | --stdin
                                  a small window with an OK button, low on the screen,
                                  on an already paired TV; --for closes just this one
                                  --wake turns the TV or its screen on first, and waits for it
                                  exits 3 if the TV is off or can't be reached
                                  --stdin requires an explicit, exact TV name
+= shot: save a screenshot of the TV
   rimokon tv shot [file|-]       save a screenshot of the TV
+= peek: watch the TV's screen in a window
   rimokon tv peek [secs]         watch the TV's screen in a window (mpv)
+= key: press remote keys
   rimokon tv key <KEY>...        press remote keys (UP DOWN LEFT RIGHT ENTER BACK HOME ...)
+= type: type into the TV's keyboard
   rimokon tv type [--enter] <text>  type into the TV's on-screen keyboard
+= gridtype: type on Plex, Prime Video or Shahid's letter grid
   rimokon tv gridtype [--replace] <text>
                                  type on Plex's, Prime Video's or Shahid's own letter grid
+= remote: interactive remote in this terminal
   rimokon tv remote              interactive remote in this terminal
+= pipe: drive one connection from stdin
   rimokon tv pipe                one connection driven from stdin, for the remotes
+= cast: play videos on the TV
   rimokon tv cast <file|url>...  play videos on the TV (rimokon cast)
+= devmode: keep LG Developer Mode alive
   rimokon tv devmode [renew|status|fetch|set <tok>|gui]
                                  keep LG Developer Mode's timer alive (for Moonlight)
   rimokon tv devmode install moonlight
                                  install verified Moonlight over Developer Mode SSH
+= pair: pair again
   rimokon tv pair                (re)pair; accept the prompt on the TV
+= host: the TV's address
   rimokon tv host                print the TV's address
 
 Other kinds of TV have their own set: see rimokon --help. LGTV_HOST overrides an LG TV's address.

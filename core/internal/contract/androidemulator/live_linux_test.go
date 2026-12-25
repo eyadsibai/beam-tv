@@ -93,42 +93,23 @@ func TestAndroidSDKEmulator(t *testing.T) {
 	t.Run("type text", func(t *testing.T) {
 		e := *e
 		e.t = t
-		e.goHome()
-		e.shell("input keyevent KEYCODE_SEARCH")
-		var field uiNode
-		if !waitUntil(10*time.Second, func() bool {
-			for _, n := range e.ui() {
-				if n.Class == "android.widget.EditText" {
-					field = n
-					return true
-				}
-			}
-			return false
-		}) {
-			t.Fatal("no text field after SEARCH")
-		}
-		bounds := regexp.MustCompile(`\d+`).FindAllString(field.Bounds, -1)
-		if len(bounds) != 4 {
-			t.Fatal("invalid input field bounds")
-		}
-		e.shell(fmt.Sprintf("input tap %d %d", (integer(t, bounds[0])+integer(t, bounds[2]))/2, (integer(t, bounds[1])+integer(t, bounds[3]))/2))
-		e.wait("search editor to have focus", 20*time.Second, func() bool {
-			for _, n := range e.ui() {
-				if n.Class == "android.widget.EditText" && n.Focused == "true" {
-					return true
-				}
-			}
-			return false
-		})
+		e.openSearchField()
 		e.typeWithIMETrace(t, "beam test").ok(t)
-		e.wait("typed text in the field", 20*time.Second, func() bool {
-			for _, n := range e.ui() {
-				if n.Class == "android.widget.EditText" && strings.Contains(n.Text, "beam test") {
-					return true
-				}
-			}
-			return false
-		})
+		e.wait("typed text in the field", 20*time.Second, func() bool { return e.fieldHas("beam test") })
+		e.goHome()
+	})
+	t.Run("type text over adb", func(t *testing.T) {
+		e := *e
+		e.t = t
+		e.throughADB()
+		e.openSearchField()
+		// The TV's shell reads it from adb's stdin: a space, quotes, and what input text takes for a space
+		const text = `Den 9 it's "ok" 50% %s $HOME;`
+		e.command("type", "--adb", text).ok(t)
+		e.wait("text typed over adb in the field", 20*time.Second, func() bool { return e.fieldHas(text) })
+		if r := e.command("type", "--adb", "مرحبا"); r.code == 0 || !strings.Contains(r.err, "plain ASCII") {
+			t.Errorf("Arabic over adb: exit %d, stderr %q", r.code, r.err)
+		}
 		e.goHome()
 	})
 	t.Run("volume and mute", func(t *testing.T) {

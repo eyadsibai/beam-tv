@@ -109,3 +109,24 @@ func TestSetupDefaultEndpointDoesNotReuseCustomPort(t *testing.T) {
 		t.Fatal("new profile controls the wrong endpoint")
 	}
 }
+
+func TestRemoteRokuOnlyTheSelectedAddress(t *testing.T) {
+	h := contract.New(t)
+	sim, err := rokusim.Start(rokusim.Options{Host: contract.Loopback(t, rokusim.DefaultPort, rokusim.DefaultSSDPPort), Control: "enabled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sim.Close()
+	r := h.Run("rimokon", "setup", "--remote", sim.Host(), "--kind", "roku", "--name", "den")
+	if r.Code != 0 {
+		t.Fatalf("setup: %d %s", r.Code, r.Err)
+	}
+	r = h.Run("rimokon", "status", "--json")
+	status := strings.Join(strings.Fields(r.Out), "")
+	if r.Code != 0 || !strings.Contains(status, `"can_cast":false`) || !strings.Contains(status, `"via":"routed"`) {
+		t.Fatalf("remote Roku status %d %s", r.Code, r.Err)
+	}
+	if strings.Contains(status, `"can_cast":true`) {
+		t.Fatal("offered casting to a control-only device")
+	}
+}

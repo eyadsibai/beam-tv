@@ -125,29 +125,57 @@ func (c *command) openBy(ctx context.Context, stderr io.Writer, open func(contex
 	return open(ctx)
 }
 
+// tvAnswers is what a TV answered, for both forms of beam status, each of which lays it out by itself:
+// a part that it answered without saying is "?", and one that it didn't answer is "" or nil.
+type tvAnswers struct {
+	name, power, app, input string
+	volume                  *device.Volume
+	playing                 *device.Playing // titled by its app when it has no title
+}
+
+func answersOf(st device.Status) tvAnswers {
+	a := tvAnswers{name: st.Name, input: st.Input}
+	if st.Answered.Power {
+		a.power = or(st.Power, "?")
+	}
+	if st.Answered.App {
+		a.app = or(st.App, "?")
+	}
+	if st.Answered.Volume {
+		a.volume = &st.Volume
+	}
+	if st.Playing != nil {
+		p := *st.Playing
+		p.Title = or(p.Title, p.App)
+		a.playing = &p
+	}
+	return a
+}
+
 // statusLines is the TV's part of beam status: what it answered, as lgtv status (and
 // samsungtv's and cectv's, with their tv: line) said it, in the kind's voice v.
 func statusLines(st device.Status, v voice) string {
 	var b strings.Builder
-	if st.Name != "" {
-		fmt.Fprintln(&b, "tv:     ", st.Name)
+	a := answersOf(st)
+	if a.name != "" {
+		fmt.Fprintln(&b, "tv:     ", a.name)
 	}
-	if st.Answered.Power {
-		fmt.Fprintln(&b, "power:  ", or(st.Power, "?"))
+	if a.power != "" {
+		fmt.Fprintln(&b, "power:  ", a.power)
 	}
-	if st.Answered.App {
-		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
+	if a.app != "" {
+		fmt.Fprintln(&b, "app:    ", a.app)
 	}
-	if st.Input != "" {
-		fmt.Fprintln(&b, "input:  ", st.Input)
+	if a.input != "" {
+		fmt.Fprintln(&b, "input:  ", a.input)
 	}
-	if st.Answered.Volume {
-		fmt.Fprintln(&b, v.volumeLine(st.Volume))
-	} else if v.volumeAlways && st.Answered.Power {
+	if a.volume != nil {
+		fmt.Fprintln(&b, v.volumeLine(*a.volume))
+	} else if v.volumeAlways && a.power != "" {
 		fmt.Fprintln(&b, "volume:  ")
 	}
-	if p := st.Playing; p != nil {
-		fmt.Fprintln(&b, "title:  ", or(p.Title, p.App))
+	if p := a.playing; p != nil {
+		fmt.Fprintln(&b, "title:  ", p.Title)
 		if p.Channel != "" {
 			fmt.Fprintln(&b, "channel:", p.Channel)
 		}

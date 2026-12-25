@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,9 +21,10 @@ import (
 // item is a video in the queue.
 type item struct {
 	resolved         *LibraryVideo // never assigned to a stored item
-	Src, Kind, Title string        // Kind: file, url or library
+	Src, Kind, Title string        // Kind: file, url, library or computerSound
 	Server           string        // which server a library's is from: the library's name may later mean another
 	Transcode, Subs  bool
+	Audio            bool // only its sound, for one with a picture; or computerSound's
 	delay            subtitleOffset
 	Duration         int  // seconds, 0 when unknown
 	fromStart        bool // asked to play from its start, whatever is remembered; until it has
@@ -55,6 +57,11 @@ type prepared struct {
 // where the stream is now.
 func (v *prepared) live() bool { return v != nil && v.convert != nil && v.convert.Live }
 
+// onlyNow is live for sound, which isn't started over for a jump, as a live video is.
+func (v *prepared) onlyNow() bool { return v.live() && v.convert.Music }
+
+const noJumpLive = "a live stream can't be jumped in"
+
 // preparer gets one video ready for one TV, away from the player's goroutine.
 type preparer struct {
 	library   Library // nil for none
@@ -65,6 +72,7 @@ type preparer struct {
 	kind      func(tv string) string
 	visit     func(ctx context.Context, link string) *Page
 	resolve   func(ctx context.Context, link string, encoder *Encoder) (*Link, error)
+	sound     func(ctx context.Context, link string) (*Link, error) // of its sound alone
 }
 
 // relayPort is the port the server's relays are at, which the look's guard keeps the link
@@ -79,17 +87,34 @@ func (p *preparer) relayPort() int {
 // found is a link looked up.
 type found struct {
 	*Link
-	page *Page
+	page    *Page
+	endless bool // its server said no length
 }
 
 // lookUp finds what's at a link, and whether it can be fetched at all. No TV is needed for that,
 // so none is woken for one that can't be.
 func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
+	return p.lookUpBy(ctx, link, func() (*Link, error) { return p.resolve(ctx, link, p.encoders.Get(ctx)) })
+}
+
+// lookUpItem is lookUp for a link of the queue, or for its sound alone. That's live if nobody can tell its length.
+func (p *preparer) lookUpItem(ctx context.Context, it item) (*found, error) {
+	if !it.Audio {
+		return p.lookUp(ctx, it.Src)
+	}
+	l, err := p.lookUpBy(ctx, it.Src, func() (*Link, error) { return p.sound(ctx, it.Src) })
+	if err == nil && l.Duration.Float() == 0 && l.endless {
+		l.Live = true
+	}
+	return l, err
+}
+
+func (p *preparer) lookUpBy(ctx context.Context, link string, resolve func() (*Link, error)) (*found, error) {
 	if demomode.Active() != nil {
 		return nil, demomode.ErrOutside
 	}
 	page := p.visit(ctx, link)
-	l, err := p.resolve(ctx, link, p.encoders.Get(ctx))
+	l, err := resolve()
 	if err != nil {
 		return nil, err
 	}
@@ -100,17 +125,36 @@ func (p *preparer) lookUp(ctx context.Context, link string) (*found, error) {
 	}
 	ctx, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
+	f := &found{Link: l, page: page}
 	for _, m := range l.Media {
-		if why := newRelay("", m, page, p.relayPort()).look(ctx); why != nil {
+		answer, why := newRelay("", m, page, p.relayPort()).glimpse(ctx)
+		if why != nil {
 			return nil, why
 		}
+		f.endless = f.endless || endless(answer, m.URL)
 	}
-	return &found{l, page}, nil
+	return f, nil
+}
+
+// AppOnly lets the CLI pass a receiver link through. Only the caster
+// reads stdin, so defer that decision to parse, before it starts a service.
+func AppOnly(args []string) bool {
+	if len(args) > 0 && (args[0] == "play" || args[0] == "add") {
+		args = args[1:]
+	}
+	items, flags, _, _, err := playOptions(args)
+	return err == nil && !flags["--library"] && (flags["--stdin"] || allForApp(items, flags["--transcode"], usesCast(tvLine(""))))
+}
+
+func allForApp(links []string, transcode, cast bool) bool {
+	return len(links) > 0 && !slices.ContainsFunc(links, func(s string) bool {
+		return !IsURL(s) || !forApp(item{Src: s, Kind: "url", Transcode: transcode}, cast)
+	})
 }
 
 // forApp says whether a video is one for a Cast device's YouTube app.
 func forApp(it item, cast bool) bool {
-	return cast && it.Kind == "url" && !it.noApp && !it.Transcode && youtubeVideo(it.Src) != ""
+	return cast && it.Kind == "url" && !it.noApp && !it.Transcode && !it.Audio && youtubeVideo(it.Src) != ""
 }
 
 // prepare gets it ready for a TV. link is what lookUp found, for a link that isn't for an app.
@@ -173,6 +217,8 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 			rimokonlog.LogSafe("cast", "WARN", link.qualityNotice, "")
 		}
 		v = p.link(it, link, target, resume, encoder)
+	case computerSound:
+		v, err = p.computer(ctx)
 	default:
 		v, err = p.file(ctx, it, target, asked, resume, dir, encoder, note)
 	}
@@ -206,13 +252,15 @@ func (p *preparer) file(ctx context.Context, it item, target Target, asked bool,
 		}
 	}
 	music := info.audioOnly()
-	if isAudioFile(it.Src) || music {
-		if !music {
+	if it.Audio && info.first("audio") == nil {
+		return nil, &Error{"there's no sound in " + filepath.Base(it.Src), "there's no sound in the file"}
+	}
+	if isAudioFile(it.Src) || music || it.Audio {
+		if !music && !it.Audio {
 			return nil, &Error{"not an audio-only file", "not an audio-only file"}
 		}
-		if it.Transcode || !info.directMusic(it.Src) {
-			v.convert = &Conversion{Inputs: []string{it.Src}, Music: true,
-				Audio: []string{"-c:a", "libmp3lame", "-b:a", "320k", "-ar", "48000", "-ac", "2"}}
+		if it.Transcode || !music || !info.directMusic(it.Src) {
+			v.convert = asMP3(it.Src)
 		} else {
 			v.file = it.Src
 		}
@@ -242,6 +290,11 @@ func (p *preparer) file(ctx context.Context, it item, target Target, asked bool,
 func (p *preparer) link(it item, l *found, target Target, resume int, encoder func() *Encoder) *prepared {
 	if l.Live {
 		resume = 0
+	}
+	if it.Audio {
+		c := asMP3()
+		c.Live = l.Live
+		return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: c, media: l.Media, page: l.page}
 	}
 	r := Prepare(Job{Info: l.Info, Stream: true, Transcode: it.Transcode, Live: l.Live}, target, encoder)
 	return &prepared{title: l.Title, length: l.Duration.Float(), resume: resume, convert: r.Convert, media: l.Media, page: l.page, uhd: r.UHD}
@@ -286,7 +339,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 		server, _ = p.library.Server(it.Src)
 	}
 	v := &prepared{title: found.Title, length: found.Duration, resume: resume, of: places.Media{Server: server}}
-	if it.Subs && found.Subs != nil {
+	if it.Subs && !it.Audio && found.Subs != nil {
 		note("Fetching subtitles…")
 		v.subs = p.library.FetchSubs(ctx, found.Subs, dir)
 		if srt := filepath.Join(dir, "subs.srt"); v.subs != "" && !strings.HasSuffix(v.subs, ".srt") {
@@ -296,7 +349,7 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 			v.subs = srt
 		}
 	}
-	if found.Resource != nil && found.TVURL != "" && !it.Transcode && resume == 0 && v.subs == "" && TVCanReach(found.TVURL) {
+	if found.Resource != nil && found.TVURL != "" && !it.Transcode && !it.Audio && resume == 0 && v.subs == "" && TVCanReach(found.TVURL) {
 		v.remote, v.mime = found.TVURL, found.MIME
 		return v, nil
 	}
@@ -305,7 +358,10 @@ func (p *preparer) fromLibrary(ctx context.Context, it item, target Target, aske
 	if found.Info != nil {
 		j.Info = *found.Info
 	}
-	r := Prepare(j, target, encoder)
+	r := Ready{Convert: asMP3()}
+	if !it.Audio {
+		r = Prepare(j, target, encoder)
+	}
 	if v.uhd = r.UHD; r.Convert == nil {
 		v.remote, v.mime = found.TVURL, found.MIME
 		return v, nil

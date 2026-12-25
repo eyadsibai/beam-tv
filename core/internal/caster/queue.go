@@ -39,12 +39,12 @@ func (p *queuePlayer) loadQueue() {
 			continue
 		}
 		it := item{Src: src, Kind: text(i.Get("kind")), Title: text(i.Get("title")), Server: text(i.Get("server")),
-			Transcode: py.Truthy(i.Get("transcode")), Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration"))),
+			Transcode: py.Truthy(i.Get("transcode")), Audio: i.Get("audio") == true, Subs: !i.Has("subs") || py.Truthy(i.Get("subs")), Duration: int(number(i.Get("duration"))),
 			fromStart: i.Get("from_start") == true}
 		if delay := number(i.Get("subtitle_offset_ms")); delay >= -float64(maxSubtitleOffset) && delay <= float64(maxSubtitleOffset) {
 			it.delay = subtitleOffset(delay)
 		}
-		if it.Kind != "url" && it.Kind != "library" {
+		if it.Kind != "url" && it.Kind != "library" && it.Kind != computerSound {
 			it.Kind = "file"
 		}
 		if isLibrary(src) { // queued by a cast from before libraries, which took them for files
@@ -83,6 +83,9 @@ func (p *queuePlayer) saveQueue() {
 	for _, i := range p.items {
 		o := py.NewObject().Set("src", i.Src).Set("kind", i.Kind).Set("title", i.Title).Set("transcode", i.Transcode).
 			Set("subs", i.Subs).Set("duration", i.Duration)
+		if i.Audio {
+			o.Set("audio", true)
+		}
 		if i.fromStart {
 			o.Set("from_start", true)
 		}
@@ -176,7 +179,7 @@ func (p *queuePlayer) add(instead bool, args []any, opts *py.Object) error {
 
 func (p *queuePlayer) newItem(src string, opts *py.Object) item {
 	it := item{Src: src, Kind: "file", Title: src[strings.LastIndexByte(src, '/')+1:],
-		Transcode: py.Truthy(opts.Get("transcode")), Subs: !py.Truthy(opts.Get("no_subs")),
+		Transcode: py.Truthy(opts.Get("transcode")), Audio: py.Truthy(opts.Get("audio")), Subs: !py.Truthy(opts.Get("no_subs")),
 		fromStart: py.Truthy(opts.Get("from_start"))}
 	switch {
 	case isLibrary(src):
@@ -189,6 +192,8 @@ func (p *queuePlayer) newItem(src string, opts *py.Object) item {
 		}
 	case IsURL(src):
 		it.Kind, it.Title = "url", LinkTitle(src)
+	case it.Audio && src == computerSound:
+		it.Kind, it.Title = computerSound, computerSoundTitle
 	}
 	return it
 }

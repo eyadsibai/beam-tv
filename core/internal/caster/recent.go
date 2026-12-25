@@ -18,7 +18,7 @@ func (p *queuePlayer) recentSession(it item) *recent.Session {
 		return nil
 	}
 	store := recent.New(filepath.Dir(p.queueFile))
-	session, _ := store.Session(recent.Source{Kind: it.Kind, Ref: it.Src, Title: it.Title, LibraryServer: it.Server, Transcode: it.Transcode, Subs: it.Subs})
+	session, _ := store.Session(recent.Source{Kind: it.Kind, Ref: it.Src, Title: it.Title, LibraryServer: it.Server, Transcode: it.Transcode, Subs: it.Subs, Audio: it.Audio})
 	return session
 }
 
