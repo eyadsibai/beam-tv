@@ -32,3 +32,5 @@ RIMOKON_MAC_SWIFT_VOLUME=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1
 RIMOKON_MAC_SWIFT_HOLD=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacAndroidHoldSimulator$' -v ./internal/contract/androidtv
 # What the app does: its Store, panel and remote window, with a rimokon that writes down its commands.
 RIMOKON_MAC_SWIFT_APP=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -run '^TestMacApp$' -v ./internal/contract/frontend
+# Only on this branch, which is never merged: planted faults, for #864.
+RIMOKON_MAC_FAULTS=1 RIMOKON_CONTRACT_STRICT=1 go -C ../core test -count=1 -timeout 40m -run '^TestMacFaultsAreCaught$' -v ./internal/contract/frontend
