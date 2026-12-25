@@ -732,7 +732,7 @@ Item {
   function nextCast() { castCmd(["next"]) }
 
   function browseVideo() {
-    if (!browseProcess.running) browseProcess.running = true
+    filePicker.open()
   }
 
   function formatTime(secs) {
@@ -862,33 +862,7 @@ Item {
     }
   }
 
-  // What the caster plays, videos then music (IsVideo and isAudioFile). GTK's patterns mind the case.
-  readonly property string mediaPatterns: ["mp4", "mkv", "webm", "mov", "m4v", "avi", "ts", "mpg", "mpeg", "wmv", "flv", "ogg",
-      "mp3", "m4a", "aac", "flac", "wav", "oga", "opus", "aif", "aiff", "wma"]
-    .map(function(e) { return "*." + e + " *." + e.toUpperCase() }).join(" ")
-
-  // GTK file chooser for videos and music outside the usual folders.
-  Process {
-    id: browseProcess
-    property bool exited: false
-    command: ["zenity", "--file-selection", "--title=" + strings.t("service.browse.title"),
-      "--file-filter=" + strings.t("service.browse.media") + " | " + root.mediaPatterns,
-      "--file-filter=" + strings.t("service.browse.all") + " | *"]
-    stdout: StdioCollector { id: browseOut; waitForEnd: true }
-    onRunningChanged: {
-      if (running) exited = false
-      // A missing zenity binary never emits onExited.
-      else if (!exited) Qt.callLater(function() {
-        if (!browseProcess.exited) { root.lastError = strings.t("service.needZenity"); root.log("WARN", "zenity isn't installed") }
-      })
-    }
-    onExited: function(code) {
-      if (code !== 0) root.logFailure(command, code, "")
-      exited = true
-      var path = String(browseOut.text || "").trim()
-      if (code === 0 && path !== "") root.cast(path)
-    }
-  }
+  FilePicker { id: filePicker; svc: root; words: strings }
 
   // Why an action failed (an app that didn't open), said until the next action or for 8 s:
   // the status that follows it doesn't clear it (#303)

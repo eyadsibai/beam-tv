@@ -39,12 +39,12 @@ func TestTheFFmpegThatTakesInThisComputersSound(t *testing.T) {
 
 // The Linux window's file chooser offers all that a folder gives the queue.
 func TestTheFileChooserOffersWhatCastPlays(t *testing.T) {
-	qml, err := os.ReadFile("../../../apps/linux/Service.qml")
+	qml, err := os.ReadFile("../../../apps/linux/FilePicker.qml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	list := regexp.MustCompile(`(?s)mediaPatterns: \[(.*?)\]`).FindSubmatch(qml)
-	if list == nil || !strings.Contains(string(qml), `" | " + root.mediaPatterns`) {
+	if list == nil || !strings.Contains(string(qml), `" | " + mediaPatterns`) {
 		t.Fatal("the file chooser has no patterns")
 	}
 	for _, ext := range slices.Concat(videoExts, audioExts) {
