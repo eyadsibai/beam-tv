@@ -29,6 +29,7 @@ func TestPage_ShowsWhatEachKindOfTVCanDo(t *testing.T) {
 class E { constructor() { this.value = ""; this.textContent = ""; this.hidden = false; } addEventListener() {} }
 const all = {}, $ = (id) => all[id] ??= new E();
 let state = null, speakerOnly = false;
+const demo = false;
 `
 	const exercise = `
 const buttons = ["do-search", "do-type", "do-tvsearch", "do-link", "do-link-all", "apps-card", "type-card"];
@@ -87,5 +88,34 @@ console.log(JSON.stringify(out));
 		if !reflect.DeepEqual(got[name], want) {
 			t.Errorf("%s shows\n%q, want\n%q", name, got[name], want)
 		}
+	}
+}
+
+// The demo is offline, whatever its TV can do: no search, and one on the TV only while YouTube is on it.
+func TestPage_DemoSearchesOnlyInYouTube(t *testing.T) {
+	text := pageText(t)
+	code := pageSection(t, text, "// ---- pasted links:", "// ---- end of what the TV can do") +
+		pageSection(t, text, "function showDemo(s)", "async function poll()")
+	const setup = `
+class E { constructor() { this.value = ""; this.textContent = ""; this.hidden = false; } addEventListener() {} }
+const all = {}, $ = (id) => all[id] ??= new E();
+let state = null, speakerOnly = false, strip = {};
+const demo = true, clock = String;
+`
+	const exercise = `
+const out = {}, tv = { can_type: true, can_youtube_search: true };
+for (const mode of ["apps", "youtube"]) {
+  strip = { mode };
+  showAbilities({ tv }, false, [{ id: "netflix" }]); showDemo({ tv });
+  out[mode] = ["do-search", "do-tvsearch", "do-type"].filter((id) => !$(id).hidden).join(" ");
+}
+process.stdout.write(JSON.stringify(out));
+`
+	out, err := exec.Command("node", "-e", setup+code+exercise).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got, want := string(out), `{"apps":"do-type","youtube":"do-tvsearch do-type"}`; got != want {
+		t.Errorf("%s, want %s", got, want)
 	}
 }
