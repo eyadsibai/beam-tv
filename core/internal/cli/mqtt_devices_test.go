@@ -183,7 +183,7 @@ func TestMQTTDeviceThatNeverAnswersIsLeftInTime(t *testing.T) {
 		t.Run(c.kind, func(t *testing.T) {
 			sandbox(t, fmt.Sprintf("[%s.den]\nkind='%s'\nhost='127.0.0.1'\n%s", c.group, c.kind, c.settings))
 			if key := device.About(c.kind).Key; c.group == "tv" && key != "" {
-				if err := config.WritePrivate(pair.Path(c.kind, "den", key), []byte("12345678")); err != nil {
+				if err := config.WritePrivate(pair.Path(c.kind, "den", key), []byte("90817263")); err != nil {
 					t.Fatal(err)
 				}
 			}
