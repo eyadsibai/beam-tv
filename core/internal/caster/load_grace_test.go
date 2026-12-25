@@ -298,9 +298,9 @@ func TestACommandEndsABroadcastsLoadGrace(t *testing.T) {
 		l := loadsInABroadcast(t, "dlna")
 		l.asked.pending, l.member.pos.at = 300, 300
 		l.says("PLAYING", 0)
-		for at := 304.0; at <= 306; at++ {
-			l.says("TRANSITIONING", at)
-			l.is("where the same video was before", "playing", 300)
+		for s := 1.0; s <= 3; s++ {
+			l.says("TRANSITIONING", 303+s)
+			l.is("where the same video was before", "playing", 300+s)
 		}
 	})
 	t.Run("a pause and a resume", func(t *testing.T) {
