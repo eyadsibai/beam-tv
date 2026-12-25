@@ -36,12 +36,38 @@ type observation struct {
 	values map[string]string
 }
 
+// A command that goes on being refused is reported this often.
+const refusalsApart = 10 * time.Minute
+
 type cycle struct {
 	*Bridge
 	ctx    context.Context
 	bus    Bus
 	active map[int]*observation
 	wake   chan struct{}
+	born   time.Time        // when Home Assistant last said it's back, and was answered
+	again  <-chan time.Time // when the next answer is due, for one that said so since
+}
+
+// Anybody may say that Home Assistant is back. All devices are asked then, and all of the
+// discovery is sent: no more often than this.
+var birthsApart = 10 * time.Second
+
+func (c *cycle) welcome() error {
+	if c.again != nil {
+		return nil
+	}
+	if wait := birthsApart - time.Since(c.born); wait > 0 {
+		c.again = time.After(wait)
+		return nil
+	}
+	c.born = time.Now()
+	if err := c.announce(c.ctx, c.bus); err != nil {
+		c.online = false
+		return err
+	}
+	c.refreshAll()
+	return nil
 }
 
 func (x *Bridge) cycle(ctx context.Context, b Bus) *cycle {
@@ -103,6 +129,9 @@ func (c *cycle) publishReady() error {
 				c.online = false
 				return err
 			}
+			if d, ok := c.targets[i].Device.(Shower); ok {
+				d.Shown(r.values)
+			}
 		default:
 		}
 	}
@@ -120,17 +149,14 @@ func (c *cycle) receive(m Message) error {
 		if m.Retained {
 			return nil
 		}
-		if err := c.announce(c.ctx, c.bus); err != nil {
-			c.online = false
-			return err
-		}
-		c.refreshAll()
-		return nil
+		return c.welcome()
 	}
 	f, err := c.command(m)
 	// Only a reviewed topic, never the payload or a driver error.
 	defer func() {
-		if known, ok := c.commands[m.Topic]; ok && c.notify != nil && err != nil {
+		// Nor again and again: whoever sends them could fill the journal.
+		if known, ok := c.commands[m.Topic]; ok && c.notify != nil && err != nil && time.Since(c.refused[m.Topic]) > refusalsApart {
+			c.refused[m.Topic] = time.Now()
 			c.notify("refused command: " + c.targets[known.target].Name + " " + known.Key)
 		}
 	}()
@@ -199,7 +225,11 @@ func (x *Bridge) Serve(ctx context.Context, s Session, interval time.Duration) e
 	c.refreshAll()
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	clock := clocks{start: now()}
 	for {
+		if clock.slept() {
+			return ErrLink
+		}
 		select {
 		case <-s.Lost():
 			return ErrLink
@@ -207,6 +237,11 @@ func (x *Bridge) Serve(ctx context.Context, s Session, interval time.Duration) e
 			return ctx.Err()
 		case <-tick.C:
 			c.refreshAll()
+		case <-c.again:
+			c.again = nil
+			if err := c.welcome(); err != nil {
+				return err
+			}
 		case <-c.wake:
 			if err := c.publishReady(); err != nil {
 				return err
@@ -219,6 +254,11 @@ func (x *Bridge) Serve(ctx context.Context, s Session, interval time.Duration) e
 			case <-s.Lost():
 				return ErrLink
 			default:
+			}
+			// What was sent before the computer slept arrives now, and looks new. The
+			// next session has other command topics.
+			if clock.slept() {
+				return ErrLink
 			}
 			if err := c.receive(m); err != nil && !errors.Is(err, ErrRefused) {
 				return err

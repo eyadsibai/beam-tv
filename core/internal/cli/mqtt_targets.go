@@ -18,6 +18,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
@@ -30,7 +31,8 @@ type mqttTarget struct {
 	plan       schedule.Plan
 	allowed    map[string]bool
 	generation string
-	playback   caster.Playback
+	looked     caster.Playback // the last look's
+	playback   caster.Playback // the one shown, which the buttons are for
 }
 
 func mqttTargets(p mqtt.Profile) ([]mqtt.Target, error) {
@@ -250,9 +252,9 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 		}
 	}
 	if d.entry.Kind == "tv" && device.About(row.Kind).Casts() {
-		d.playback = caster.Playback{}
+		d.looked = caster.Playback{}
 		if p, ok := caster.WatchCast(ctx, d.entry.Name, rec.Value("host")); ok {
-			d.playback = p
+			d.looked = p
 			values["cast"] = p.State
 			if p.Position >= 0 {
 				values["seconds"] = strconv.Itoa(p.Position)
@@ -301,6 +303,14 @@ func (d *mqttTarget) Observe(ctx context.Context) map[string]string {
 		}
 	}
 	return values
+}
+
+// Shown is mqtt.Shower's.
+func (d *mqttTarget) Shown(values map[string]string) {
+	d.playback = caster.Playback{}
+	if values["cast"] != "" {
+		d.playback = d.looked
+	}
 }
 
 // Never attempt a connection merely because a TV might be present.
@@ -352,6 +362,10 @@ func (d *mqttTarget) Set(ctx context.Context, key, v string) error {
 		plan = d.plan
 	case "play", "pause":
 		conf, _ := speakerOf(rec)
+		conf, err := follow.Speaker(ctx, conf, true) // another speaker may have its address now
+		if err != nil {
+			return mqtt.ErrRefused
+		}
 		sp, err := device.OpenSpeaker(conf)
 		if err != nil {
 			return mqtt.ErrRefused
@@ -384,5 +398,6 @@ func (d *mqttTarget) Set(ctx context.Context, key, v string) error {
 			return mqtt.ErrRefused
 		}
 	}
-	return runSchedulePlan(ctx, plan)
+	// Other devices are read meanwhile, so the environment stays as it is
+	return runSchedulePlanWithClock(ctx, plan, time.Now, runBoundAction)
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const root = "rimokon"
@@ -17,6 +18,12 @@ type Device interface {
 	Revision() string
 	Observe(context.Context) map[string]string
 	Set(ctx context.Context, property, value string) error
+}
+
+// A Shower has buttons for what Home Assistant shows. It's told which reading that is now: one
+// that was interrupted never was.
+type Shower interface {
+	Shown(values map[string]string)
 }
 
 type Target struct {
@@ -85,6 +92,7 @@ func (x *Bridge) build(session string) {
 	x.fields = nil
 	x.commands = map[string]entity{}
 	x.observed = map[string]string{}
+	x.refused = map[string]time.Time{}
 	installation := x.manifest.Installation
 	x.Availability = root + "/" + installation + "/available"
 	for i, t := range x.targets {

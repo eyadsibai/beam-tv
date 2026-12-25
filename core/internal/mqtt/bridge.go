@@ -35,6 +35,7 @@ type Bridge struct {
 	connected    func()
 	notify       func(string)
 	pending      []string
+	refused      map[string]time.Time // when each command topic was last reported
 	Availability string
 }
 
@@ -121,9 +122,31 @@ func (x *Bridge) report(ctx context.Context, b Bus, i int, values map[string]str
 	return nil
 }
 
+// now is a variable for the tests, which have the computer sleep.
+var now = time.Now
+
+// ages are how long ago at was, by the clock that stands still while the computer sleeps, and by
+// the one on the wall.
+func ages(at time.Time) (awake, wall time.Duration) {
+	n := now()
+	return n.Sub(at), n.Round(0).Sub(at.Round(0))
+}
+
+// clocks tell whether the computer has slept since start.
+type clocks struct {
+	start time.Time
+	least time.Duration // by which the wall's was ahead: it may be put back
+}
+
+func (c *clocks) slept() bool {
+	awake, wall := ages(c.start)
+	c.least = min(c.least, wall-awake)
+	return wall-awake-c.least > 3*time.Second
+}
+
 func (m Message) fresh() bool {
-	age := time.Since(m.At)
-	return age >= 0 && age <= 3*time.Second
+	awake, wall := ages(m.At)
+	return awake >= 0 && max(awake, wall) <= 3*time.Second
 }
 
 func (x *Bridge) command(m Message) (entity, error) {
