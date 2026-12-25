@@ -19,6 +19,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast" // registers the chromecast driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"     // registers the dlna driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"         // registers the lg driver
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/roku"       // registers the Roku ECP driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"    // registers the samsung driver
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"

@@ -2,6 +2,17 @@
 
 Setting up, several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, and every command.
 
+## Roku TVs and players
+
+Run `rimokon setup` and choose the Roku, or use `rimokon setup <host>` if discovery misses it. There's no pairing code. If control is blocked, check **Settings → System → Advanced system settings → Control by mobile apps**. Use it only on a trusted network. ECP uses unencrypted requests. Rimokon checks the receiver's reported identity before each action, but those reports aren't authenticated.
+
+- `rimokon remote` opens the terminal remote. Try `rimokon key home`, `rimokon key --hold 1s right` or `rimokon type 'The big race'` with a search box focused.
+- `rimokon apps --all` lists installed channels. Use `rimokon app netflix` or `rimokon youtube VIDEO_ID`. The YouTube app must be installed.
+- On a Roku TV, `rimokon tv input` lists inputs, `rimokon input 2` selects HDMI 2 and `rimokon off` puts the TV in standby. A streaming player stays on. To wake a TV, enable Fast TV Start where available.
+- `rimokon vol up` and `rimokon vol down` send steps. Mute toggles, and unmute uses an up/down step. Roku doesn't report an absolute level. The terminal, bar and Mac remotes use the same TV selection. Select a different TV to cast files.
+
+Tested with Rimokon's simulator only. A real TV and player still need checks for blocked control, wake from standby, app IDs, held keys and focused text.
+
 ## First run
 
 If you are upgrading from a previous plain settings file, [convert it first](configuration.md#upgrading-to-v0110) using `rimokon settings migrate`.

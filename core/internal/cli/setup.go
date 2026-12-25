@@ -24,7 +24,7 @@ import (
 
 const setupHelp = `rimokon setup [ip] [--yes]  find the TVs and speakers on this network, pair them, name them, save them
 
-Finds LG webOS, Samsung Tizen and Android/Google TVs (full control), Chromecasts and Nest
+Finds LG webOS, Samsung Tizen, Android/Google TVs and Roku receivers (control), Chromecasts and Nest
 displays (Google Cast), any other DLNA TV (casting only), and speakers: Sonos, Denon/Marantz
 (HEOS) and Yamaha (MusicCast). An Android TV with Chromecast built-in is cast to over Google
 Cast. On Linux with libcec's cec-client, it also offers the TV this computer is plugged into,

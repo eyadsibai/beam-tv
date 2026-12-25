@@ -9,7 +9,7 @@ import (
 
 // Rimokon's own names for the kinds, in the order that people read them. Each has a driver.
 var (
-	OwnKinds        = []string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}
+	OwnKinds        = []string{"lg", "samsung", "androidtv", "roku", "chromecast", "dlna", "cec"}
 	OwnSpeakerKinds = []string{"sonos", "heos", "musiccast"}
 )
 

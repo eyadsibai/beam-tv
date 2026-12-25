@@ -122,6 +122,10 @@ func (b *beam) firewall(ctx context.Context, name, action string) int {
 	if tv == nil {
 		tv = config.NewDict()
 	}
+	if k := device.About(tv.Value("kind")); k.ControlOnly {
+		fmt.Fprintf(b.stdout, "%s uses outgoing requests only. No casting firewall rule is needed.\n", name)
+		return 0
+	}
 	if device.About(tv.Value("kind")).NoNetwork {
 		fmt.Fprintf(b.stdout, "%s is controlled over HDMI-CEC, with no network, so there's nothing to let through.\n", name)
 		return 0

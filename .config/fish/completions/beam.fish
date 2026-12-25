@@ -103,6 +103,8 @@ function __beam_tv_tool
             echo __beam_samsung
         case androidtv
             echo __beam_androidtv
+        case roku
+            echo __beam_roku
         case dlna
             echo beam_dlna
         case chromecast
@@ -247,6 +249,16 @@ complete -c __beam_cec -n __fish_use_subcommand -a host -d 'The TV\'s adapter'
 complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO INPUT POWER VOLUMEUP VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN GUIDE RED GREEN YELLOW BLUE'
 complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
+
+# Roku ECP, selected through beam tv (there is no separate executable).
+complete -c __beam_roku -f
+complete -c __beam_roku -n __fish_use_subcommand -a 'find status host on off vol mute unmute play pause ff rew input apps app youtube key type remote pipe'
+complete -c __beam_roku -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4'
+complete -c __beam_roku -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_roku -n '__fish_seen_subcommand_from input' -a '1 2 3 4 tuner av'
+complete -c __beam_roku -n '__fish_seen_subcommand_from find apps' -l json -d 'JSON output'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type youtube' -l stdin -d 'Read it from stdin'
 
 # An Android TV's, the same way
 complete -c __beam_androidtv -f

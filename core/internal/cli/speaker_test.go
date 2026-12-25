@@ -372,7 +372,7 @@ func TestSpeakerCommandErrors(t *testing.T) {
 	} {
 		code, _, errs, _ := runBeam(t, args...)
 		if code != 1 || errs != "rimokon: TV 'odd' has an unknown kind 'toaster' "+
-			"(lg, samsung, androidtv, chromecast, dlna or cec)\n" {
+			"(lg, samsung, androidtv, roku, chromecast, dlna or cec)\n" {
 			t.Errorf("%q: exit %d %q", args, code, errs)
 		}
 	}

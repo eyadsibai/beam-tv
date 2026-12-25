@@ -104,18 +104,21 @@ func Match(name string, listed []Listed, ids []string) (hit Listed, ok bool) {
 }
 
 // TV is what Check needs of the TV the favourites are for: nil is none set up.
-type TV struct{ Name, Kind string }
+type TV struct {
+	Name, Kind  string
+	MissingList string // supplied by drivers that require proof of installation
+}
 
 // Check is beam apps --json, {"tv", "kind", "checked", "apps": [...]}: each favourite with
 // the ID beam app takes to open it, its label, and whether the TV can. listed is the TV's
 // own list of its apps (an LG or a Samsung TV's), nil when there's none; checked is false
 // when that list is an old one, or none, so what Beam knows of the apps stands in for it.
 func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
-	kind, tvName := "", ""
+	kind, tvName, missing := "", "", ""
 	if tv != nil {
-		kind, tvName = tv.Kind, tv.Name
+		kind, tvName, missing = tv.Kind, tv.Name, tv.MissingList
 	}
-	if kind != "lg" && kind != "samsung" {
+	if kind != "lg" && kind != "samsung" && missing == "" {
 		checked = true
 	}
 	var rows []*py.Object
@@ -176,6 +179,8 @@ func Check(names []string, tv *TV, listed []Listed, checked bool) *py.Object {
 			default:
 				row.Set("reason", "the TV didn't list its apps, and Rimokon doesn't know this one's ID")
 			}
+		case missing != "":
+			row.Set("reason", missing)
 		case kind == "lg": // the TV didn't answer and nothing is saved: the names Beam knows
 			switch {
 			case app != nil && len(app.LG) > 0:

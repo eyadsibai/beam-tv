@@ -2,6 +2,10 @@
 
 The quick way is in the [README](../README.md#install). This page has the details: what Rimokon needs, tab completion, and [moving from Beam](#coming-from-beam).
 
+## Roku TV or streaming player
+
+The [Roku remote](using-beam.md#roku-tvs-and-players) uses the built-in local control protocol. No extra package or pairing code is needed. Enable **Control by mobile apps** on the Roku if it refuses commands. Tested on the simulator only.
+
 ## What you need
 
 Only the bar widget needs Omarchy. Pick the parts that match your setup:

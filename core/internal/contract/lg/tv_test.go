@@ -16,7 +16,7 @@ func TestCommands_UnknownTVKind(t *testing.T) {
 	h := newTV(t)
 	h.tvs("living", tvSettings("living", "lg", h.host), tvSettings("box", "bose", nowhere))
 	for _, args := range [][]string{{"-t", "box", "status"}, {"box", "vol", "5"}, {"-t", "box", "on"}, {"box", "off"}} {
-		h.Beam(args...).Want(1, "", "beam: TV 'box' has an unknown kind 'bose' (lg, samsung, androidtv, chromecast, dlna or cec)\n")
+		h.Beam(args...).Want(1, "", "beam: TV 'box' has an unknown kind 'bose' (lg, samsung, androidtv, roku, chromecast, dlna or cec)\n")
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -96,6 +97,13 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	facts := device.About(c.kind)
+	if facts.ControlOnly {
+		t.Set("control_only", true)
+	}
+	if facts.VolumeStepsOnly {
+		t.Set("volume_steps_only", true)
+	}
 	if notPaired {
 		t.Set("paired", false)
 	}
@@ -147,9 +155,13 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, w
 			link = v
 		}
 		name := d.Value("name")
-		tvs = append(tvs, py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
+		entry := py.NewObject().Set("id", name).Set("kind", valueOrNull(d, "kind")).
 			Set("host", valueOrNull(d, "host")).Set("speaker", link).Set("sonos", link).
-			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in")))
+			Set("current", name == c.tv).Set("default", name == saved).Set("sleep_at", sleepOf(name, "sleep_at")).Set("sleep_in", sleepOf(name, "sleep_in"))
+		if device.About(d.Value("kind")).ControlOnly {
+			entry.Set("control_only", true)
+		}
+		tvs = append(tvs, entry)
 	}
 	speakers := []any{}
 	for _, n := range snames {
@@ -270,7 +282,19 @@ func (c *command) screenStatus() any {
 }
 
 // screenName is what to call the app on screen, the same in every remote (shared/apps).
-func (c *command) screenName(app string) (name, builtin string) { return apps.ScreenName(app) }
+func (c *command) screenName(app string) (name, builtin string) {
+	if labels := device.About(c.kind).ScreenLabels; labels != nil {
+		for _, known := range apps.Known(c.kind) {
+			if slices.Contains(known.IDs(c.kind), app) {
+				return known.Label, ""
+			}
+		}
+		if label := labels[app]; label != "" {
+			return label, ""
+		}
+	}
+	return apps.ScreenName(app)
+}
 
 // scenes are ~/.config/beam/scenes/*, each with its first comment line.
 func scenes() []any {

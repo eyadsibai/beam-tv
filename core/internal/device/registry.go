@@ -67,9 +67,21 @@ type Kind struct {
 	New       Factory
 	PairWords PairWords // why pairing failed, for the causes it can tell
 
+	// ControlOnly means this endpoint accepts control requests but not cast media.
+	ControlOnly bool
+
+	// VolumeStepsOnly means the remote must send relative changes, never a target level.
+	VolumeStepsOnly bool
+
+	// MissingAppList explains why a favourite cannot be offered without a verified installed list.
+	MissingAppList string
+
 	// NoNetwork is a TV reached by a cable (HDMI-CEC): it has no address, takes no cast, and no
 	// firewall or route is in its way. Its host is an adapter.
 	NoNetwork bool
+
+	// ConfirmEndpoint: discovery identifies only the default port, and a confirmed replacement loses the previous identity.
+	ConfirmEndpoint bool
 	// Searched is a TV that its driver looks for when no address is set.
 	Searched bool
 	// WakeOnLAN is a TV that's woken by its MAC address (its driver is a Waker).
@@ -87,6 +99,8 @@ type Kind struct {
 	// Name is what people call it. SetupWords say what Rimokon can do with one, in setup's list: ""
 	// for casting only.
 	Name, SetupWords string
+	// ScreenLabels names built-in screens not included in the list of apps.
+	ScreenLabels map[string]string
 
 	// Key is what pair.Path calls the file with a TV's own pairing key. SharedKeys are the files in
 	// config.toml's folder (config.SecretFile) that pair with every TV of the kind. A kind without
@@ -165,6 +179,23 @@ var tvs = newRegistry[Kind]("drivers")
 
 // Register makes a kind of TV known. Its driver does, once, from init.
 func Register(kind string, k Kind) { tvs.register(kind, k) }
+
+// TVSetup describes how to recognise an existing, controllable TV at setup.
+func TVSetup() config.TVSetup {
+	return config.TVSetup{
+		NetworkRemote: func(kind string) bool {
+			k := About(kind)
+			return k.Remote && !k.NoNetwork
+		},
+		EndpointPort: func(kind string) int {
+			k := About(kind)
+			if k.ConfirmEndpoint && len(k.Ports) != 0 {
+				return k.Ports[0]
+			}
+			return 0
+		},
+	}
+}
 
 // Has says whether kind has a driver.
 func Has(kind string) bool {

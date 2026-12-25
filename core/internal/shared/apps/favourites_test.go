@@ -72,8 +72,8 @@ func rows(names []string, tv *TV, listed []Listed, checked bool) map[string]stri
 }
 
 func TestCheck(t *testing.T) {
-	lg := &TV{"living", "lg"}
-	sam := &TV{"sam", "samsung"}
+	lg := &TV{Name: "living", Kind: "lg"}
+	sam := &TV{Name: "sam", Kind: "samsung"}
 	notKnown := "-not an app Rimokon knows on Android TV; add its package name to apps in config.toml"
 	for _, c := range []struct {
 		what string
@@ -97,18 +97,20 @@ func TestCheck(t *testing.T) {
 		{"an ID given by itself, unlisted", rows([]string{"11101200001", "Netflix"}, sam, nil, false),
 			map[string]string{"11101200001": "11101200001", "Netflix": "-the same app as 11101200001"}},
 		{"an Android TV", rows([]string{"Shahid", "com.example.app", "Foo", "Peacock", "3201234567890", "a.é"},
-			&TV{"bed", "androidtv"}, nil, true),
+			&TV{Name: "bed", Kind: "androidtv"}, nil, true),
 			map[string]string{"Shahid": "net.mbc.shahidTV", "com.example.app": "com.example.app", "a.é": "a.é",
 				"Foo": notKnown, "Peacock": notKnown, "3201234567890": notKnown}},
-		{"casting only", rows([]string{"Netflix"}, &TV{"box", "dlna"}, nil, true),
+		{"casting only", rows([]string{"Netflix"}, &TV{Name: "box", Kind: "dlna"}, nil, true),
 			map[string]string{"Netflix": "-this TV is for casting only"}},
-		{"HDMI-CEC", rows([]string{"Netflix", "com.example.app"}, &TV{"desk", "cec"}, nil, true),
+		{"HDMI-CEC", rows([]string{"Netflix", "com.example.app"}, &TV{Name: "desk", Kind: "cec"}, nil, true),
 			map[string]string{"Netflix": "-HDMI-CEC can't open apps", "com.example.app": "-HDMI-CEC can't open apps"}},
-		{"Google Cast", rows([]string{"Netflix"}, &TV{"kitchen", "chromecast"}, nil, true),
+		{"Google Cast", rows([]string{"Netflix"}, &TV{Name: "kitchen", Kind: "chromecast"}, nil, true),
 			map[string]string{"Netflix": "-a Google Cast device can't open apps"}},
 		{"no TV", rows([]string{"Netflix"}, nil, nil, true), map[string]string{"Netflix": "-no TV set up (rimokon setup)"}},
-		{"a kind Rimokon doesn't know", rows([]string{"Netflix"}, &TV{"x", "roku"}, nil, true),
-			map[string]string{"Netflix": "-unknown kind of TV 'roku'"}},
+		{"a Roku's installed channels", rows([]string{"Netflix", "YouTube", "Other"}, &TV{Name: "den", Kind: "roku", MissingList: "the Roku didn't list its installed channels"}, []Listed{{"837", "YouTube"}}, true), map[string]string{"Netflix": "-not installed on the TV", "YouTube": "837", "Other": "-not installed on the TV"}},
+		{"a Roku that won't list", rows([]string{"Netflix"}, &TV{Name: "den", Kind: "roku", MissingList: "the Roku didn't list its installed channels"}, nil, false), map[string]string{"Netflix": "-the Roku didn't list its installed channels"}},
+		{"a kind Rimokon doesn't know", rows([]string{"Netflix"}, &TV{Name: "x", Kind: "toaster"}, nil, true),
+			map[string]string{"Netflix": "-unknown kind of TV 'toaster'"}},
 	} {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s:\n got %q\nwant %q", c.what, c.got, c.want)

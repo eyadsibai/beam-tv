@@ -135,7 +135,7 @@ private struct TVRemoteView: View {
                     .lineLimit(1)
             }
             Spacer()
-            if !cec {
+            if !cec && !store.controlOnly {
                 Button {
                     store.newAction()
                     Shell.fire("beam", store.tvArgs(["tv", "peek"]), timeout: nil)
@@ -155,10 +155,17 @@ private struct TVRemoteView: View {
             }
             .buttonStyle(.borderless)
             .help(store.muted ? "Unmute (m)" : "Mute (m)")
-            Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
-                .help("Volume (+ / −)")
-            Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
-                .font(.caption.monospacedDigit()).frame(width: 26, alignment: .trailing)
+            if store.stepVolumeOnly {
+                Button { store.nudgeVolume(-1) } label: { Image(systemName: "speaker.minus") }
+                    .accessibilityLabel("Volume down")
+                Button { store.nudgeVolume(1) } label: { Image(systemName: "speaker.plus") }
+                    .accessibilityLabel("Volume up")
+            } else {
+                Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
+                    .help("Volume (+ / −)")
+                Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
+                    .font(.caption.monospacedDigit()).frame(width: 26, alignment: .trailing)
+            }
         }
         .disabled(!store.volumeReachable)
     }
@@ -406,6 +413,7 @@ private struct TVRemoteView: View {
             if padOn { padOn = false } else { NSApp.keyWindow?.close() }
         default:
             // No pointer or typing over HDMI-CEC
+            if store.controlOnly && chars == "c" { return true }
             if cec && ["c", "/", "t", "[", "]"].contains(chars) { return true }
             switch chars {
             case "h": press("HOME")

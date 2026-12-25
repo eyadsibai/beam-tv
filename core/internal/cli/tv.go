@@ -457,6 +457,9 @@ func parseClock(s string) (d time.Duration, relative, ok bool) {
 // tvCast is beam tv cast <file|dir|url>...: Beam's player (cast play), which this
 // process becomes.
 func (c *command) tvCast(args []string) int {
+	if device.About(c.kind).ControlOnly {
+		return c.cantDo("cast media")
+	}
 	if len(args) == 0 {
 		return c.usage("usage: " + c.voice().named() + " cast <file|dir|url>...   (see: cast --help)")
 	}
@@ -474,7 +477,11 @@ func (c *command) tvCast(args []string) int {
 
 // tvUnknown is a beam tv <command> there's no such command for.
 func (c *command) tvUnknown(args []string) int {
-	return c.usage(fmt.Sprintf("unknown command %s; see: rimokon tv --help", py.Repr(args[0])))
+	code := c.usage(fmt.Sprintf("unknown command %s; see: rimokon tv --help", py.Repr(args[0])))
+	if device.About(c.kind).ControlOnly {
+		return 2
+	}
+	return code
 }
 
 func (c *command) tvHelp() int {

@@ -45,7 +45,7 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 		fmt.Fprintln(c.stdout, "TV settings opened. Find OLED or panel care, if your model offers it. The TV runs any panel care you choose.")
 		return 0
 	}
-	if device.About(kind).NoNetwork {
+	if k := device.About(kind); k.NoNetwork || k.ControlOnly {
 		return c.cantDo("receive screen test patterns")
 	}
 	host := os.Getenv(config.CastAddressVariable)

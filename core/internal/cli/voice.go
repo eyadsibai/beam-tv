@@ -122,6 +122,8 @@ var usages = map[string]string{
 // voices are the voices by kind. A kind with none (one whose driver isn't ported from a
 // Python tool) speaks as beam, with the shared usages and "<command> failed: ...".
 var voices = map[string]voice{
+	"roku": {command: "rimokon tv", failedAs: true, help: rokuHelp, parse: parseRoku},
+
 	"lg": {tool: "lgtv", command: "rimokon tv", failedAs: true, parse: parseTV},
 	"samsung": {tool: "samsungtv", command: "rimokon tv", parse: parseSamsung, discovers: true, plainVolume: true, help: samsungHelp, usages: map[string]string{
 		"key":   "key UP|DOWN|ENTER|RETURN|HOME|... (several allowed)",
@@ -285,6 +287,9 @@ func voiceOf(kind string) voice {
 		kind = config.DefaultKind
 	}
 	if v, ok := voices[kind]; ok {
+		if v.tool == "" {
+			v.tool = naming.Command()
+		}
 		return v
 	}
 	return voice{tool: naming.Command(), command: naming.New, failedAs: true}

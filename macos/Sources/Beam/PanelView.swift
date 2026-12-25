@@ -112,11 +112,18 @@ struct PanelView: View {
             }
             .buttonStyle(.borderless)
             .help(store.hasSonos ? "Mute the \(store.speakerBrand)" : "Mute the TV")
-            Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
-                .opacity(store.muted ? 0.5 : 1)
-            Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
-                .font(.caption.monospacedDigit())
-                .frame(width: 26, alignment: .trailing)
+            if store.stepVolumeOnly {
+                Button { store.nudgeVolume(-1) } label: { Image(systemName: "speaker.minus") }
+                    .accessibilityLabel("Volume down")
+                Button { store.nudgeVolume(1) } label: { Image(systemName: "speaker.plus") }
+                    .accessibilityLabel("Volume up")
+            } else {
+                Slider(value: Binding(get: { store.volume }, set: { store.setVolume($0) }), in: 0...100)
+                    .opacity(store.muted ? 0.5 : 1)
+                Text(store.volumeReachable ? "\(Int(store.volume))" : "—")
+                    .font(.caption.monospacedDigit())
+                    .frame(width: 26, alignment: .trailing)
+            }
         }
         .disabled(!store.volumeReachable)
     }

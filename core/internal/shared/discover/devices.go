@@ -100,9 +100,23 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 	go func() {
 		defer wg.Done()
 		defer stopProbes()
-		open = openPorts(probeCtx, nets, lgPort, samsungPort, androidPort, castPort, sonosPort, heosPort, musicCastPort)
+		ports := []int{lgPort, samsungPort, androidPort, castPort, sonosPort, heosPort, musicCastPort}
+		if len(nets) == 1 && nets[0].Search.Bits() == 32 {
+			ports = append(ports, rokuPort)
+		}
+		open = openPorts(probeCtx, nets, ports...)
 	}()
 	wg.Wait()
+	// Keep the Roku-specific advertisements from their original answering
+	// addresses. Relocation of a verified UPnP description can move other
+	// service evidence, but cannot establish the ECP identity of a blocked
+	// receiver from a claimant's own reply.
+	rokuLocations := map[netip.Addr]string{}
+	for ip, h := range said {
+		if h.roku {
+			rokuLocations[ip] = h.rokuLocation
+		}
+	}
 	var described map[netip.Addr]description
 	if ctx.Err() == nil {
 		described = relocate(ctx, nets, said) // a TV with two addresses, at its description's
@@ -141,7 +155,7 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 			return 0
 		}
 		ports := open[ip]
-		if said[ip] != nil || ports[lgPort] || ports[samsungPort] || ports[androidPort] || ports[castPort] {
+		if said[ip] != nil || ports[lgPort] || ports[samsungPort] || ports[androidPort] || ports[castPort] || ports[rokuPort] {
 			return 0
 		}
 		if _, had := speakerAds[ip]; had || ports[sonosPort] || ports[heosPort] {
@@ -174,6 +188,11 @@ func Find(ctx context.Context, nets []Network) (found []Device, short Shortfall,
 				h = &heard{}
 			}
 			desc, had := described[ip]
+			if h.roku || open[ip][rokuPort] {
+				if roku, ok := rokuDescription(ctx, ip, rokuLocations[ip]); ok {
+					desc, had = roku, true
+				}
+			}
 			if !had && h.location != "" && ctx.Err() == nil {
 				desc = describe(ask(ctx, h.location, ip))
 			}
@@ -234,6 +253,8 @@ var order = map[string]int{"chromecast": 1, "dlna": 1, "sonos": 2, "heos": 2, "m
 func kindOf(h *heard, open map[int]bool, d description, c *Cast) string {
 	maker := py.Lower(d.maker)
 	switch {
+	case d.roku:
+		return "roku"
 	case h.webOS, open[lgPort] && (strings.Contains(maker, "lg") || strings.Contains(h.server, "webos")),
 		strings.Contains(maker, "lg electronics") && d.plays:
 		return "lg"
@@ -278,7 +299,7 @@ func deviceOf(ip netip.Addr, kind string, d description, c *Cast) Device {
 	if screen && (kind == "androidtv" || kind == "chromecast") {
 		dev.Cast = cmp.Or(c.ID, "yes")
 	}
-	dev.CanControl = kind == "lg" || kind == "samsung" || kind == "androidtv"
-	dev.CanCast = d.plays || dev.Cast != "" || kind == "lg" || kind == "samsung"
+	dev.CanControl = kind == "lg" || kind == "samsung" || kind == "androidtv" || d.roku
+	dev.CanCast = !d.roku && (d.plays || dev.Cast != "" || kind == "lg" || kind == "samsung")
 	return dev
 }

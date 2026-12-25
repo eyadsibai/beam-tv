@@ -20,13 +20,21 @@ import (
 
 var hostRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]*$`)
 
+// TVSetup supplies the driver facts used when comparing a discovery result
+// to an existing record. Keep the comparison inside the settings write lock.
+type TVSetup struct {
+	NetworkRemote func(kind string) bool
+	EndpointPort  func(kind string) int // zero unless discovery identifies the endpoint by its port
+}
+
 // NewTV is what AddTV saves for a TV at host under name, over the one saved there (if any):
 // that one's MAC, speaker and the rest while it's the same TV, its speaker alone when it's at
-// another address or turned out to be another one (OtherTV).
-func NewTV(s *Dict, name, kind, host string) *Dict {
+// another address or turned out to be another one (OtherTV). For a user-confirmed
+// replacement of a port-specific profile, pass true to clear its saved identity.
+func (p TVSetup) NewTV(s *Dict, name, kind, host string, replaceIdentity ...bool) *Dict {
 	_, all := TVs(s)
 	old := all[name]
-	if old != nil && (old.Value("host") != host || OtherTV(old, kind)) {
+	if old != nil && (old.Value("host") != host || p.OtherTV(old, kind)) {
 		link := NewDict()
 		for _, k := range linkFields {
 			if v, present := old.Get(k); present {
@@ -35,20 +43,26 @@ func NewTV(s *Dict, name, kind, host string) *Dict {
 		}
 		old = link
 	}
+	if port := p.EndpointPort(kind); old != nil && port != 0 && (!DefaultAPIPort(old, port) || len(replaceIdentity) != 0 && replaceIdentity[0]) {
+		// Discovery selected the standard endpoint, or the owner chose
+		// to replace the profile. Keep the speaker but discard old identity.
+		old = old.Copy()
+		old.Delete("api_port")
+		old.Delete("mac")
+	}
 	return newTV(old, kind, host)
 }
 
 // OtherTV says whether a TV of this kind can't be the one saved as old, whatever its address:
 // Beam controls both, each in its own way. One saved for casting only (dlna, chromecast) may
 // well be the same TV, better recognised now. One saved without a kind is an LG, as everywhere.
-func OtherTV(old *Dict, kind string) bool {
-	controls := func(k string) bool { return k == "lg" || k == "samsung" || k == "androidtv" }
+func (p TVSetup) OtherTV(old *Dict, kind string) bool {
 	was := cmp.Or(old.Value("kind"), DefaultKind)
-	return was != kind && controls(was) && controls(kind)
+	return was != kind && p.NetworkRemote(was) && p.NetworkRemote(kind)
 }
 
 // AddTV saves a TV under name. It becomes the current one only when there's none.
-func AddTV(name, kind, host string) error {
+func (p TVSetup) AddTV(name, kind, host string, replaceIdentity ...bool) error {
 	if kind != "cec" && !hostRe.MatchString(host) { // cec: a port, /dev/ttyACM0
 		return fmt.Errorf("not an address: %q", host)
 	}
@@ -57,7 +71,7 @@ func AddTV(name, kind, host string) error {
 		if err != nil {
 			return err
 		}
-		if err := c.saveTV(name, NewTV(s, name, kind, host)); err != nil {
+		if err := c.saveTV(name, p.NewTV(s, name, kind, host, replaceIdentity...)); err != nil {
 			return err
 		}
 		if s.Value("BEAM_TV") != "" {

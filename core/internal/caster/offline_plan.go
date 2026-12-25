@@ -102,6 +102,12 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.SelectedName = ""
 			}
 		}
+		if about := device.About(kind); about.ControlOnly && (t.AddressSource != config.CastAddressVariable || t.Name != "") {
+			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", about.Name+" can't take a video"
+			plan.Targets = append(plan.Targets, t)
+			plan.Refuse(t.Reason)
+			return plan, 1
+		}
 		if device.About(kind).NoNetwork && t.AddressSource != config.CastAddressVariable {
 			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", "HDMI-CEC cannot receive cast media"
 			plan.Targets = append(plan.Targets, t)

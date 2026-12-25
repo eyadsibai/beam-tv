@@ -1,5 +1,9 @@
 # Configuration and security
 
+## Roku
+
+For a Roku TV or player, use `rimokon setup` or save a TV with `kind = "roku"` and `host = "<host>"`. The optional integer `api_port` defaults to 8060. `ROKUTV_HOST` overrides the address for one command. The speaker link works as for other TVs. Setup learns an identity from the device information when available. If that identity changes, run setup again before sending a key. [Controls and limits](using-beam.md#roku-tvs-and-players).
+
 ## Configuration
 
 Rimokon reads `~/.config/rimokon/config.toml` (or `$XDG_CONFIG_HOME/rimokon/config.toml`). `rimokon setup` writes TV and speaker tables, and you can edit the file by hand. Run `rimokon help config` for a quick reference to the file and the migration command. See [the example](../examples/config.toml).
@@ -114,7 +118,7 @@ The following table maps the former setting names to TOML keys. In the environme
 
 | Old TV word | TOML key under `tv.<name>` | Type | Meaning |
 |---|---|---|---|
-| first bare word | `kind` | string | Canonical `lg`, `samsung`, `androidtv`, `chromecast`, `dlna`, `cec`; accept existing aliases and preserve unknown kinds for existing unsupported-kind diagnostics |
+| first bare word | `kind` | string | Canonical `lg`, `samsung`, `androidtv`, `roku`, `chromecast`, `dlna`, `cec`; accept existing aliases and preserve unknown kinds for existing unsupported-kind diagnostics |
 | second bare word | `host` | string | Hostname, IPv4/IPv6 text, or CEC adapter (`auto`, device path). Keep provider-specific address syntax |
 | `mac=` | `mac` | string | MAC address as text |
 | `speaker=`, `sonos=` | `speaker` | string | A named speaker; the newer spelling wins when both are nonempty |
@@ -122,7 +126,7 @@ The following table maps the former setting names to TOML keys. In the environme
 | `addr=` | `addr` | integer | CEC logical address 0–14 (default 0) |
 | `adb=` | `adb` | boolean | Android TV network debugging flag, saved by `rimokon tv adb setup` |
 | `adbport=` | `adbport` | integer | Android wireless-debugging port, absent for default behavior |
-| `api_port=` | `api_port` | integer | Remote API port, default 6466 |
+| `api_port=` | `api_port` | integer | Remote API port, default 6466 for Android TV or 8060 for Roku |
 | `pair_port=` | `pair_port` | integer | Pairing port, default 6467 |
 | `sdb=` | `sdb` | boolean | Samsung app inventory via Tizen Studio |
 | any other `word=value` | `extra.<word>` | string | Losslessly preserve other old fields, using quoted keys as needed. Do not give these fields new behavior |

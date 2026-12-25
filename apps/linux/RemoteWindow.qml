@@ -106,7 +106,8 @@ FloatingWindow {
   // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
   // pointer, typing, apps, screenshots or casting, so those are hidden.
   readonly property bool cec: svc.tv.backend === "cec"
-  onCecChanged: if (cec) { tab = "remote"; padOn = false }
+  readonly property bool remoteOnly: cec || svc.tv.control_only === true
+  onRemoteOnlyChanged: if (remoteOnly) { tab = "remote"; padOn = false }
   readonly property var cecHidden: ["remote.help.type", "remote.help.touchpad", "remote.help.speed", "remote.help.toCast"]
   // Only an LG TV's YouTube app takes a search to show on the TV itself (Shift+Enter in the
   // type box, which its hint line says)
@@ -822,7 +823,7 @@ FloatingWindow {
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
         if (win.helpShown) win.helpShown = false
-        if (k === Qt.Key_Tab) { if (!win.cec) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
+        if (k === Qt.Key_Tab) { if (!win.remoteOnly) win.tab = win.tab === "remote" ? "cast" : "remote"; event.accepted = true; return }
         if (k === Qt.Key_Escape) {
           if (win.ytShown) win.closeYouTube()
           else if (win.padOn) win.padOn = false
@@ -849,6 +850,7 @@ FloatingWindow {
           if ((k === Qt.Key_Return || k === Qt.Key_Enter) && n) { win.playYouTube(win.ytResults[win.ytIndex]); event.accepted = true; return }
         }
         if (k === Qt.Key_Space) { win.playPause(); event.accepted = true }
+        else if (win.remoteOnly && event.text === "c") { event.accepted = true; return }
         else if (win.cec && ["c", "/", "t", "[", "]"].indexOf(event.text) >= 0) { event.accepted = true }  // no pointer or typing
         else if (event.text === "c") { win.padOn = !win.padOn; event.accepted = true }
         else if (map[k] !== undefined) { win.press(map[k], k); event.accepted = true }
@@ -1146,7 +1148,7 @@ FloatingWindow {
 
         // ---- tabs ----
         RowLayout {
-          visible: !win.cec && !win.speakerMode
+          visible: !win.remoteOnly && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {

@@ -35,6 +35,7 @@ _beam_tv_tool() {
     lg|'') print lgtv ;;
     samsung) print samsungtv ;;
     androidtv) print androidtv ;;
+    roku) print rokutv ;;
     dlna) print beam_dlna ;;
     chromecast) print beam_chromecast ;;
     cec) print cectv ;;
@@ -86,6 +87,15 @@ _beam_tool() {
       keys=(UP DOWN LEFT RIGHT ENTER BACK HOME MENU INFO SEARCH SETTINGS GUIDE INPUT POWER VOLUMEUP
         VOLUMEDOWN MUTE PLAY PAUSE PLAYPAUSE STOP FF REW NEXT PREV CHANNELUP CHANNELDOWN RED GREEN
         YELLOW BLUE) ;;
+    rokutv)
+      cmds=('find:find Roku receivers' 'status:power and app or input' 'host:receiver address'
+        'on:turn the Roku TV on' 'off:standby' 'vol:step the volume' mute unmute play pause ff rew
+        'input:list or switch TV inputs' 'apps:list installed channels' 'app:launch a channel'
+        'youtube:play a YouTube video' 'key:press remote keys' 'type:type in a focused field'
+        'remote:terminal remote' 'pipe:control from stdin')
+      keys=(UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay
+        VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN
+        InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4) ;;
     cectv)
       cmds=('find:list the CEC adapters on this computer' 'status:power state and volume'
         'on:turn the TV on' 'off:standby' 'input:switch the TV to this computer'
@@ -141,8 +151,11 @@ _beam_tool() {
 
   local sub=$words[2] n=$(( CURRENT - 2 ))
   case $tool:$sub in
-    lgtv:key|samsungtv:key|androidtv:key|cectv:key) _describe -t keys 'remote key' keys ;;
-    lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol) (( n == 1 )) && compadd up down ;;
+    lgtv:key|samsungtv:key|androidtv:key|cectv:key|rokutv:key) _describe -t keys 'remote key' keys ;;
+    lgtv:vol|samsungtv:vol|androidtv:vol|cectv:vol|rokutv:vol) (( n == 1 )) && compadd up down ;;
+    rokutv:input) (( n == 1 )) && compadd 1 2 3 4 tuner av ;;
+    rokutv:type) compadd -- --enter --stdin ;;
+    rokutv:apps|rokutv:find) (( n == 1 )) && compadd -- --json ;;
     cectv:find) (( n == 1 )) && compadd -- --json ;;
     lgtv:cast|samsungtv:cast|androidtv:cast|lgtv:shot|androidtv:shot) _files ;;
     lgtv:screen) (( n == 1 )) && compadd off on ;;

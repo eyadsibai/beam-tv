@@ -112,6 +112,9 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 		if replacementMAC != "" {
 			return config.SetTVFields(d.Kind, name, "", config.Field{Key: "mac", Value: replacementMAC})
 		}
+		if isNew && device.About(d.Kind).ConfirmEndpoint {
+			return device.TVSetup().AddTV(name, d.Kind, d.IP, true)
+		}
 		return b.saveTV(d, name)
 	}, func() error {
 		b.current(name)
@@ -137,7 +140,7 @@ func (b *beam) setUpTV(ctx context.Context, d discover.Device, as string, taken 
 
 // saveTV saves the TV found as name; where it can't, nothing is.
 func (b *beam) saveTV(d discover.Device, name string) error {
-	err := config.AddTV(name, d.Kind, d.IP)
+	err := device.TVSetup().AddTV(name, d.Kind, d.IP)
 	if err == nil {
 		return nil
 	}
@@ -145,7 +148,7 @@ func (b *beam) saveTV(d discover.Device, name string) error {
 	if serr != nil {
 		return err
 	}
-	lines := []string{config.TVPrefix + name + "=" + py.ShellQuote(config.FormatTV(config.NewTV(s, name, d.Kind, d.IP)))}
+	lines := []string{config.TVPrefix + name + "=" + py.ShellQuote(config.FormatTV(device.TVSetup().NewTV(s, name, d.Kind, d.IP)))}
 	if s.Value("BEAM_TV") == "" {
 		lines = append(lines, "BEAM_TV="+name)
 	}
@@ -155,7 +158,7 @@ func (b *beam) saveTV(d discover.Device, name string) error {
 // oncePaired is what a TV that's set up is asked: whatever ends it here, the TV stays.
 func (b *beam) oncePaired(ctx context.Context, d discover.Device, name string) error {
 	about := device.About(d.Kind)
-	if !about.Remote || about.NoNetwork {
+	if !about.Remote || about.NoNetwork || about.ControlOnly {
 		return nil
 	}
 	if about.NetworkDebugging {

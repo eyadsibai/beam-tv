@@ -136,6 +136,9 @@ func statusLines(st device.Status, v voice) string {
 	if st.Answered.App {
 		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
 	}
+	if st.Input != "" {
+		fmt.Fprintln(&b, "input:  ", st.Input)
+	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
 	} else if v.volumeAlways && st.Answered.Power {
