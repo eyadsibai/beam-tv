@@ -34,7 +34,7 @@ func TestLinuxReleasePackagesAreVerifiedBeforeUpload(t *testing.T) {
 		t.Error("native packages must be verified before upload")
 	}
 	publish := w.jobs["release"]
-	ciWorkflowContains(t, "required release packages", publish, "PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}", "rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm", `sha256sum "${assets[@]}" > SHA256SUMS`)
+	ciWorkflowContains(t, "required release packages", publish, "PACKAGE_RELEASE: ${{ needs.linux-ci.outputs.packages }}", "rimokon-linux-amd64.deb", "rimokon-linux-arm64.deb", "rimokon-linux-amd64.rpm", "rimokon-linux-arm64.rpm", `sha256sum "${assets[@]}" | cmp - SHA256SUMS`)
 }
 
 func TestNativePackageEligibilityFailsClosed(t *testing.T) {
