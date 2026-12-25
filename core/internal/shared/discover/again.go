@@ -20,6 +20,11 @@ func SamsungAgain(ctx context.Context, is func(ctx context.Context, host string)
 	return ssdpAgain(ctx, "urn:samsung.com:device:RemoteControlReceiver:1", is)
 }
 
+// RokuAgain is SamsungAgain for a Roku.
+func RokuAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
+	return ssdpAgain(ctx, "roku:ecp", is)
+}
+
 // AndroidTVAgain is SamsungAgain for an Android TV, by mDNS.
 func AndroidTVAgain(ctx context.Context, is func(ctx context.Context, host string) bool) string {
 	return mdnsAgain(ctx, AndroidTVService, is)

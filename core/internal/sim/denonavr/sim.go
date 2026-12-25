@@ -23,8 +23,9 @@ type State struct {
 }
 
 type Options struct {
-	Host string
-	Port int
+	Host    string
+	Port    int
+	Network bool // Host may be one of scripts/tv-emulator's
 }
 
 type Sim struct {
@@ -45,7 +46,7 @@ func Start(o Options) (*Sim, error) {
 	if o.Host == "" {
 		o.Host = "127.0.0.1"
 	}
-	if err := simkit.CheckHost(o.Host, false); err != nil {
+	if err := simkit.CheckHost(o.Host, o.Network); err != nil {
 		return nil, err
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.Host, strconv.Itoa(o.Port)))

@@ -112,9 +112,15 @@ type SpeakerKind struct {
 	// doesn't answer. Nil is a kind that has nothing of the sort.
 	ID     func(ctx context.Context, c SpeakerConfig) (id string, said bool)
 	Search string // the UPnP device type it answers a search for
+	// Knock is whether a receiver that gives no id takes a connection at the config's Host: it's known by its MAC
+	// address alone then (follow.Known). It's the driver's to do where one takes a single connection at a time.
+	Knock func(ctx context.Context, c SpeakerConfig) bool
 	// Transport: Rimokon plays, pauses and stops it itself (SonosCommander).
 	Transport bool
 }
+
+// ByMAC says whether a speaker of this kind is known by its MAC address alone.
+func (k SpeakerKind) ByMAC() bool { return k.ID == nil && k.Knock != nil }
 
 var speakers = newRegistry[SpeakerKind]("speaker drivers")
 

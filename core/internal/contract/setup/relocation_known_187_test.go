@@ -12,8 +12,10 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/contract"
 	castsim "github.com/eyadsibai/rimokon/core/internal/sim/cast"
+	"github.com/eyadsibai/rimokon/core/internal/sim/denonavr"
 	"github.com/eyadsibai/rimokon/core/internal/sim/heos"
 	"github.com/eyadsibai/rimokon/core/internal/sim/musiccast"
+	"github.com/eyadsibai/rimokon/core/internal/sim/roku"
 	"github.com/eyadsibai/rimokon/core/internal/sim/sonos"
 )
 
@@ -41,6 +43,10 @@ func knownSim(kind, ip, id string) (err error) {
 		if s, err = heos.Start(heos.Options{Host: ip, Network: true}); err == nil {
 			err = s.Set(map[string]any{"players": []any{map[string]any{"name": "Den", "pid": id, "model": "HEOS 1", "ip": ip}}})
 		}
+	case "roku": // the lab answers the searches for it
+		_, err = roku.Start(roku.Options{Host: ip, Join: ip, SSDPPort: roku.FreePort, MAC: id})
+	case "denon-avr":
+		_, err = denonavr.Start(denonavr.Options{Host: ip, Port: 2323, Network: true})
 	default:
 		err = fmt.Errorf("no such device: %s", kind)
 	}

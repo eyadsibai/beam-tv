@@ -206,6 +206,15 @@ If a different device answers and Rimokon can't find a match, check the address 
 - When a MAC address isn't known (the device is behind a router, say), the saved address is used as it is. `rimokon setup` then goes by the ID alone, and says the change.
 - Rimokon keeps the ID and the MAC address in `~/.local/state/rimokon/known/`, one file for each device, which only you can read. They aren't logged.
 
+**Roku:** the Roku says its MAC address, which Rimokon saves in the config. If nothing answers at the saved address, or another Roku does, Rimokon sends one search for Rokus to the local network. It uses and saves a new address only when the Roku there gives the saved MAC address and this computer's own neighbour table has the same one. Another Roku at the saved address gets no command. `rimokon status` never searches, and an address in `ROKUTV_HOST` is never left for another. A Roku on a cable that was saved with its Wi-Fi's MAC address isn't followed: run `rimokon setup`, which asks whether it's yours. It isn't followed either when it has no MAC address in the config, or is behind a router.
+
+**Denon and Marantz receivers with IP Control:** these give no ID at all, so Rimokon goes by the MAC address in this computer's own neighbour table alone. Setup saves it, and so does the first command that finds the receiver at its saved address. If nothing answers there, or a device with another MAC address does, Rimokon sends one search and uses only the receiver that has the saved MAC address. No other receiver gets a command, and none elsewhere is even connected to. This also holds when a TV turns its linked receiver on.
+
+- `rimokon status` never searches, and makes no extra connection to the receiver.
+- A receiver that went from Wi-Fi to a cable, or back, has another MAC address. At its saved address Rimokon then says that another device answers: run `rimokon setup`, which asks whether it's that speaker from now on. At a new address it's set up as a new speaker, as nothing tells that it's the old one.
+- A receiver that doesn't answer searches can't be found at a new address. Run `rimokon setup <ip>`, or change `host` in the config.
+- When the MAC address isn't known (the receiver is behind a router, say), the saved address is used as it is.
+
 ### Finding a DLNA player
 
 The first time you cast to a TV, Rimokon asks that address for its media player. When the TV supplies a usable description and a stable device ID, Rimokon saves the description location and a fingerprint of the ID in a private file under `$XDG_STATE_HOME/rimokon/renderers/` (normally `~/.local/state/rimokon/renderers/`).

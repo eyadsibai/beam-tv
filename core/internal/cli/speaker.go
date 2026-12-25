@@ -125,7 +125,7 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 		if c.setup != nil {
 			return c.usage(c.setup.Error(), c.voice.badCode)
 		}
-		return c.receiverVolume(ctx, c.sp.(device.ReceiverSpeaker), args)
+		return c.receiverVolume(ctx, args)
 	}
 	arg := ""
 	if len(args) > 0 {

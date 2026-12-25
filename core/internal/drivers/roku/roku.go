@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rokuecp"
@@ -64,7 +64,10 @@ func newHTTPClient(dial func(context.Context, string, string) (net.Conn, error))
 	}
 }
 
-type Driver struct{ cfg device.Config }
+type Driver struct {
+	cfg   device.Config
+	known *follow.Known
+}
 
 func init() {
 	device.Register("roku", device.Kind{
@@ -75,21 +78,12 @@ func init() {
 		ScreenLabels:   map[string]string{"home": "Home", "tvinput.dtv": "Live TV", "tvinput.cvbs": "AV"},
 	})
 }
-func New(c device.Config) device.Driver { return &Driver{cfg: c} }
+func New(c device.Config) device.Driver { return &Driver{cfg: c, known: known(c)} }
 func (d *Driver) Info() device.Info {
 	return device.Info{Kind: "roku", Name: d.cfg.Name, Host: d.cfg.Host}
 }
 
-func (d *Driver) Host(_ context.Context) (string, error) {
-	host := d.cfg.Host
-	if override := os.Getenv("ROKUTV_HOST"); override != "" {
-		host = override
-	}
-	if host == "" {
-		return "", device.Errorf(device.ErrCantDo, "set the Roku's host or run rimokon setup")
-	}
-	return rokuHost(host)
-}
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.where(ctx, true) }
 
 func rokuHost(host string) (string, error) {
 	valid, err := speaker.CheckHost(host)
@@ -99,8 +93,8 @@ func rokuHost(host string) (string, error) {
 	return valid, nil
 }
 
-func (d *Driver) endpoint(ctx context.Context) (*session, error) {
-	host, err := d.Host(ctx)
+func (d *Driver) endpoint(ctx context.Context, look bool) (*session, error) {
+	host, err := d.where(ctx, look)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +196,11 @@ func (s *session) WarnOnInvalidConfig(w io.Writer, prefix string) {
 }
 
 func (d *Driver) Connect(ctx context.Context, _ device.PairMode) (device.Session, error) {
-	s, err := d.endpoint(ctx)
+	return d.open(ctx, true)
+}
+
+func (d *Driver) open(ctx context.Context, look bool) (device.Session, error) {
+	s, err := d.endpoint(ctx, look)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +280,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	st := device.Status{Name: name, Power: "on", Answered: device.Answered{Power: true}}
 	// Never learn through an environment override to another address, and never
 	// adopt an unconfigured receiver as a side effect of an ordinary status call.
-	if override := os.Getenv("ROKUTV_HOST"); s.d.cfg.Name != "" && (override == "" || override == s.d.cfg.Host) && s.d.cfg.Field("mac") == "" && r.MAC() != "" {
+	if s.d.cfg.Name != "" && !s.d.elsewhere() && s.d.cfg.Field("mac") == "" && r.MAC() != "" {
 		if err := config.SaveEndpointMAC(s.d.cfg.Kind, s.d.cfg.Name, s.d.cfg.Host, s.d.cfg.Field("api_port"), r.MAC()); err != nil {
 			rimokonlog.LogSafe("rimokon", "DEBUG", "roku: couldn't save the receiver's MAC address", "")
 		}
@@ -327,7 +325,7 @@ func (s *session) Power(ctx context.Context, on bool) error {
 }
 
 func (d *Driver) Wake(ctx context.Context) (string, error) {
-	s, err := d.endpoint(ctx)
+	s, err := d.endpoint(ctx, true)
 	if err != nil {
 		return "", err
 	}
@@ -341,7 +339,7 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 	}
 	// Only a network failure permits WOL. A refusal or identity mismatch
 	// must never turn into a broadcast to a possibly unrelated receiver.
-	if !errors.Is(err, device.ErrUnreachable) || ctx.Err() != nil || s.host != d.cfg.Host {
+	if !errors.Is(err, device.ErrUnreachable) || ctx.Err() != nil || d.elsewhere() {
 		return "", err
 	}
 	mac := rokuecp.ValidMAC(d.cfg.Field("mac"))

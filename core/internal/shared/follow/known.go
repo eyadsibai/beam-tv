@@ -25,6 +25,9 @@ import (
 // on the network can say the id.
 //
 // They're saved the first time a command finds the device at its address, and by setup.
+//
+// A receiver that gives no id at all (ByMAC) is known by its MAC address alone: it's the one on this computer's
+// own word. A Roku's is in its settings (MAC), and the Roku itself gives it as well.
 type Known struct {
 	Kind, Name string
 	Host       string // the address saved
@@ -32,6 +35,10 @@ type Known struct {
 	// ID asks the device at host for its id ("" for one that has none): false when it doesn't answer
 	ID    func(ctx context.Context, host string) (id string, said bool)
 	Again func(ctx context.Context, is func(ctx context.Context, host string) bool) string
+	MAC   string // its MAC address by its settings, which ID gives for it too: nothing is saved here then
+	ByMAC bool   // ID is nil
+	// Knock is whether anything takes a connection at host, when the driver has to see to that itself
+	Knock func(ctx context.Context, host string) bool
 	// Save saves its new address: whether it did
 	Save    func(from, to string) bool
 	Another error // ErrAnother in the words for this kind
@@ -81,25 +88,29 @@ func (k *Known) Where(ctx context.Context, look bool) (string, error) {
 	}
 	it, known := k.load()
 	if !known {
-		if look && knock(h, strconv.Itoa(k.Port), knockWait) {
+		if look && k.knock(ctx, h) {
 			k.learn(ctx, h)
 			k.asked = time.Now()
 		}
 		return h, nil
 	}
-	if it.ID == "" {
+	if it.ID == "" && !k.ByMAC {
 		return h, nil
 	}
 	answers := false
 	way := Way{Saved: h, Answers: func() bool {
-		answers = knock(h, strconv.Itoa(k.Port), knockWait)
+		// A status, asked for again and again, does without: such a receiver takes one connection at a time
+		answers = k.ByMAC && !look || k.knock(ctx, h)
 		return answers
 	}}
 	if look && !discover.Off() && (k.looked.IsZero() || time.Since(k.looked) >= searchEvery) {
 		way.Find = func(ctx context.Context) string {
 			defer func() { k.looked = time.Now() }()
 			return k.Again(ctx, func(ctx context.Context, host string) bool {
-				return knock(host, strconv.Itoa(k.Port), knockWait) && discover.SameMAC(macOf(host), it.MAC) && k.idAt(ctx, host) == it.ID
+				if k.ByMAC { // its answer to the search has it in the table, and no other is connected to
+					return discover.SameMAC(macOf(host), it.MAC) && k.knock(ctx, host)
+				}
+				return k.knock(ctx, host) && discover.SameMAC(macOf(host), it.MAC) && k.idAt(ctx, host) == it.ID
 			})
 		}
 	}
@@ -117,7 +128,10 @@ func (k *Known) Where(ctx context.Context, look bool) (string, error) {
 		if !answers {
 			return nil // off, or gone: the request that follows says so
 		}
-		if mac := macOf(h); mac != "" && !discover.SameMAC(mac, it.MAC) {
+		if mac := macOf(h); config.NormMAC(mac) != "" && !discover.SameMAC(mac, it.MAC) {
+			if k.ByMAC {
+				return k.Another
+			}
 			if id := k.idAt(ctx, h); id != "" && id != it.ID {
 				return k.Another
 			}
@@ -152,9 +166,16 @@ func (k *Known) Learn(ctx context.Context) {
 		rimokonlog.LogSafe("beam-core", "DEBUG", k.Kind+": couldn't forget which device was at the address", "")
 		return
 	}
-	if knock(k.Host, strconv.Itoa(k.Port), knockWait) {
+	if k.knock(ctx, k.Host) {
 		k.learn(ctx, k.Host)
 	}
+}
+
+func (k *Known) knock(ctx context.Context, host string) bool {
+	if k.Knock != nil {
+		return k.Knock(ctx, host)
+	}
+	return knock(host, strconv.Itoa(k.Port), knockWait)
 }
 
 // SameCard says whether the device at host has this one's MAC address, and whether that can be told: only once
@@ -175,6 +196,9 @@ func (k *Known) Is(ctx context.Context, host string) (same, told bool) {
 		return false, false
 	}
 	it, known := k.load()
+	if known && k.ByMAC {
+		return k.SameCard(host)
+	}
 	if !known || it.ID == "" {
 		return false, false
 	}
@@ -184,8 +208,8 @@ func (k *Known) Is(ctx context.Context, host string) (same, told bool) {
 
 // MACOf is the MAC address of the device of this kind and name, "" unless it's known, at this address.
 func MACOf(kind, name, host string) string {
-	k := Known{Kind: kind, Name: name, Host: host}
-	if it, known := k.load(); known && it.ID != "" && k.canTell() {
+	k := Known{Kind: kind, Name: name, Host: host, ByMAC: device.AboutSpeaker(kind).ByMAC()}
+	if it, known := k.load(); known && (it.ID != "" || k.ByMAC) && k.canTell() {
 		return it.MAC
 	}
 	return ""
@@ -212,6 +236,10 @@ func (k *Known) learn(ctx context.Context, h string) {
 	if config.NormMAC(mac) == "" {
 		return
 	}
+	if k.ByMAC {
+		k.save(identity{Host: h, MAC: mac})
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, idWait)
 	defer cancel()
 	if id, said := k.ID(ctx, h); said && ctx.Err() == nil {
@@ -236,6 +264,9 @@ func (k *Known) file() string {
 
 // load is what was saved for the device at the address in the settings.
 func (k *Known) load() (it identity, known bool) {
+	if k.MAC != "" {
+		return identity{Host: k.Host, MAC: k.MAC, ID: k.MAC}, true
+	}
 	data, err := os.ReadFile(k.file())
 	if err != nil || json.Unmarshal(data, &it) != nil || config.NormMAC(it.MAC) == "" {
 		return identity{}, false
@@ -244,6 +275,9 @@ func (k *Known) load() (it identity, known bool) {
 }
 
 func (k *Known) save(it identity) {
+	if k.MAC != "" {
+		return
+	}
 	data, err := json.Marshal(it)
 	if err == nil {
 		err = config.WritePrivate(k.file(), data)

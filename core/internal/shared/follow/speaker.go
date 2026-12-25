@@ -39,17 +39,22 @@ func KnownSpeaker(c device.SpeakerConfig) *Known {
 	}
 	about := device.AboutSpeaker(c.Kind)
 	port, err := speaker.Port(c, about.Port)
-	if about.ID == nil || err != nil {
+	if about.ID == nil && !about.ByMAC() || err != nil {
 		return nil
 	}
-	return &Known{Kind: c.Kind, Name: c.Name, Host: c.Host, Port: port, Another: errAnotherSpeaker,
-		ID: func(ctx context.Context, host string) (string, bool) {
-			there := c
-			there.Host = host
-			return about.ID(ctx, there)
-		},
+	at := func(host string) device.SpeakerConfig {
+		there := c
+		there.Host = host
+		return there
+	}
+	k := &Known{Kind: c.Kind, Name: c.Name, Host: c.Host, Port: port, ByMAC: about.ByMAC(), Another: errAnotherSpeaker,
+		ID: func(ctx context.Context, host string) (string, bool) { return about.ID(ctx, at(host)) },
 		Again: func(ctx context.Context, is func(context.Context, string) bool) string {
 			return discover.SpeakerAgain(ctx, about.Search, is)
 		},
 		Save: func(from, to string) bool { return RememberSpeaker(c.Kind, c.Name, from, to) }}
+	if about.Knock != nil {
+		k.Knock = func(ctx context.Context, host string) bool { return about.Knock(ctx, at(host)) }
+	}
+	return k
 }
