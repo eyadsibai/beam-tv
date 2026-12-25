@@ -20,19 +20,47 @@ import (
 func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Dict) ([]string, error) {
 	as := make([]string, len(tvs))
 	others := make([][]string, len(tvs))
+	moves := tvMoves(ctx, s, tvs)
+	moved := make([]*move, len(tvs))
+	labels := make([]string, len(tvs))
 	for i, d := range tvs {
-		as[i], others[i] = savedAs(ctx, s, d)
+		as[i], others[i] = savedAs(ctx, s, d, moves)
+		labels[i] = as[i]
+		if m := movedHere(d, moves); m != nil && m.name == as[i] {
+			moved[i] = m
+			if m.ask {
+				labels[i] = ""
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	b.showTVs(tvs, as)
+	for _, m := range moves {
+		if m.claims != nil {
+			b.sayClaims(m)
+		}
+	}
+	b.showTVs(tvs, labels)
 	picked, err := b.pickTVs(ctx, len(tvs))
 	if err != nil {
 		return nil, err
 	}
 	var names []string
 	for _, i := range picked {
+		if moved[i] != nil {
+			yes, err := b.isMoved(ctx, *moved[i])
+			if err != nil {
+				return nil, err
+			}
+			if !yes {
+				if !onTerminal(os.Stdin) {
+					continue // nor is it a new TV, which would be the current one from now on
+				}
+				moved[i] = nil
+				as[i], others[i] = savedAs(ctx, s, tvs[i], nil)
+			}
+		}
 		if as[i] == "" {
 			for _, n := range others[i] {
 				fmt.Fprintf(b.stderr, "%s was at this address, but this looks like another TV\n", n)
@@ -43,6 +71,12 @@ func (b *beam) setUpTVs(ctx context.Context, tvs []discover.Device, s *config.Di
 			return nil, err
 		}
 		names = append(names, name)
+		if moved[i] != nil && name == as[i] {
+			b.sayMoved(*moved[i])
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
 	}
 	if _, err := config.UseTV(names[0]); err != nil {
 		return nil, b.cantSave(err, "BEAM_TV="+names[0])

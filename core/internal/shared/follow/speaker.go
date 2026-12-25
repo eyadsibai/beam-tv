@@ -13,7 +13,7 @@ var errAnotherSpeaker = AnotherOf("speaker")
 // Speaker is c with the address the speaker has now (Known.Where), Found when that isn't the one it was saved
 // with. One given by its address, or of a kind that has no id, is as it was.
 func Speaker(ctx context.Context, c device.SpeakerConfig, look bool) (device.SpeakerConfig, error) {
-	k := knownSpeaker(c)
+	k := KnownSpeaker(c)
 	if k == nil {
 		return c, nil
 	}
@@ -27,21 +27,13 @@ func Speaker(ctx context.Context, c device.SpeakerConfig, look bool) (device.Spe
 
 // LearnSpeaker is Known.Learn for a speaker that setup saved.
 func LearnSpeaker(ctx context.Context, c device.SpeakerConfig) {
-	if k := knownSpeaker(c); k != nil {
+	if k := KnownSpeaker(c); k != nil {
 		k.Learn(ctx)
 	}
 }
 
-// IsSpeaker is Known.Is for a speaker.
-func IsSpeaker(ctx context.Context, c device.SpeakerConfig, host string) (same, told bool) {
-	if k := knownSpeaker(c); k != nil {
-		return k.Is(ctx, host)
-	}
-	return false, false
-}
-
-// knownSpeaker is nil for a speaker that can't be followed.
-func knownSpeaker(c device.SpeakerConfig) *Known {
+// KnownSpeaker is nil for a speaker that can't be followed.
+func KnownSpeaker(c device.SpeakerConfig) *Known {
 	if c.Name == "" || c.Given {
 		return nil
 	}

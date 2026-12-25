@@ -39,15 +39,10 @@ func isThe(ctx context.Context, c device.Config, d discover.Device) (same, told 
 	if c.Kind != d.Kind || ctx.Err() != nil {
 		return false, false
 	}
-	drv, err := device.Open(c)
-	if err != nil {
-		return false, false
+	if r := recogniser(c); r != nil {
+		return r.Is(ctx, d.IP)
 	}
-	r, ok := drv.(device.Recogniser)
-	if !ok {
-		return false, false
-	}
-	return r.Is(ctx, d.IP)
+	return false, false
 }
 
 // tvConfig is the TV saved as name, for its driver.
@@ -63,9 +58,8 @@ func tvConfig(name string, tv *config.Dict) device.Config {
 // its address that it isn't: they had it before. Of those saved there, it's the one whose MAC
 // address it gives; one that saved another is another TV. With nothing to tell them apart, it's
 // the first there of its kind, or else the first there (one saved for casting may be this TV,
-// better recognised now). A TV that isn't paired and has another address now is known by its id
-// (device.Recogniser).
-func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name string, others []string) {
+// better recognised now). moves are those of the saved TVs that this one may be (tvMoves).
+func savedAs(ctx context.Context, s *config.Dict, d discover.Device, moves []move) (name string, others []string) {
 	names, all := config.TVs(s)
 	var at []string
 	for _, n := range names {
@@ -100,13 +94,8 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 			others = append(others, nameOf(n))
 		}
 	}
-	for _, n := range names {
-		if slices.Contains(at, n) {
-			continue
-		}
-		if same, _ := isThe(ctx, tvConfig(n, all[n]), d); same {
-			return nameOf(n), others
-		}
+	if m := movedHere(d, moves); m != nil {
+		return nameOf(m.name), others
 	}
 	for _, n := range at {
 		if !slices.Contains(others, nameOf(n)) {
@@ -116,15 +105,25 @@ func savedAs(ctx context.Context, s *config.Dict, d discover.Device) (name strin
 	return "", others
 }
 
+// movedHere is the move that ends where d is, nil without one.
+func movedHere(d discover.Device, moves []move) *move {
+	i := slices.IndexFunc(moves, func(m move) bool { return m.to == d.IP && m.kind == d.Kind })
+	if i < 0 {
+		return nil
+	}
+	return &moves[i]
+}
+
 // knownAs gives the name a device found is set up under in s, "" for a new one: a TV by what it
-// says it is (savedAs), a speaker by its address.
+// says it is (savedAs), unless setup would have to ask, a speaker by its address.
 func knownAs(ctx context.Context, s *config.Dict, found []discover.Device) func(discover.Device) string {
 	speakers := namesOf(s, speakerHosts(ctx, s, found))
+	moves := slices.DeleteFunc(tvMoves(ctx, s, found), func(m move) bool { return m.ask })
 	return func(d discover.Device) string {
 		if isSpeaker(d) {
 			return speakers(d)
 		}
-		name, _ := savedAs(ctx, s, d)
+		name, _ := savedAs(ctx, s, d, moves)
 		return name
 	}
 }

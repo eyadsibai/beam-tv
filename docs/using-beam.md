@@ -124,7 +124,9 @@ If a different device answers and Rimokon can't find a match, check the address 
 **Chromecast, Sonos, HEOS and MusicCast:** these have no pairing, so nothing proves which one answers. Rimokon goes by two things together: the ID the device gives (its Cast ID, Sonos player ID, HEOS player ID or MusicCast device ID) and its MAC address, which this computer's own neighbour table has. Setup saves both, and so does the first command that finds the device at its saved address. If nothing answers there, or another device does, Rimokon sends one search to the local network. It uses and saves a new address only when both match. Another device is only asked for its ID: it gets no command. Volume limits, schedules and casting go with the device.
 
 - `rimokon status` never searches. It leaves out a device that has taken its place.
-- `rimokon setup` goes by the ID alone, so it also knows a device that changed from Wi-Fi to a cable. If another speaker has taken the address of a saved one, setup asks whether it's that speaker from now on.
+- `rimokon setup` also finds a device whose MAC address isn't the one saved, as after a change from Wi-Fi to a cable. It asks whether that's your device, and without a terminal it changes nothing. It says every change, with the new address and the old one.
+- Nothing moves while the device at the saved address still gives the ID, or when two devices give it: any device can claim an ID. Setup says so.
+- If another speaker has taken the address of a saved one, setup asks whether it's that speaker from now on.
 - An address you give yourself, with `-s 192.168.1.41` or `CAST_HOST`, is never left for another.
 - A device whose address changed before Rimokon had saved its ID can't be followed. Run `rimokon setup`.
 - When a MAC address isn't known (the device is behind a router, say), the saved address is used as it is.

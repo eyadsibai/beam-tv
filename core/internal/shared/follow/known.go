@@ -157,8 +157,19 @@ func (k *Known) Learn(ctx context.Context) {
 	}
 }
 
+// SameCard says whether the device at host has this one's MAC address, and whether that can be told: only once
+// it has been asked something (Is), so that the neighbour table has it.
+func (k *Known) SameCard(host string) (same, told bool) {
+	it, known := k.load()
+	mac := macOf(host)
+	if !known || config.NormMAC(mac) == "" {
+		return false, false
+	}
+	return discover.SameMAC(mac, it.MAC), true
+}
+
 // Is says whether the device answering at host has this one's id, and whether that can be told. Only setup may
-// go by that alone.
+// go by that without the MAC address, once the user has said so.
 func (k *Known) Is(ctx context.Context, host string) (same, told bool) {
 	if !k.canTell() {
 		return false, false

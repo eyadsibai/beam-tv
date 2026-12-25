@@ -168,10 +168,12 @@ type Identifier interface {
 
 // Recogniser is a Driver for a kind of TV that isn't paired, and tells its TV by an id it gives. Setup, where
 // the user has said that it's the TV, has Learn save who is at its address, and asks with Is whether what it
-// found at an address is the one saved, and whether that can be told.
+// found at an address is the one saved, and whether that can be told. Anything can give an id, so it asks with
+// SameCard, after that, whether the MAC address is the same too.
 type Recogniser interface {
 	Learn(ctx context.Context)
 	Is(ctx context.Context, host string) (same, told bool)
+	SameCard(host string) (same, told bool)
 }
 
 // KeyHolder is a Driver that can hold a key down until the duration elapses or

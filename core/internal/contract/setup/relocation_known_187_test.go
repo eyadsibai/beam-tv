@@ -96,6 +96,11 @@ func (k knownKind) conf(host string) string {
 	return "[" + k.table + ".den]\nkind = '" + k.kind + "'\nhost = '" + host + "'\n" + port
 }
 
+// moved is what setup says once den is saved at knownNew.
+func (k knownKind) moved() string {
+	return "'den' has another address now: " + knownNew + " (it was " + knownOld + ")\n"
+}
+
 // said is what vol says once it has set this level: a TV's says it.
 func (k knownKind) said(level string) string {
 	if k.table == "tv" {
@@ -303,8 +308,8 @@ quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}
 	})
 }
 
-// Setup knows the device at its new address by its id alone, as whoever runs it is there, and saves who's
-// at an address when it's told to.
+// Setup knows the device at its new address by its id. Anything can claim one: so the address changes by
+// itself only when the MAC address is the same, and otherwise once the user has said so.
 func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 	eachKnown(t, func(t *testing.T, k knownKind) {
 		t.Run("new", func(t *testing.T) { // no command has been sent yet: setup has saved who it is
@@ -324,16 +329,79 @@ func TestRelocation187SetupKnowsADeviceThatIsntPaired(t *testing.T) {
 		})
 		t.Run("moved", func(t *testing.T) {
 			h, _ := knownHome(t, k, "")
-			h.macs(knownNew, knownOther) // on another network card, say
 			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, nil)
 			ended(t, r)
-			if !strings.Contains(h.conf(), k.conf(knownNew)) || strings.Contains(h.conf(), knownOld) || strings.Contains(h.conf(), "den2") {
+			if !strings.Contains(r.Out, k.moved()) || !strings.Contains(h.conf(), k.conf(knownNew)) || strings.Contains(h.conf(), knownOld) {
+				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+			}
+		})
+		t.Run("moved, its MAC address unknown", func(t *testing.T) { // behind a router, say
+			h, _ := knownHome(t, k, "")
+			h.macs()
+			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, nil)
+			ended(t, r)
+			if !strings.Contains(r.Out, k.moved()) || !strings.Contains(h.conf(), k.conf(knownNew)) {
+				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+			}
+		})
+		const card = "but its MAC address isn't the one saved"
+		t.Run("another MAC address, yes", func(t *testing.T) { // on another network card, say
+			h, _ := knownHome(t, k, "")
+			h.macs(knownNew, knownOther)
+			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, []contract.Answer{asked("Is it 'den'? [y/N] ", "y")})
+			ended(t, r)
+			if !strings.Contains(r.Out, card) || !strings.Contains(r.Out, k.moved()) || !strings.Contains(h.conf(), k.conf(knownNew)) || strings.Contains(h.conf(), knownOld) {
 				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
 			}
 			// It's learnt there: moved again, it's followed by its new MAC address
 			h.macs(knownPose, knownOther)
 			want(t, h.lab.Beam(h.With("BEAM_NO_DISCOVERY="), []contract.Device{k.device(knownPose, k.id)}, k.says("vol", "30")...), 0, k.said("30"), "")
 		})
+		t.Run("another MAC address, Enter", func(t *testing.T) {
+			h, before := knownHome(t, k, "")
+			h.macs(knownNew, knownOther)
+			next := asked("save the speakers found", "n")
+			if k.table == "tv" {
+				next = asked("[chromecast] ", "\x04")
+			}
+			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, []contract.Answer{asked("Is it 'den'? [y/N] ", ""), next})
+			if h.conf() != before || strings.Contains(r.Out, k.moved()) {
+				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+			}
+		})
+		t.Run("another MAC address, no terminal", func(t *testing.T) {
+			h, before := knownHome(t, k, "")
+			h.macs(knownNew, knownOther)
+			r := h.setup([]contract.Device{k.device(knownNew, k.id)}, nil)
+			if !strings.Contains(h.conf(), strings.TrimSpace(before)) || strings.Contains(r.Out, k.moved()) || k.table == "tv" && h.conf() != before {
+				t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+			}
+			if !strings.Contains(r.Out, card) || !strings.Contains(r.Out, "'den' keeps its address, "+knownOld) {
+				t.Errorf("setup said %q", r.Out)
+			}
+		})
+		// Two that claim one id: the address saved is one of them, or neither is there
+		for name, there := range map[string][]contract.Device{
+			"its address still answers":            {k.device(knownOld, k.id), k.device(knownNew, k.id)},
+			"two at new addresses":                 {k.device(knownNew, k.id), k.device(knownPose, k.id)},
+			"its address answers, asked by number": {k.device(knownOld, k.id), k.device(knownNew, k.id)},
+		} {
+			t.Run(name, func(t *testing.T) {
+				h, before := knownHome(t, k, "")
+				h.macs(knownOld, knownMAC, knownNew, knownMAC, knownPose, knownMAC)
+				var args []string
+				if strings.HasSuffix(name, "number") { // the search leaves the saved one out
+					args = []string{knownNew}
+				}
+				r := h.setup(there, nil, args...)
+				if !strings.Contains(h.conf(), strings.TrimSpace(before)) || strings.Contains(r.Out, "has another address now") {
+					t.Errorf("the config is %q; setup said %q", h.conf(), r.Out)
+				}
+				if !strings.Contains(r.Out, "more than one device says it's 'den' (") || !strings.Contains(r.Out, "'den' keeps its address, "+knownOld) {
+					t.Errorf("setup said %q", r.Out)
+				}
+			})
+		}
 		for _, answer := range []string{"y", "n"} {
 			t.Run("another at its address, "+answer, func(t *testing.T) {
 				h, _ := knownHome(t, k, "")

@@ -77,6 +77,14 @@ func (d *Driver) Is(ctx context.Context, host string) (same, told bool) {
 	return false, false
 }
 
+// SameCard is follow.Known's.
+func (d *Driver) SameCard(host string) (same, told bool) {
+	if d.known != nil {
+		return d.known.SameCard(host)
+	}
+	return false, false
+}
+
 // where is the device's address now (follow.Known.Where).
 func (d *Driver) where(ctx context.Context, look bool) (string, error) {
 	if d.known == nil {

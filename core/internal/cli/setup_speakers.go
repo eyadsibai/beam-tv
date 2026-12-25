@@ -88,13 +88,17 @@ func (h savedHosts) in(host string, d discover.Device) bool {
 // speakerKind is a saved speaker's kind: a Sonos when none is saved, as for its commands.
 func speakerKind(sp *config.Dict) string { return or(sp.Value("kind"), config.DefaultSpeakerKind) }
 
-// followSpeakers saves the new address of each saved speaker that was found at another one, which its id
-// tells, and asks about one whose address another speaker has now: whether any moved.
+// followSpeakers saves the new address of each saved speaker that was found at another one (moveOf), and asks
+// about one whose address another speaker has now: whether any moved.
 func (b *beam) followSpeakers(ctx context.Context, s *config.Dict, found []discover.Device) (moved bool, err error) {
 	names, speakers := config.Speakers(s)
 	for _, name := range names {
 		c, ok := speakerOf(speakers[name])
 		if !ok {
+			continue
+		}
+		who := follow.KnownSpeaker(c)
+		if who == nil {
 			continue
 		}
 		var at []string // where speakers of its kind are
@@ -108,29 +112,38 @@ func (b *beam) followSpeakers(ctx context.Context, s *config.Dict, found []disco
 		}
 		another := false
 		if slices.Contains(at, c.Host) {
-			same, told := follow.IsSpeaker(ctx, c, c.Host)
-			if same || !told {
+			same, told := who.Is(ctx, c.Host)
+			if !told {
 				continue
 			}
-			another = true
+			another = !same
 		}
-		now := slices.IndexFunc(at, func(ip string) bool {
-			same, _ := follow.IsSpeaker(ctx, c, ip)
-			return ip != c.Host && same
-		})
-		switch {
-		case ctx.Err() != nil:
+		m := moveOf(ctx, who, name, c.Kind, c.Host, at)
+		if ctx.Err() != nil {
 			return moved, ctx.Err()
-		case now >= 0:
-			if _, err := config.MoveSpeaker(c.Kind, name, c.Host, at[now]); err != nil {
-				b.failed(err)
+		}
+		if m.claims != nil {
+			b.sayClaims(m)
+			continue
+		}
+		if m.to != "" {
+			yes, err := b.isMoved(ctx, m)
+			if err != nil {
+				return moved, err
+			}
+			if yes {
+				if _, err := config.MoveSpeaker(c.Kind, name, m.from, m.to); err != nil {
+					b.failed(err)
+					continue
+				}
+				moved = true
+				b.sayMoved(m)
+				c.Host = m.to
+				follow.LearnSpeaker(ctx, c)
 				continue
 			}
-			moved = true
-			fmt.Fprintf(b.stdout, "'%s' has another address now: %s\n", name, at[now])
-			c.Host = at[now]
-			follow.LearnSpeaker(ctx, c)
-		case another:
+		}
+		if another {
 			yes, err := b.yes(ctx, fmt.Sprintf("another speaker answers at the address of '%s' (%s). Is it '%s' from now on?", name, c.Host, name), false)
 			if err != nil {
 				return moved, err
