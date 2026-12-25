@@ -384,5 +384,6 @@ func (d *mqttTarget) Set(ctx context.Context, key, v string) error {
 			return mqtt.ErrRefused
 		}
 	}
-	return runSchedulePlan(ctx, plan)
+	// Other devices are read meanwhile, so the environment stays as it is
+	return runSchedulePlanWithClock(ctx, plan, time.Now, runBoundAction)
 }
