@@ -506,7 +506,7 @@ On Samsung models that provide an app inventory in Developer Mode, add `sdb = tr
 Copy a public **title** link. Run `rimokon shows add family`, then paste the link at the hidden prompt. Use a short name with lowercase letters, digits and underscores. The phone page and Omarchy bar turn `movie_night` into “movie night”. Each room uses its own TV.
 
 - `rimokon shows` lists names and services. `rimokon show family` opens the button. Choose a room with `rimokon -t den show family`. A scene can include a line like `show family`.
-- `rimokon shows remove family` removes it. To change a button, remove it and save it again.
+- `rimokon shows remove family` removes it. To change a button, remove it and save it again. Saving a name that another button uses is refused. A scene can have the same name, since `rimokon show family` always asks for the saved show.
 - From a script, feed one line on stdin. Give `--kind movie`, `--kind series` or `--kind episode` for Netflix, or `--kind movie` for a Disney+ film. Leave the kind out if unsure. Never put the link on the command line.
 
 | What you paste | What the TV gets |

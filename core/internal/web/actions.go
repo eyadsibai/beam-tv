@@ -234,14 +234,15 @@ func (b *Beam) app(body object) (answer, error) {
 // current TV changes between checking status and starting the child.
 func (b *Beam) show(body object) (answer, error) {
 	name, id := word(body, "name"), word(body, "tv")
-	state := b.status()
-	tv, _ := state["tv"].(object)
-	buttons, _ := state["shows"].([]any)
-	known := slices.ContainsFunc(buttons, func(value any) bool {
+	// Use the buttons already sent to the phone. A status request here
+	// can wait seconds for a slow TV. The CLI checks current settings again.
+	b.mu.Lock()
+	known := id == b.id && slices.ContainsFunc(b.shows, func(value any) bool {
 		button, _ := value.(object)
 		return word(button, "name") == name
 	})
-	if id == "" || id != word(tv, "id") || !nameRe.MatchString(name) || !known {
+	b.mu.Unlock()
+	if id == "" || !nameRe.MatchString(name) || !known {
 		return answer{}, badRequest("unknown show on this TV")
 	}
 	defer b.beginChange()()

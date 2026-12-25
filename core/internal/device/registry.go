@@ -2,7 +2,6 @@ package device
 
 import (
 	"fmt"
-	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"os"
 	"slices"
 	"sort"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 )
 
 // Factory makes a kind's driver for a TV as set up.

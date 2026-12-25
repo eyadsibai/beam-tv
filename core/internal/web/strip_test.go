@@ -181,7 +181,8 @@ show("basic",[],6);assert(!row.hidden);assert.equal(row.children.length,4);
 // its label and "app only" tag did not change.
 const family={name:"family",service:"Netflix",app_only:true};
 for (const id of ["living","den"]){
- render({tv:{id,backend:"samsung"},shows:[family]});
+ render({tv:{id,backend:"samsung"},shows:[family,{...family,name:"quiet_evening"}]});
+ assert.deepEqual($("shows").children.map(b=>b.textContent.split(" · ")[0]),["family","quiet evening"]);
  const btn=$("shows").children[0];
  assert(btn.textContent.includes("family") && btn.textContent.includes("app only"));
  btn.click();

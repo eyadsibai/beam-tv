@@ -7,7 +7,6 @@ package device
 import (
 	"context"
 	"fmt"
-	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 	"io"
 	"os"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/image"
 	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 )
 
 // Config is a TV as it's set up in Beam's settings: BEAM_TV_<name>="<kind> <host> k=v ...".

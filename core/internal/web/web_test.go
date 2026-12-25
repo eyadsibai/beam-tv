@@ -642,7 +642,7 @@ func TestTheKeyByEitherHeader(t *testing.T) {
 func TestShowActionOnlyUsesTheDisplayedNameAndExactTV(t *testing.T) {
 	f, b := newFake(t)
 	defer b.Close()
-	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false}]}`
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false},{"name":"bedtime","service":"Netflix","app_only":true}]}`
 	f.apps = "[]"
 	shown(t, b)
 	launch := actions["show"]
@@ -671,5 +671,33 @@ func TestShowActionOnlyUsesTheDisplayedNameAndExactTV(t *testing.T) {
 	}
 	if !strings.Contains(string(page), `act("show",`) || !strings.Contains(string(page), `s.shows`) || !strings.Contains(string(page), `a.app_only`) {
 		t.Error("phone is missing the named show or app-only indication")
+	}
+}
+
+func TestShowTapDoesNotWaitForASlowTVStatus(t *testing.T) {
+	f, b := newFake(t)
+	defer b.Close()
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false}]}`
+	f.apps = "[]"
+	shown(t, b)
+	b.forgetStatus()
+	var waited time.Duration
+	b.run1 = func(argv []string, timeout time.Duration, input string) (bool, string) {
+		if argv[len(argv)-1] == "--remote-controls" {
+			start := time.Now()
+			time.Sleep(time.Second)
+			waited = time.Since(start)
+		}
+		return f.run(argv, timeout, input)
+	}
+	start := time.Now()
+	got, err := actions["show"](b, object{"tv": "living", "name": "movie"})
+	if !got.ok || err != nil || waited != 0 {
+		t.Fatalf("tap to command %s, including %s of unnecessary status, response %+v, %v", time.Since(start), waited, got, err)
+	}
+	t.Logf("tap to command on fake with a one-second status: %s", time.Since(start))
+	b.forgetTV()
+	if _, err := actions["show"](b, object{"tv": "living", "name": "movie"}); err == nil {
+		t.Error("used the old button after switching TV")
 	}
 }
