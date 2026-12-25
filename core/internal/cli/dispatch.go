@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // nobodyTyped is ctx for these words: pair.ByItself when rimokon web and the like run them, and for the
@@ -178,6 +179,18 @@ func (b *beam) onTV(ctx context.Context, r *request) int {
 // ("can't open apps", "unknown command 'dance'"), then what the bash beam's function for the
 // kind (voice.wrapper) didn't pass on.
 func (c *command) dispatch(ctx context.Context, o op, rest []string, tv *config.Dict, verb string, toolVerb bool) int {
+	if o == opOn && tv != nil && device.About(tv.Value("kind")).WakeOnLAN && remoteTV(tv) {
+		if alias := tv.Value("wake_relay"); alias != "" && tv.Value("remote") == "1" {
+			if err := route.Wake(ctx, alias, tv.Value("name")); err != nil {
+				return c.say(err)
+			}
+			fmt.Fprintln(c.stdout, "wake requested through the home relay")
+			return 0
+		}
+		if !device.About(tv.Value("kind")).DirectedWake {
+			return c.say(route.ErrWake)
+		}
+	}
 	v := c.voice()
 	if toolVerb {
 		// (beam status says it itself, and exits 0, as for any TV that doesn't answer)

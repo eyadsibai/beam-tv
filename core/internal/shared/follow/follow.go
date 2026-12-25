@@ -13,6 +13,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // ErrAnother is another device at the TV's address. Only this may have the TV looked for elsewhere
@@ -32,6 +33,9 @@ type Way struct {
 // says it's ErrAnother there. A TV found nowhere may be in standby: use gets Saved then, whatever
 // answers there.
 func (w Way) Use(ctx context.Context, use func(host string) error) error {
+	if route.Marked(w.Saved) {
+		return use(w.Saved)
+	}
 	var another error
 	if w.Answers() {
 		another = use(w.Saved)
@@ -39,7 +43,7 @@ func (w Way) Use(ctx context.Context, use func(host string) error) error {
 			return another
 		}
 	}
-	if w.Find != nil {
+	if w.Find != nil && !route.Remote(w.Saved) {
 		if found := w.Find(ctx); found != "" && found != w.Saved {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -56,6 +60,9 @@ func (w Way) Use(ctx context.Context, use func(host string) error) error {
 // Remember saves the address the TV called name turned out to have, in that TV's settings and
 // whichever is the current one: whether it did. It's left alone when the address there isn't from any more.
 func Remember(kind, name, from, to string) bool {
+	if route.Remote(from) {
+		return false
+	}
 	moved, err := config.MoveTV(kind, name, from, to)
 	return noted(kind, "TV", moved, err)
 }

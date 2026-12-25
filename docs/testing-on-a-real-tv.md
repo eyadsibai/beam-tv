@@ -126,6 +126,7 @@ With the TV in standby, check that it stays asleep. Restore the initial state.
 | Do | You should see or hear | Put back |
 |---|---|---|
 | `rimokon cast <a video of yours>` | It plays smoothly, the whole picture fits, and the sound matches the lips | `rimokon cast stop`: the app from before comes back |
+| `rimokon cast <an album of MP3, M4A and FLAC files>` | Each track plays as sound only, with its title and cover where the TV shows them. Pause, resume, seek, next and prev work, also on the converted FLAC. Note what the TV refuses, gaps between tracks, and whether an LG with its screen off goes on to the next track | `rimokon cast stop`, and turn the screen back on if needed |
 | `rimokon cast 'https://www.youtube.com/watch?v=LXb3EKWsInQ'` (4K60) | Smooth motion, no stutter, colours as on YouTube; `rimokon cast status` counts up | `rimokon cast stop` |
 | `rimokon vol up`, then `rimokon vol down` | The TV's volume bar, and the sound one step louder, then back | `rimokon vol <what it was>` |
 | `rimokon notify 'تجربة بيم ١٢٣'` | The notice reads right to left, with the digits ١٢٣, and no boxes | Nothing: it goes by itself |
@@ -225,3 +226,13 @@ Ask whoever owns the speaker first: these change its volume, and turning the TV 
 These checks need a receiver with Network/IP Control set to Always On and permission to change its power, input and sound. Choose a safe listening level beforehand, record the original receiver state, and use an explicitly selected receiver. The simulator covers the protocol; these checks establish what a particular receiver actually supports.
 | With coordinated receiver power disabled, turn the linked TV on and off | Rimokon makes no receiver IP Control power requests | Original TV state |
 If anything here doesn't work, `rimokon logs` says what Rimokon did, and [Troubleshooting](troubleshooting.md) has fixes.
+
+## Directed routes (#191, lead only)
+
+With the owner’s permission, try a subnet router and then a receiver with its own
+tailnet address. Check pairing and denial, the selected name after a disconnect,
+volume and app control, a route change, and a failed pairing with no key reuse.
+Check `via`, no discovery, no wake broadcasts, no media or display listener,
+a refused relay login and an explicit wake via the owner’s saved SSH alias.
+Verify that receiver-to-laptop access is independently restricted even when the
+control session works. Repeat the normal home flow with the VPN disconnected.

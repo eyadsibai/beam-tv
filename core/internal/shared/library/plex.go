@@ -13,6 +13,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
 
@@ -209,7 +210,7 @@ func (p plex) play(s *Server, id string, m *py.Object) (*Playable, error) {
 	if strings.Contains(key, "?") {
 		sep = "&"
 	}
-	out := &Playable{Title: r.Label(), Duration: r.duration, Position: resumeAt(r.stoppedAt, float64(r.duration)),
+	out := &Playable{Title: r.Label(), Duration: r.duration, Position: places.ResumeAt(r.stoppedAt, float64(r.duration)),
 		TVURL: s.URL + key + sep + "X-Plex-Token=" + py.Quote(s.token), URL: s.URL + key, Headers: p.headers(s), MIME: mimeOf(container)}
 	var video *py.Object
 	var subs []*py.Object

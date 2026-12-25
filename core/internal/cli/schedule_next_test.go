@@ -91,6 +91,17 @@ func TestStatusSaysWhatsNext(t *testing.T) {
 	}
 }
 
+// A scheduled message's text is private: status, which the bar and the web page show, says only that there's one.
+func TestStatusKeepsAScheduledMessageToItself(t *testing.T) {
+	_, run := sleepHome(t, scheduleConfig)
+	scheduledAt(t, "daily", time.Now().UTC().Add(2*time.Hour).Format("15:04"), "-t =living message Bedtime")
+	for _, args := range [][]string{{"status"}, {"status", "--json"}} {
+		if _, out, errs := run(args...); !strings.Contains(out, "message") || strings.Contains(out+errs, "Bedtime") {
+			t.Errorf("%q: %q, %q", args, out, errs)
+		}
+	}
+}
+
 func TestStatusSaysTheNextScene(t *testing.T) {
 	home, run := sleepHome(t, scheduleConfig)
 	scenes := filepath.Join(home, "config", "beam", "scenes")

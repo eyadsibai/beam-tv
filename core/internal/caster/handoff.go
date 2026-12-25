@@ -16,6 +16,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
@@ -120,6 +121,9 @@ func (p *queuePlayer) targets(from, to string) (moveTargets, error) {
 		}
 		pair.identity[i] = config.FormatTV(line)
 		*target = tv{name: name, host: line.Value("host"), via: (&command{stderr: io.Discard}).via(name)}
+	}
+	if remoteReceiver(to, pair.to.host) {
+		return pair, route.ErrMedia
 	}
 	mac := tvs[from].Value("mac")
 	if from == to || strings.EqualFold(pair.from.host, pair.to.host) || mac != "" && strings.EqualFold(mac, tvs[to].Value("mac")) {
@@ -369,7 +373,7 @@ func (q *queuePlayer) verifyLoad(ctx context.Context, p *queuePlayer) (float64, 
 func (q *queuePlayer) startAt(ctx context.Context, second int) error {
 	a := q.attempt
 	a.from, a.video.resume = second, second
-	q.on = queueOn{length: a.video.length, subs: a.video.subs != "", mode: "direct", resumed: second}
+	q.on = queueOn{length: a.video.length, of: a.video.of, subs: a.video.subs != "", mode: "direct", resumed: second}
 	if a.video.convert != nil {
 		q.on.mode, q.on.offset = "stream", float64(second)
 	}

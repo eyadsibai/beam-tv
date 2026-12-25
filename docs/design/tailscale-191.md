@@ -1,6 +1,6 @@
 # Rimokon away from home over Tailscale (#191)
 
-**Proposed, not approved**
+**Approved for directed control, setup and an optional wake relay.** A route without positive remote evidence keeps local behavior.
 
 Reach an explicitly configured device over a trusted route from another location. Rimokon remains a client of the TV/speaker protocols. The owner configures Tailscale separately, approves routes and limits access to their own devices and the required services. Rimokon does not create a tunnel, advertise routes, change firewall rules or add a public listener.
 

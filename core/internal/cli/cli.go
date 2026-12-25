@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"  // registers the androidtv driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/cec"        // registers the cec driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast" // registers the chromecast driver
@@ -272,6 +273,12 @@ func (b *beam) withoutSettings(ctx context.Context, words []string) (code int, d
 	}
 	if code, done := b.castPlanRequest(ctx, words); done {
 		return code, true
+	}
+	if len(words) > 1 && words[0] == "cast" && words[1] == "history" && helpFlag(words[2:]) == "" {
+		if err := caster.History(words[2:], b.stdout); err != nil {
+			return b.failed(err), true
+		}
+		return 0, true
 	}
 	if args, ok, err := b.alertWords(words, isScene); ok {
 		return b.alertCommand(ctx, args, err), true

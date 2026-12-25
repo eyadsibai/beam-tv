@@ -76,6 +76,53 @@ Command explanation reads the settings and uses the current environment. It neve
 
 The JSON has schema version `1`, a `command` and `verb`, `complete`, and a list of `targets`. Each target gives its role, configured name (if known), kind, selection reason, address source and capability. An address override that points elsewhere also reports the originally selected name. Incomplete and refused plans have a false `complete`. The `notes` explain unknowns, and `error` describes a refusal. A media target also gives `mode`, `reason` and, when known, the TV names in `forced_by`. Known HDR or DASH sources have `hdr` or `dash` set to true. Keep the plan and execution separate when using it in automation.
 
+## Away from home
+
+Use a private route you already control. For example, approve a Tailscale subnet route
+at home and allow only your own clients to reach the TV’s control ports, or use a
+receiver’s own tailnet address. Rimokon never installs a VPN, opens a firewall port
+for remote control or advertises routes. Keep the web remote on loopback behind an
+authenticated, encrypted tunnel. A subnet router can leave the final hop in plaintext.
+
+```sh
+rimokon setup --remote den.example --kind lg --name den
+rimokon -t =den status --json
+rimokon -t =den vol 20
+```
+
+Setup asks only that address. Give the driver kind explicitly and leave host overrides
+unset. Someone at the TV may need to accept a prompt or enter a code. If the connection
+fails, check the route, access policy and TV power. The saved host stays put.
+You can also put `remote = true` under an existing `[tv.den]` in `config.toml`.
+Use this for DNS names, subnet routers and ambiguous interfaces, including macOS utun.
+If a home router carries your tunnel and the TV can fetch a file directly from
+this computer, set `remote = false` in **that TV's table**. This also allows
+normal local wake and directed discovery for that TV. It cannot make a router
+forward multicast or wake packets. Omit the setting to let Rimokon decide again.
+Set up any linked speaker by its exact address in the speaker table.
+
+Status reports `tv.via` as `tailscale` on a detected Tailscale route or `routed` for
+another known tunnel or the explicit setting. An ordinary home route or an unknown one
+keeps the existing behavior. No DNS lookup, ping or service call is needed to classify
+a literal address. Rimokon checks again on subsequent operations. Never rely on an
+address range alone to identify a VPN.
+
+Volume, keys, power off, apps and playback control use the saved address. Use the
+TV’s own apps for video. Rimokon refuses local files, converted or relayed links,
+pictures served from this machine and wireless screen sharing on a remote route
+before starting a server. A working control channel does not prove the TV can reach
+your laptop. Run Rimokon on a home machine to serve media there.
+A broadcast skips a TV reached over a remote route and continues on the others.
+A YouTube link opened by the receiver’s own Cast app needs no file server.
+If that handoff fails, Rimokon refuses the local streaming fallback.
+
+For Wake-on-LAN, set `wake_relay = "home-box"` on this remote TV only if you
+already have a trusted SSH alias with a verified host key and noninteractive access.
+The home machine needs Rimokon on its path and a **local** TV with exactly the same
+saved name and its own wake settings. `rimokon -t =den on` asks that machine to run
+the same command. Configure a restricted SSH key for that operation. There is no
+automatic relay, password prompt, local broadcast fallback or new daemon.
+
 ## Roku TVs and players
 
 Run `rimokon setup` and choose the Roku, or use `rimokon setup <host>` if discovery misses it. There's no pairing code. If control is blocked, check **Settings → System → Advanced system settings → Control by mobile apps**. Use it only on a trusted network. ECP uses unencrypted requests. Rimokon checks the receiver's reported identity before each action, but those reports aren't authenticated.
@@ -180,7 +227,7 @@ is playing within two seconds and the first has confirmed it stopped do
 playback controls and the rest of the queue move to the bedroom. The
 default TV stays the same.
 
-This works with a single cast from this computer, including converted
+This works with a single cast from this computer, including music, converted
 files and library videos. A receiver needs to report what it's playing
 and where it is. An app, web link, broadcast or paused cast can't move.
 If another phone changes the video or the destination fails, Rimokon
@@ -267,7 +314,7 @@ To apply the new timing now, run `rimokon cast stop` followed by
 `rimokon cast resume`. In the Linux Cast window, press **Stop**, then
 **Play**. Rimokon resumes from the saved position if you have played at
 least 30 seconds and more than a minute remains. Near the beginning or
-end it starts over.
+end it starts over ([the rule](#where-each-video-was-stopped)).
 
 If you prefer to keep watching, the offset takes effect on the next load.
 A seek in a converted stream reloads the captions. A direct seek does not.
@@ -288,7 +335,35 @@ expire on access.
 - `rimokon cast recent disable` stops recording and keeps the list.
   Add `--purge` to erase it too.
 
-These commands leave saved resume positions alone.
+These commands leave saved resume positions alone. Those are in [`rimokon cast history`](#where-each-video-was-stopped), which is always kept and has one line a video: where you stopped it.
+
+### Where each video was stopped
+
+Rimokon remembers where you stopped each video that you cast from this computer, also after it left the queue, and goes on from there the next time. It starts over if you stopped in its first 30 seconds, or in its last 5% (a minute at most), when it counts as watched.
+
+- `rimokon cast --from-start movie.mkv` plays it from the start this once, whatever is remembered, also a place that Jellyfin or Plex keeps or the time in a YouTube link. It works with `cast add`, `--folder` and `--to` too. In the Cast window, choose **Play from start** (`0` on Linux) next to a video that would go on.
+- `rimokon cast history` lists the last 1,000 videos, the latest first: when, how far, and what. Music is in it too, as `played` where a video is `watched`. It shows a file by its name without its folder, and never a link's address.
+- It isn't [`rimokon cast recent`](#subtitle-timing-and-recent-plays), which is off until you turn it on, and lists every play with its time and TV for 30 days.
+- `rimokon cast history --clear` forgets them all. A video that's playing is saved again, so stop it first if the list is to stay empty. Your Jellyfin or Plex server keeps its own places.
+
+If another file has taken a video's path, the new one plays from its start, and `rimokon cast status` says so.
+
+The places are in `$XDG_STATE_HOME/cast/positions.json` (normally `~/.local/state/cast/positions.json`), which only you can read. The file has the full paths and links, since that's how a video is found again. None of it goes in the log or anywhere else.
+
+### Cast local music
+
+```sh
+rimokon cast song.mp3
+rimokon cast ~/Music/album
+rimokon cast --folder ~/Music/album/track2.m4a
+rimokon cast pause
+rimokon cast seek 0:30
+rimokon cast next
+```
+
+Local music has the same queue, controls and [remembered place](#where-each-video-was-stopped) as video, also on [several TVs](#one-video-on-several-tvs). A folder gives its video and music files, track 2 before track 10, without hidden files or subfolders. MP3, and AAC in M4A, go to the TV as they are, with the cover that's in them. Raw AAC, FLAC, WAV, Ogg, Opus, AIFF and WMA are converted to stereo MP3 with ffmpeg on the way, and `--transcode` does that to any file.
+
+The TV is told that it's sound, with the file's name as its title. Whether it shows the title or the cover, and whether it goes on to the next track with its screen off, is up to the TV. Subtitles are for video only.
 
 ### Present local photos
 
@@ -900,6 +975,7 @@ rimokon <tv> <command>         the same, naming the TV first: rimokon bedroom vo
 
 rimokon version | --version   installed Rimokon version
 rimokon setup [ip]             find the TVs and speakers on the network, pair, name and save them
+rimokon setup --remote HOST --kind KIND [--name NAME]  pair a TV over a trusted private route
 rimokon setup --yes [ip]       accept the LG Developer Mode renewal timer offer
 rimokon settings migrate [--print]  convert a plain config from before v0.11.0
 rimokon settings move          give the settings, state and cache folders their new name, rimokon

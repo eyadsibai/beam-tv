@@ -10,10 +10,12 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/eyadsibai/rimokon/core/internal/caster"
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	proc "github.com/eyadsibai/rimokon/core/internal/shared/command"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
+	"github.com/eyadsibai/rimokon/core/internal/shared/route"
 )
 
 // casterWords runs the desktop caster or the separate cast command with the selected TV's
@@ -36,7 +38,7 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 		return b.die("usage: rimokon cast <file|dir|url>... | --library <id>...  or  rimokon cast pause|next|status|...  (rimokon cast --help)")
 	}
 	switch args[0] {
-	case "pause", "resume", "toggle", "seek", "sub-offset", "recent", "next", "prev", "jump", "restart",
+	case "pause", "resume", "toggle", "seek", "sub-offset", "recent", "history", "next", "prev", "jump", "restart",
 		"remove", "move", "clear", "stop", "status", "quit", "resync", "-h", "--help", "help":
 		return b.foregroundCommand(ctx, "cast", args...)
 	}
@@ -45,6 +47,9 @@ func (b *beam) casterWords(ctx context.Context, words []string) int {
 			return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all"
 		}) {
 		return b.die(os.Getenv("BEAM_TV") + " is controlled over HDMI-CEC, which can't cast; cast to another TV: rimokon -t <tv> cast ...")
+	}
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "--to" || strings.HasPrefix(arg, "--to=") || arg == "--all" }) && route.Remote(os.Getenv("BEAM_TV_HOST")) && !caster.AppOnly(args) {
+		return b.failed(route.ErrMedia)
 	}
 	if code := b.controlOnlyTargets(args); code != 0 {
 		return code
