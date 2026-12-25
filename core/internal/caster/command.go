@@ -2,6 +2,7 @@ package caster
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	_ "embed"
@@ -20,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
@@ -112,6 +114,8 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		}
 	}
 	switch cmd {
+	case "recent":
+		return c.recentItems(args)
 	case "videos":
 		return c.videos()
 	case "thumbs":
@@ -174,17 +178,26 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		if cmd == "status" && held(dir) {
 			return errors.New("can't reach the background service that's running")
 		}
-		answer = py.NewObject().Set("state", py.NewObject().Set("state", "idle").Set("message", "").
-			Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0))
+		st := savedQueue(c.client.stateDir)
+		if st == nil {
+			st = py.NewObject().Set("state", "idle").Set("message", "").
+				Set("index", -1).Set("title", "").Set("queue", []any{}).Set("position", 0).Set("duration", 0)
+		}
+		answer = py.NewObject().Set("state", st)
 	}
 	if e := answer.Get("error"); py.Truthy(e) {
 		return errors.New(py.Str(e))
+	}
+	if note := text(answer.Get("note")); note != "" {
+		fmt.Fprintln(c.stderr, "cast: "+note)
 	}
 	st := py.AsObject(answer.Get("state"))
 	if st == nil {
 		st = py.NewObject()
 	}
 	switch {
+	case cmd == "sub-offset":
+		fmt.Fprintln(c.stdout, subtitleDelayText(st))
 	case cmd == "status" && asJSON:
 		fmt.Fprintln(c.stdout, py.Dumps(st, true))
 	case cmd == "status" || (cmd == "play" || cmd == "add") && c.onTerminal():
@@ -233,13 +246,18 @@ func (c *command) parse(cmd string, args []string) ([]any, *py.Object, error) {
 			return nil, nil, err
 		}
 	} else {
-		n, known := map[string]int{"seek": 1, "jump": 1, "remove": 1, "move": 2, "pause": -1, "resume": -1, "toggle": -1, "next": -1,
+		n, known := map[string]int{"sub-offset": 1, "seek": 1, "jump": 1, "remove": 1, "move": 2, "pause": -1, "resume": -1, "toggle": -1, "next": -1,
 			"prev": -1, "restart": -1, "clear": -1, "stop": -1, "status": -1, "quit": -1, "resync": -1}[cmd]
 		if !known {
 			return nil, nil, fmt.Errorf("unknown command %s; see: cast --help", py.Repr(cmd))
 		}
 		if n >= 0 && len(args) != n {
 			return nil, nil, errors.New("usage: see cast --help")
+		}
+	}
+	if cmd == "sub-offset" {
+		if _, err := subtitleOffset(0).adjusted(args[0]); err != nil {
+			return nil, nil, err
 		}
 	}
 	if slices.Contains([]string{"play", "add", "resume", "toggle", "next", "prev", "jump", "restart"}, cmd) && !opts.Has("group") {
@@ -436,15 +454,12 @@ func tvTarget(ctx context.Context) (name, host string, err error) {
 // tvHost is a TV's address: a Cast device's and an Android TV's is in its line, as nothing
 // looks for one; `beam tv host` tells any other's. An error is a noTV.
 func tvHost(ctx context.Context, name string) (string, error) {
-	if host := os.Getenv("CAST_HOST"); host != "" {
+	if host := os.Getenv(config.CastAddressVariable); host != "" {
 		return host, nil
 	}
 	if tv := tvLine(name); tv != nil {
 		kind := tv.Value("kind")
-		if host := os.Getenv("ANDROIDTV_HOST"); kind == "androidtv" && host != "" {
-			return host, nil
-		}
-		if host := tv.Value("host"); (kind == "chromecast" || kind == "androidtv") && host != "" {
+		if host := cmp.Or(config.OtherAddress(kind), tv.Value("host")); device.About(kind).Cast != device.ByDLNA && host != "" {
 			return host, nil
 		}
 	}
@@ -530,11 +545,11 @@ func (c *command) via(name string) string {
 }
 
 func wantsCast(tv *config.Dict) bool {
-	return tv != nil && !slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, py.Lower(tv.Value("cast")))
+	return tv != nil && config.CastOn(tv.Value("cast"))
 }
 
 func usesCast(tv *config.Dict) bool {
-	return tv != nil && (tv.Value("kind") == "chromecast" || tv.Value("kind") == "androidtv" && wantsCast(tv))
+	return tv != nil && device.UsesGoogleCast(tv.Value("kind"), tv.Value("cast"))
 }
 
 // groupNames resolves the same named broadcast targets for play and its offline plan.
@@ -589,7 +604,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 	for _, name := range names {
 		kind, host, why := known[name].Value("kind"), known[name].Value("host"), ""
 		if kind == "" {
-			kind = "lg"
+			kind = config.DefaultKind
 		}
 		why = groupRefusal(kind, host)
 		if why != "" {
@@ -609,7 +624,7 @@ func (c *command) group(to *string) (members, skipped []any, err error) {
 // a broadcast, shared by the actual caster and its plan.
 func groupRefusal(kind, host string) string {
 	switch {
-	case kind == "cec":
+	case device.About(kind).NoNetwork:
 		return "it's controlled over HDMI-CEC, which can't take a video"
 	case host == "":
 		return "it has no address in the settings"
@@ -625,6 +640,14 @@ func clock(secs any) string {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+func subtitleDelayText(st *py.Object) string {
+	line := fmt.Sprintf("Subtitle offset %+.3f s", number(st.Get("subtitle_offset_ms"))/1000)
+	if py.Truthy(st.Get("subtitle_offset_pending")) {
+		line += ". This player cannot replace captions live. To apply now, run rimokon cast stop, then rimokon cast resume. This keeps your place from 30 s in until the last minute."
+	}
+	return line
 }
 
 func (c *command) printStatus(st *py.Object) {
@@ -644,6 +667,9 @@ func (c *command) printStatus(st *py.Object) {
 		b.WriteString("  (" + m + ")")
 	}
 	b.WriteByte('\n')
+	if st.Has("subtitle_offset_ms") {
+		fmt.Fprintln(&b, subtitleDelayText(st))
+	}
 	group, _ := st.Get("group").([]any) // a broadcast: each TV
 	width := 0
 	for _, v := range group {

@@ -63,7 +63,7 @@ func TestPrivateStdinLinkNotInProcessArguments(t *testing.T) {
 	f := newFixture(t)
 	link := "https://example.invalid/v?token=s3cret"
 	f.setPlan(object{"hold": []string{"yt-dlp"}, "link": object{"fails": "ERROR: no"}})
-	f.Input(link+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
+	f.Input(link+"\n").Run("cast", "play", "--stdin").Did("", "")
 	f.Until("yt-dlp to run", func() bool { return exists(f.Path("tools/held-yt-dlp")) })
 	seen := false
 	for _, cmd := range f.processCommands() {

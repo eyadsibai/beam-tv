@@ -171,14 +171,14 @@ func TestRemoteSetupGuidanceYieldsToStatusErrors(t *testing.T) {
 	}
 }
 
-func TestRemoteSpeakerOnlyShowsNoTVGuidance(t *testing.T) {
+func TestRemoteSpeakerOnlyShowsTheSpeaker(t *testing.T) {
 	s := newSmoke(t)
 	s.withStatusLabelProbe()
 	s.write("status.json", `{"tv":{"id":"","reachable":false},"speaker":{"id":"audio","kind":"sonos","host":"127.0.0.1","reachable":true,"volume":25},"tvs":[],"setup":{"configured":true}}`, 0600)
 	s.start("remote", "BEAM_TV=")
 	s.waitFor("configured speaker without a TV", func(state appState) bool { return state.Volume == 25 && !state.CanControlTV && !state.Connected })
 	label, err := s.ipc("testSetupStatus")
-	if err != nil || label != "false|No TV. Run rimokon setup" {
+	if err != nil || label != "false|Speaker" {
 		t.Errorf("speaker-only remote status: %q (%v)", label, err)
 	}
 	s.call("testFailure", "volume")

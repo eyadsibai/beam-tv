@@ -21,19 +21,23 @@ package samsung
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/follow"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/wol"
 )
 
-func init() { device.Register("samsung", New) }
+func init() {
+	device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001})
+}
 
 // The TV's ports: REST over HTTP, and REST and the remote WebSocket over TLS.
 const (
@@ -63,20 +67,21 @@ type Driver struct {
 	// by every PrepareAppLaunch, so a TV that's back is asked. 1 for silent; read and written
 	// atomically, for a shared driver (an int32, not an atomic.Bool: PairAt copies the driver).
 	silent int32
+	at     *spot // where the TV was found
 }
 
 // New is the driver for a Samsung TV as set up.
 func New(c device.Config) device.Driver {
 	return &Driver{info: device.Info{Kind: "samsung", Name: c.Name, Host: c.Host}, name: c.Name, host: c.Host,
 		mac: c.Field("mac"), sdb: config.FlagOn(c.Field("sdb")), infoPort: infoPort, tlsPort: tlsPort,
-		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute}
+		volume: dlna.Volume, setVolume: dlna.SetVolume, setMute: dlna.SetMute, at: &spot{}}
 }
 
 // Info says which TV this is.
 func (d *Driver) Info() device.Info { return d.info }
 
 // override is SAMSUNGTV_HOST: a Samsung TV given by address, for this command.
-func override() string { return os.Getenv("SAMSUNGTV_HOST") }
+func override() string { return config.OtherAddress("samsung") }
 
 // elsewhere says whether SAMSUNGTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
@@ -93,7 +98,7 @@ func (d *Driver) address() (string, error) {
 }
 
 // Host is the TV's address (device.Locator).
-func (d *Driver) Host(ctx context.Context) (string, error) { return d.address() }
+func (d *Driver) Host(ctx context.Context) (string, error) { return d.where(ctx) }
 
 // remember saves the TV's address and the MAC address its REST info gives, unless
 // SAMSUNGTV_HOST is in use: that one command is about another TV, which mustn't replace
@@ -112,7 +117,7 @@ func (d *Driver) remember(dev *jsonv.Object) {
 // Other modes are lazy, so a TV that's off says so in the first request's words.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
 	d.tighten()
-	s := &session{d: d, mode: mode}
+	s := &session{d: d, mode: mode, audioSettings: device.KeptAudioSettings()}
 	if mode == device.PairNever {
 		if _, err := s.open(ctx); err != nil {
 			return nil, err
@@ -129,7 +134,8 @@ func (d *Driver) Wake(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if in, ok := d.deviceInfo(ctx, h, 2*time.Second); ok && in.dev.Get("PowerState") == "on" {
+	// The packet goes by the MAC address, so it's no matter that another TV has the address now
+	if in, ok := d.deviceInfo(ctx, h, 2*time.Second); ok && in.dev.Get("PowerState") == "on" && !d.anotherAt(h, in) {
 		return "already on", nil
 	}
 	if err := d.sendWake(h); err != nil {
@@ -156,8 +162,18 @@ func (d *Driver) sendWake(h string) error {
 // on (one that doesn't answer, or says standby, is "already off"), and never on an answer
 // that isn't a device description, which can't say.
 func (d *Driver) TurnOff(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairIfNeeded)
+}
+
+// TurnOffPaired keeps the already-off check while forbidding a pairing prompt
+// from an unattended power-off action.
+func (d *Driver) TurnOffPaired(ctx context.Context) (string, error) {
+	return d.turnOff(ctx, device.PairNever)
+}
+
+func (d *Driver) turnOff(ctx context.Context, mode device.PairMode) (string, error) {
 	d.tighten()
-	h, err := d.address()
+	h, err := d.where(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -172,7 +188,7 @@ func (d *Driver) TurnOff(ctx context.Context) (string, error) {
 	if !poweredOn(in.dev) {
 		return "already off", nil
 	}
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: mode}
 	defer s.Close()
 	return "", s.press(ctx, "KEY_POWER")
 }
@@ -196,11 +212,19 @@ type session struct {
 	asked   string    // what the user called the app Resolve found, for Launch's failure
 	// pairInto is where a pairing saves the token the TV issues ("": the TV's token file)
 	pairInto string
+	// audioSettings keeps the volume limits while config.toml is being saved
+	audioSettings *device.AudioPolicySettings
+}
+
+// notReachable is a TV none of whose ports answered.
+func notReachable(host string) error {
+	return device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", host))
 }
 
 // Status is the TV's name and model and its power state, from REST, then its volume, from
 // DLNA. A TV in standby answers REST; its status is then those two lines and ErrOff,
-// before the volume (which DLNA wouldn't answer), as samsungtv exited 1 there.
+// before the volume (which DLNA wouldn't answer), as samsungtv exited 1 there. It's asked every few
+// seconds, so the TV is never looked for at another address here.
 func (s *session) Status(ctx context.Context) (device.Status, error) {
 	var st device.Status
 	h, err := s.d.address()
@@ -209,9 +233,14 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	}
 	in, ok := s.d.deviceInfo(ctx, h, 3*time.Second)
 	if !ok {
-		return st, device.Errorf(device.ErrUnreachable, fmt.Sprintf("TV at %s not reachable. Is it on? Try: rimokon on", h))
+		return st, notReachable(h)
 	}
-	s.d.remember(in.dev)
+	if s.d.anotherAt(h, in) {
+		return st, follow.ErrAnother
+	}
+	if config.NormMAC(s.d.mac) == "" { // the one saved is what tells this TV from another
+		s.d.remember(in.dev)
+	}
 	name, model := any("?"), any("")
 	if in.dev.Has("name") {
 		name = in.dev.Get("name")
@@ -228,7 +257,7 @@ func (s *session) Status(ctx context.Context) (device.Status, error) {
 	if power != "on" {
 		return st, device.Errorf(device.ErrOff, "the TV at "+h+" isn't on")
 	}
-	if st.Volume, err = s.Volume(ctx); err != nil {
+	if st.Volume, err = s.volumeAt(ctx, h); err != nil {
 		return st, err
 	}
 	st.Answered.Volume = true
@@ -257,10 +286,14 @@ func dlnaErr(err error) error {
 
 // Volume is the TV's level, over DLNA. Samsung's remote can't say whether it's muted.
 func (s *session) Volume(ctx context.Context) (device.Volume, error) {
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil {
 		return device.Volume{}, err
 	}
+	return s.volumeAt(ctx, h)
+}
+
+func (s *session) volumeAt(ctx context.Context, h string) (device.Volume, error) {
 	level, known, err := s.d.volume(ctx, h)
 	if err != nil {
 		return device.Volume{}, dlnaErr(err)
@@ -272,11 +305,11 @@ func (s *session) Volume(ctx context.Context) (device.Volume, error) {
 func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 	switch {
 	case c.Step > 0:
-		return s.press(ctx, "KEY_VOLUP")
+		return s.arrived(ctx, s.press(ctx, "KEY_VOLUP"))
 	case c.Step < 0:
-		return s.press(ctx, "KEY_VOLDOWN")
+		return s.arrived(ctx, s.press(ctx, "KEY_VOLDOWN"))
 	}
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}
@@ -287,7 +320,7 @@ func (s *session) SetVolume(ctx context.Context, c device.VolumeChange) error {
 
 // Mute mutes or unmutes over DLNA: KEY_MUTE would toggle.
 func (s *session) Mute(ctx context.Context, on bool) error {
-	h, err := s.d.address()
+	h, err := s.d.where(ctx)
 	if err != nil {
 		return err
 	}
@@ -298,13 +331,25 @@ func (s *session) Mute(ctx context.Context, on bool) error {
 
 // Key presses a remote key: the shared names, or a Samsung KEY_ code.
 func (s *session) Key(ctx context.Context, k device.Key) error {
-	return s.press(ctx, keyCode(string(k)))
+	return s.arrived(ctx, s.press(ctx, keyCode(string(k))))
+}
+
+// arrived is err, how sending a key went, or that the TV never had it, when it's a press's. (A single
+// command's isn't waited for.)
+func (s *session) arrived(ctx context.Context, err error) error {
+	if err != nil || s.ch == nil || !keypress.IsPress(ctx) {
+		return err
+	}
+	if err := s.ch.link.Arrived(ctx); err != nil {
+		return device.Wrap(device.ErrUnreachable, err.Error(), err)
+	}
+	return nil
 }
 
 // HoldKey lets the TV do its own repeat while the key is down.
 func (d *Driver) HoldKey(ctx context.Context, key device.Key, duration time.Duration) error {
 	d.tighten()
-	s := &session{d: d, mode: device.PairIfNeeded}
+	s := &session{d: d, mode: device.PairIfNeeded, audioSettings: device.KeptAudioSettings()}
 	defer s.Close()
 	code := keyCode(string(key))
 	return s.policyKey(ctx, code, true, func() error {
@@ -331,7 +376,15 @@ func (s *session) holdKey(ctx context.Context, code string, duration time.Durati
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return s.keyErr(err)
+	select {
+	case <-c.done: // a write to a connection the TV has left can still succeed
+		err = errors.Join(err, c.err)
+	default:
+	}
+	if err != nil {
+		return device.Wrap(device.ErrUnreachable, "the connection to the TV closed before Rimokon let go of the key", err)
+	}
+	return nil
 }
 
 // Inputs can't be listed: a Samsung TV's remote API has no list of them.

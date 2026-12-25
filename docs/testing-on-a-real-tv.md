@@ -68,9 +68,11 @@ RIMOKON_E2E_BEAM="$RIMOKON" \
 "$HOME/rimokon-e2e-real"
 ```
 
-Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled, only with `RIMOKON_E2E_WOL=1` and the TV's MAC saved: if the run stalled, it would turn the TV off), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `rimokon use`, `rimokon web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), power off (with `rimokon status` and `rimokon tv vol` failing fast, and `rimokon pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`rimokon youtube` and `rimokon tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `rimokon peek` with Ctrl-C, and Developer Mode (with its token saved; without it, that check skips). [The runner's guide](../core/cmd/rimokon-e2e-real/README.md) has the details.
+Its checks: volume, mute, the sleep timer (set for 2 minutes and cancelled, only with `RIMOKON_E2E_WOL=1` and the TV's MAC saved: if the run stalled, it would turn the TV off), apps, inputs (by number and by id, such as `hdmi_2`), keys, the terminal remote, notices in English and Arabic, `-t` and `rimokon use`, `rimokon web`'s token, YouTube search on the TV, that a search given on stdin stays out of the log, casting a file (with seeking) and a link, a queue of two files (`cast next`, `jump 1` and `prev`, with `cast status` following the TV's clock), a broadcast to this one TV (`--to`, with a jump, `resync`, pause and resume), power off (with `rimokon status` and `rimokon tv vol` failing fast, and `rimokon pipe` saying off) and Wake-on-LAN, volume and mute right after a wake, a cast right after a wake, a public video (`rimokon youtube` and `rimokon tv youtube`, with pause and play), a public link cast to its end, the 4K60 conversion, screenshots, `rimokon peek` with Ctrl-C, and Developer Mode (with its token saved; without it, that check skips). [The runner's guide](../core/cmd/rimokon-e2e-real/README.md) has the details.
 
-To check `cast status` against the TV's own clock, through starts, pauses and seeks, add `RIMOKON_E2E_RUN=timing`. It casts a silent test video for about 8 minutes, and runs only when you ask for it like this. Name one part to run just that: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks` or `timing_of_seeks_then_pauses`. (`timing_of_seeks` alone runs that last one too.)
+To check `cast status` against the TV's own clock, through starts, pauses and seeks, add `RIMOKON_E2E_RUN=timing`. It casts a silent test video for about 12 minutes, and runs only when you ask for it like this. Name one part to run just that: `timing_of_starts`, `timing_of_pauses`, `timing_of_quick_pauses`, `timing_of_seeks`, `timing_of_seeks_then_pauses` or `timing_of_jumps_while_paused` (which presses PAUSE on the TV twice). (`timing_of_seeks` alone runs that last one too.) To check casts sent just after the TV was turned on, use `RIMOKON_E2E_RUN=starts_after_on` with `RIMOKON_E2E_WOL=1`. It turns the TV off and on five times, in about 10 minutes.
+
+To see how soon the TV answers before a key, add `RIMOKON_E2E_RUN=key_answers`. It presses right and left in turn for about half a minute, and also runs only when you ask for it.
 
 The YouTube searches (`nature documentary`, and a made-up word such as `zqx123456789`) go into the TV's YouTube search history. The Arabic notice and the screenshot checks prove Rimokon sent them, not that they look right: see below.
 
@@ -103,6 +105,20 @@ Not tried yet. Record the model and webOS version with the result:
 | Show an alert without `--for`, then a second one with `--for 10s` | Only the second closes by itself, if the TV shows both | Press OK on what remains |
 | Start one with `--for 1m`, then press Ctrl-C | It closes its own window, or says that it may still be open | Press OK if it's still open |
 | With the panel already off, try an alert | A refusal; the TV doesn't wake or ask to pair | Nothing |
+| Turn the TV off, wait a minute, then `rimokon -t living alert --wake "Dinner is ready"` | The TV turns on and shows the window once, not hidden by what it shows while it starts. Record the seconds | Press OK; `rimokon off` |
+| The same with `rimokon -t living notify --wake "Dinner is ready"` | The toast is on screen long enough to read | `rimokon off` |
+| `rimokon tv screen off`, then `rimokon -t living notify --wake "Dinner is ready"` | The picture comes back, and then the toast | Nothing |
+
+### Full-screen messages
+
+With the owner's permission, start on a known input and show a short
+English and Arabic message. Check the size, colours, joining and direction
+against the local `--save` preview. Check expiry, Ctrl-C and `message --clear`
+from another terminal. Verify the previous input returns where supported.
+Switch apps during a message and check that the new app stays in front.
+During a single Rimokon film, check that the default command refuses and
+`--over` pauses and resumes at the same place. Repeat with the film paused.
+With the TV in standby, check that it stays asleep. Restore the initial state.
 
 ### Picture and sound
 
@@ -150,6 +166,18 @@ On an LG TV. `rimokon remote` runs in a terminal (`q` quits); the bar's remote i
 |---|---|---|
 | `rimokon pair` | The TV asks to allow the connection; accept it with the TV's remote, and Rimokon says it paired | Nothing: the new pairing replaces the old one |
 | `rimokon screen pair` | Moonlight opens on the TV; pick this computer, and the TV shows a PIN; type it where Rimokon asks, and Rimokon says it paired | Press Home on the TV's remote |
+
+### LG Developer Mode and Moonlight installation (#108)
+
+Only run these manually with the maintainer's permission, an LG in Developer Mode and an already authorized Developer Mode SSH key. Use a disposable TV setup without Moonlight for the initial install.
+
+| Do | You should see | Put back |
+|---|---|---|
+| Run `rimokon devmode install moonlight` | Manifest and package downloads, verified SHA-256, upload, installation confirmation. Moonlight appears in the TV's apps. | Remove the newly installed Moonlight only if it was absent originally. |
+| Run the install again with Moonlight present | Rimokon says it is already installed, preserving its version and settings. | Nothing. |
+| Try with Developer Mode disabled, or disconnect the TV during upload or installation | A clear refusal or uncertain-outcome message. After reconnecting, inspect installed apps and the temporary package directory. Rimokon must not retry the package-manager operation automatically. | Re-enable Developer Mode, clear only the temporary Rimokon package if necessary and restore the original app list. |
+| With the valid saved session and the renewal timer installed but off, run `rimokon setup`, decline the renewal offer, then repeat with `rimokon setup --yes` | First the timer stays off, then it is enabled and running. | Restore the timer's previous state. |
+| Run `rimokon screen setup` followed by `rimokon screen pair` | The guide recognizes the newly installed Moonlight and pairs it using the PIN from the TV. | Restore the previous Sunshine pairing if changed. |
 
 ### The Omarchy bar and the remote
 

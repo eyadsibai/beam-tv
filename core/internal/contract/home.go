@@ -58,6 +58,9 @@ func New(t testing.TB) *Home {
 		"XDG_CONFIG_HOME": h.Path("config"), "XDG_STATE_HOME": h.Path("state"), "XDG_DATA_HOME": h.Path("share"),
 		"XDG_CACHE_HOME": h.Path("cache"), "XDG_RUNTIME_DIR": h.Path("run"),
 		"BEAM_NO_DISCOVERY": "1",
+		// A remote drops a key that's a second old (keypress): never here, where a loaded computer may
+		// take that long, but in the tests of that (contract/latekeys)
+		"BEAM_TEST_KEY_WAIT": "3600",
 		// The stand-ins are this test binary: built with -race, each run would wait a second as
 		// it ends (GORACE's atexit_sleep_ms), and a test that runs adb ten times, ten seconds
 		"GORACE": "atexit_sleep_ms=0",
@@ -266,12 +269,35 @@ type Result struct {
 	what     string // the command, for what a failed check says
 }
 
-// Want fails the test unless the run ended with this exit code and printed exactly this.
+// Want fails the test unless the run ended with this exit code and printed exactly this. The test
+// goes on: Did is for a run that what follows needs.
 func (r *Result) Want(code int, out, err string) {
 	r.t.Helper()
 	if r.Code != code || r.Out != out || r.Err != err {
 		r.t.Errorf("%s:\n got exit %d, stdout %q\n          stderr %q\nwant exit %d, stdout %q\n          stderr %q",
 			r.what, r.Code, r.Out, r.Err, code, out, err)
+	}
+}
+
+// Did is Want(0, out, err) for a step that the rest of the test needs, before a wait for what it
+// does above all: if it failed, the test ends here, and doesn't wait for what isn't coming. If only
+// its words are others, the test goes on.
+func (r *Result) Did(out, err string) {
+	r.t.Helper()
+	r.Want(0, out, err)
+	r.endIfFailed()
+}
+
+// DidMatch is Did with a pattern for each output, as WantMatch has.
+func (r *Result) DidMatch(out, err string) {
+	r.t.Helper()
+	r.WantMatch(0, out, err)
+	r.endIfFailed()
+}
+
+func (r *Result) endIfFailed() {
+	if r.Code != 0 {
+		r.t.FailNow()
 	}
 }
 

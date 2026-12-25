@@ -82,6 +82,9 @@ func TestOneSpeakerIsACompleteSetup(t *testing.T) {
 func TestSpeakerOnlyStatusRespectsLGHostOverride(t *testing.T) {
 	h := newHome(t)
 	h.ConfigTOML(strings.Join(h.speakerLines(), "\n"))
+	if r := h.with("LGTV_HOST="+h.tvHost).Beam("tv", "status"); r.Code != 0 { // pairs: the JSON doesn't
+		t.Fatalf("tv status: %d, %s", r.Code, r.Err)
+	}
 	r := h.with("LGTV_HOST="+h.tvHost).Beam("status", "--json")
 	if r.Code != 0 || r.Err != "" {
 		t.Fatalf("status: %d, %s", r.Code, r.Err)

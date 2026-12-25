@@ -23,6 +23,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // sandbox gives the test a scratch home, and none of the user's TV settings, so nothing
@@ -219,12 +220,12 @@ func TestDiscoverSettingsGuard(t *testing.T) {
 	for _, args := range [][]string{{"discover"}, {"tv", "find"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			called := false
-			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, error) {
+			findDevices = func(context.Context, string, io.Writer) ([]discover.Device, bool, error) {
 				called = true
 				if got := os.Getenv("BEAM_NO_DISCOVERY"); got != "1" {
 					t.Errorf("search saw BEAM_NO_DISCOVERY=%q, want saved value 1", got)
 				}
-				return nil, nil
+				return nil, false, nil
 			}
 			code, out, errs, _ := runBeam(t, args...)
 			if !called || code != 0 || out != "nothing found (see: rimokon setup --help)\n" ||
@@ -433,7 +434,10 @@ type lateTV struct {
 	t *testing.T
 }
 
-func (l lateTV) Pipe(context.Context, io.Reader, io.Writer) error  { signalled(l.t); return nil }
+func (l lateTV) Pipe(context.Context, <-chan keypress.Line, io.Writer) error {
+	signalled(l.t)
+	return nil
+}
 func (l lateTV) Remote(context.Context, *os.File, io.Writer) error { signalled(l.t); return nil }
 func (l lateTV) SearchYouTube(context.Context, string, func(string)) (string, error) {
 	signalled(l.t)

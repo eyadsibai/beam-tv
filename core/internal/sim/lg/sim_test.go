@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
@@ -609,7 +609,7 @@ func TestSet_Strict(t *testing.T) {
 		"power": {"standby", nil}, "volume": {"3", 1.5}, "muted": {1}, "app": {nil, ""}, "keyboard": {"yes"}, "text": {5}, "pairing": {"later", nil},
 		"sound_output": {nil}, "quick_start": {0}, "stall_handshakes": {"2"}, "launch_delay": {"1", -1, nil}, "button_delay": {"1", -1}, "foreground_delay": {"1", -1},
 		"leave_once_seen": {nil, "netflix", map[string]any{}, map[string]any{"a": 1}, map[string]any{"a": ""}, map[string]any{"": "b"}, map[string]any{"a": "b", "c": "d"}}, "mute_delay": {nil, true},
-		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
+		"dial_reattach": {1}, "dial_screens": {1}, "dial_stop_refused": {1}, "dial_stop_race": {1}, "dial_errors": {1.5}, "dial_garbled": {nil}, "standby_dial": {"no"},
 		"devmode_token": {5}, "devmode_echo": {1}, "name": {5}, "model": {nil}, "forget": {1}, "clear": {"yes"}, "volumes": {3},
 		"inputs": {nil, []any{}, map[string]any{"HDMI_9": map[string]any{}}, map[string]any{"HDMI_1": map[string]any{"on": true}}, map[string]any{"HDMI_1": map[string]any{"connected": 1}}},
 		"errors": {nil}, "unanswered": {nil}, "screenshot": {nil, []any{1, 2, "3"}, []any{1, 2, 3, 4}},
@@ -631,7 +631,7 @@ func TestSet_Strict(t *testing.T) {
 func TestStart_Refuses(t *testing.T) {
 	simtest.Turn(t)
 	for _, o := range []Options{{Host: "192.0.2.1"}, {Host: "localhost"},
-		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true, MAC: "02:00:00:00:00:01"}, {Host: "198.51.100.7", Join: "127.0.0.1"}, {Pairing: "timeout"}, {Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
+		{Host: "0.0.0.0", Join: "127.0.0.1"}, {Host: "0.0.0.0", WOL: true, MAC: "02:00:00:00:00:01"}, {Host: "198.51.100.7", Join: "127.0.0.1"}, {Pairing: "maybe"}, {Host: "127.0.0.1", WOL: true, MAC: "02:00"}} {
 		if s, err := Start(o); err == nil {
 			s.Close()
 			t.Errorf("%+v started", o)
@@ -913,6 +913,24 @@ func TestStuckReader(t *testing.T) {
 	s.Close()
 	if took := time.Since(began); took > 3*time.Second {
 		t.Errorf("another client, off and the end took %v", took)
+	}
+}
+
+// An ordinary successful DELETE would give the same sequence of
+// launches in the command's log. Check the one-shot race directly.
+func TestDIAL_ExitJustBeforeStop(t *testing.T) {
+	simtest.Turn(t)
+	s := tvOn(t)
+	if err := s.Set(map[string]any{"dial_stop_race": true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{http.StatusNotFound, http.StatusOK} {
+		s.dial(s.dialLaunch)(httptest.NewRecorder(), httptest.NewRequest("POST", "/apps/YouTube", nil), "YouTube")
+		stop := httptest.NewRecorder()
+		s.dial(s.dialStop)(stop, httptest.NewRequest("DELETE", "/apps/YouTube/run", nil), "YouTube")
+		if stop.Code != want || s.State().DIAL.Screen != "" {
+			t.Fatalf("stop returned %d, want %d and no active screen", stop.Code, want)
+		}
 	}
 }
 
@@ -1484,6 +1502,44 @@ func TestARendererResumesAsARealLG(t *testing.T) {
 			if reply, _ := askDMR(t, s, "GetPositionInfo", ""); replyField(reply, "RelTime") <= paused {
 				t.Errorf("1.1 s after the resume from %s, it said %s", paused, replyField(reply, "RelTime"))
 			}
+		})
+	}
+}
+
+// What goes wrong with a Play (#770): it's refused, never answered, or taken and given up a second later.
+func TestARendererWhosePlayGoesWrong(t *testing.T) {
+	for fault, status := range map[string]int{PlayRefused: 500, PlayLost: 0, PlayStops: 200} {
+		t.Run(fault, func(t *testing.T) {
+			simtest.Turn(t)
+			s, err := Start(Options{DLNA: true, PlayFault: fault})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { s.Close() })
+			askDMR(t, s, "SetAVTransportURI", "<CurrentURI>http://"+s.Host()+":9/file/t1/a.mp4</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>")
+			req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+s.Host()+":1817/dmr/control/AVTransport",
+				strings.NewReader("<Speed>1</Speed>"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("SOAPAction", `"`+simkit.AVTransport+`#Play"`)
+			got := 0
+			if resp, err := simtest.HTTP.Do(req); err == nil {
+				resp.Body.Close()
+				got = resp.StatusCode
+			}
+			if got != status {
+				t.Errorf("it answered %d, not %d", got, status)
+			}
+			if fault == PlayStops {
+				if reply, _ := askDMR(t, s, "GetTransportInfo", ""); replyField(reply, "CurrentTransportState") != "PLAYING" {
+					t.Error("it didn't start: ", reply)
+				}
+			}
+			eventually(t, "it stopped", func() bool {
+				reply, _ := askDMR(t, s, "GetTransportInfo", "")
+				return replyField(reply, "CurrentTransportState") == "STOPPED"
+			})
 		})
 	}
 }

@@ -42,6 +42,7 @@ type speakerGroup struct {
 	id      string
 	leader  netip.Addr
 	members map[netip.Addr]string
+	bonded  map[netip.Addr]bool
 }
 
 const speakerDescriptionTimeout = 2 * time.Second
@@ -92,8 +93,8 @@ func sonosDescription(ctx context.Context, ip netip.Addr) (description, speakerG
 	if !valid || uid == "" || len(id) > 128 || !strings.Contains(strings.ToLower(d.maker), "sonos") || d.name == "" || d.model == "" {
 		return description{}, speakerGroup{}, false
 	}
-	leader, members := sonos.ReadGroup(ctx, ip, id)
-	return d, speakerGroup{id: id, leader: leader, members: members}, true
+	g := sonos.ReadGroup(ctx, ip, id)
+	return d, speakerGroup{id: id, leader: g.Leader, members: g.Members, bonded: g.Bonded}, true
 }
 
 func heosDescription(ctx context.Context, ip netip.Addr) (description, speakerGroup, bool) {
@@ -177,7 +178,7 @@ func musicCastDescription(ctx context.Context, ip netip.Addr) (description, bool
 }
 
 // Collapse only speakers with mutually corroborated topology and a locally
-// confirmed coordinator. Keep the individual addresses for settings lookup.
+// confirmed coordinator. Keep who the members are, for settings lookup and to name them.
 func collapseSpeakerGroups(devices []Device, groups []speakerGroup) []Device {
 	byIP := map[netip.Addr]int{}
 	for i, d := range devices {
@@ -195,7 +196,7 @@ func collapseSpeakerGroups(devices []Device, groups []speakerGroup) []Device {
 		if group.members[group.leader] != groups[j].id || groups[j].members[ip] != group.id {
 			continue
 		}
-		devices[j].MemberAddresses = append(devices[j].MemberAddresses, devices[i].IP)
+		devices[j].Members = append(devices[j].Members, Member{IP: devices[i].IP, Name: devices[i].Name, Bonded: groups[j].bonded[ip]})
 		devices[i].Kind = ""
 	}
 	return slices.DeleteFunc(devices, func(d Device) bool { return d.Kind == "" })

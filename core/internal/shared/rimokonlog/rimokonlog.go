@@ -524,14 +524,14 @@ func LogSafe(component, level, safe, message string) {
 
 // commands are beam's own commands (the bash beam's is_command).
 var commands = map[string]bool{"-h": true, "--help": true, "help": true, "version": true, "--version": true, "settings": true, "setup": true, "discover": true,
-	"tvs": true, "speakers": true, "scenes": true, "use": true, "link": true, "forget": true, "status": true, "explain": true,
+	"tvs": true, "speakers": true, "scenes": true, "schedule": true, "use": true, "link": true, "forget": true, "status": true, "explain": true,
 	"tv": true, "on": true, "off": true, "apps": true, "sonos": true, "vol": true, "volume": true, "mute": true,
 	"unmute": true, "cast": true, "seek": true, "videos": true, "library": true, "gui": true, "screen": true,
 	"headless": true, "devmode": true, "wait-tv": true, "firewall": true, "mpris": true, "menu": true, "adapters": true,
-	"web": true, "doctor": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
+	"web": true, "doctor": true, "agents": true, "mcp": true, "logs": true, "log": true, "pipe": true, "remote": true,
 	"youtube": true, "app": true, "close": true, "input": true, "key": true, "notify": true, "alert": true, "open": true,
 	"type": true, "gridtype": true, "shot": true, "peek": true, "play": true, "pause": true, "stop": true, "ff": true,
-	"rew": true, "pair": true, "test-screen": true}
+	"rew": true, "pair": true, "test-screen": true, "message": true}
 
 // The words after a command that its line names: the bash beam's log_name lists
 var castSubs = map[string]bool{"play": true, "add": true, "pause": true, "resume": true, "toggle": true, "seek": true, "next": true, "prev": true, "jump": true, "restart": true, "remove": true, "move": true, "clear": true, "stop": true, "status": true, "quit": true, "resync": true, "watch": true, "--stdin": true, "--library": true, "--all": true}

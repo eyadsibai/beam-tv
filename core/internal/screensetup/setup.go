@@ -23,6 +23,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
+	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
 // How long each thing may take; the tests' are shorter.
@@ -45,13 +46,14 @@ var kinds = map[string]string{"lg": "LG webOS", "androidtv": "Android TV"}
 
 // Setup is what it's told, and what it does things with.
 type Setup struct {
+	Target   string       // Resolved name for follow-up commands. Empty for the implicit default.
 	TV       *config.Dict // nil when none is set up
 	Sunshine string       // Sunshine's config folder
 	Units    string       // where the renewal timer's files are, in a checkout
 	In       *os.File
 	Out      io.Writer
-	// Screen is beam screen on or off, which says how it went: whether it went well. It turns
-	// the screen off even once ctx is done
+	// Screen is beam screen on or off, or on ToPair, which says how it went: whether it went
+	// well. It turns the screen off even once ctx is done
 	Screen func(ctx context.Context, word string) bool
 	// Apps are the ids of the TV's apps, or what it said when it can't be asked
 	Apps    func(ctx context.Context, tv *config.Dict) (ids []string, said string, ok bool)
@@ -60,6 +62,16 @@ type Setup struct {
 	conf map[string]string // sunshine.conf's settings
 	done []doctor.Check
 }
+
+// Command keeps a selected TV in a command the user can copy.
+func Command(target, words string) string {
+	if target == "" {
+		return "rimokon " + words
+	}
+	return "rimokon -t " + textfmt.ShellQuote(target) + " " + words
+}
+
+func (s *Setup) cmd(words string) string { return Command(s.Target, words) }
 
 // add says a check, and keeps it for the end.
 func (s *Setup) add(status doctor.Status, title, detail, fix string) doctor.Status {
@@ -102,10 +114,10 @@ func (s *Setup) Guide(ctx context.Context) (bool, error) {
 		return false, ctx.Err()
 	}
 	if n := s.fails(); n > 0 {
-		s.say(strconv.Itoa(n) + " to fix; then run rimokon screen setup again")
+		s.say(strconv.Itoa(n) + " to fix; then run " + s.cmd("screen setup") + " again")
 		return false, nil
 	}
-	s.say("all set: rimokon screen on (or the bar's screen row) streams to the TV")
+	s.say("all set: " + s.cmd("screen on") + " (or the bar's screen row) streams to the TV")
 	return true, nil
 }
 
@@ -146,7 +158,7 @@ func (s *Setup) steps(ctx context.Context) error {
 		return err
 	}
 	if kind == "lg" {
-		if err := s.checkTimer(ctx, name); err != nil {
+		if err := s.checkTimer(ctx, name, s.yes); err != nil {
 			return err
 		}
 	}
@@ -173,20 +185,19 @@ func (s *Setup) checkLogin() {
 		s.add(doctor.OK, title, "set (Rimokon asks for it when it pairs, and doesn't keep it)", "")
 	default:
 		s.add(doctor.Fail, title, "none yet; Sunshine needs one to pair",
-			"rimokon screen pair offers to make one (or open https://localhost:47990 while the screen is on)")
+			s.cmd("screen pair")+" offers to make one (or open https://localhost:47990 while the screen is on)")
 	}
 }
 
 func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 	const title = "moonlight on the TV"
 	want := moonlight[kind]
-	install := "install it from the Homebrew Channel (https://repo.webosbrew.org/apps/com.limelight.webos/), " +
-		"or with webOS Dev Manager: rimokon devmode gui"
+	install := "install it with: " + s.cmd("devmode install moonlight")
 	if kind == "androidtv" {
 		install = "install Moonlight Game Streaming from Google Play on the TV"
 		if !config.FlagOn(s.TV.Value("adb")) {
 			s.add(doctor.Warn, title, "Rimokon can't see the TV's apps without its network debugging",
-				install+"; to let Rimokon check (and open it straight into the stream): rimokon -t "+name+" tv adb setup")
+				install+"; to let Rimokon check (and open it straight into the stream): "+Command(name, "tv adb setup"))
 			return nil
 		}
 	}
@@ -197,7 +208,7 @@ func (s *Setup) checkMoonlight(ctx context.Context, name, kind string) error {
 		return ctx.Err()
 	case !ok:
 		s.add(doctor.Warn, title, "couldn't ask the TV ("+or(lastLine(said), "no answer")+")",
-			"turn the TV on, then run rimokon screen setup again")
+			"turn the TV on, then run "+s.cmd("screen setup")+" again")
 	case slices.Contains(ids, want):
 		s.add(doctor.OK, title, want, "")
 	default:
@@ -222,13 +233,20 @@ func systemctl(ctx context.Context, args ...string) (string, bool, error) {
 	return lastLine(string(out)), err == nil, ctx.Err()
 }
 
+// OfferRenewal reuses the screen guide's timer setup for a detected Developer
+// Mode session, with the caller's consent policy.
+func OfferRenewal(ctx context.Context, name, units string, out io.Writer, consent func(context.Context, string) (bool, error)) error {
+	s := &Setup{Units: units, Out: out}
+	return s.checkTimer(ctx, name, consent)
+}
+
 // checkTimer is about the weekly renewal of an LG TV's Developer Mode, a systemd user timer:
 // turned on here after a yes.
-func (s *Setup) checkTimer(ctx context.Context, name string) error {
+func (s *Setup) checkTimer(ctx context.Context, name string, consent func(context.Context, string) (bool, error)) error {
 	const title, enable = "renewal timer", "systemctl --user enable --now " + timer
 	const goesAway = "so Developer Mode, and Moonlight with it, goes away after 1000 hours"
 	if !doctor.Installed("systemctl") {
-		s.add(doctor.Skip, title, "no systemd here", "renew by hand before 1000 hours: rimokon devmode renew")
+		s.add(doctor.Skip, title, "no systemd here", "renew by hand before 1000 hours: "+s.cmd("devmode renew"))
 		return nil
 	}
 	state, on, err := systemctl(ctx, "is-enabled", timer)
@@ -237,7 +255,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 	}
 	switch {
 	case on && slices.Contains([]string{"enabled", "enabled-runtime", "static", "linked", "alias"}, state):
-		return s.startTimer(ctx, title)
+		return s.startTimer(ctx, title, consent)
 	case state == "masked":
 		s.add(doctor.Warn, title, timer+" is masked", "systemctl --user unmask "+timer+" && "+enable)
 		return nil
@@ -253,10 +271,10 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 	token, err := os.Stat(filepath.Join(config.KeysDir(), name+".lg-devmode-token"))
 	if err != nil || !token.Mode().IsRegular() {
 		s.add(doctor.Warn, title, "off; it renews with the Developer Mode token, which isn't saved yet",
-			"rimokon -t "+name+" devmode fetch, then: "+enable)
+			Command(name, "devmode fetch")+", then: "+enable)
 		return nil
 	}
-	if yes, err := s.yes(ctx, "turn on the weekly renewal timer ("+enable+")?"); err != nil {
+	if yes, err := consent(ctx, "turn on the weekly renewal timer ("+enable+")?"); err != nil {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "off, "+goesAway, enable)
@@ -272,7 +290,7 @@ func (s *Setup) checkTimer(ctx context.Context, name string) error {
 
 // startTimer is for a timer that's enabled, which isn't running: one enabled without --now, or
 // stopped since, renews nothing.
-func (s *Setup) startTimer(ctx context.Context, title string) error {
+func (s *Setup) startTimer(ctx context.Context, title string, consent func(context.Context, string) (bool, error)) error {
 	const start = "systemctl --user start " + timer
 	if _, active, err := systemctl(ctx, "is-active", "-q", timer); err != nil {
 		return err
@@ -280,7 +298,7 @@ func (s *Setup) startTimer(ctx context.Context, title string) error {
 		s.add(doctor.OK, title, timer+" renews Developer Mode weekly", "")
 		return nil
 	}
-	if yes, err := s.yes(ctx, "the renewal timer is enabled but stopped; start it ("+start+")?"); err != nil {
+	if yes, err := consent(ctx, "the renewal timer is enabled but stopped; start it ("+start+")?"); err != nil {
 		return err
 	} else if !yes {
 		s.add(doctor.Warn, title, "enabled but stopped, so it renews nothing until the next login", start)
@@ -299,14 +317,14 @@ func (s *Setup) checkPaired(name string) doctor.Status {
 	clients, err := s.pairedClients()
 	switch {
 	case err != nil:
-		return s.add(doctor.Warn, title, "can't read "+s.stateFile(), "rimokon screen pair")
+		return s.add(doctor.Warn, title, "can't read "+s.stateFile(), s.cmd("screen pair"))
 	case slices.Contains(clients, name):
 		return s.add(doctor.OK, title, "Sunshine knows the TV as "+name, "")
 	case len(clients) > 0:
 		return s.add(doctor.OK, title, "Sunshine knows "+strings.Join(clients, ", ")+
-			" (if the TV isn't one of them: rimokon screen pair)", "")
+			" (if the TV isn't one of them: "+s.cmd("screen pair")+")", "")
 	}
-	return s.add(doctor.Fail, title, "Moonlight on the TV isn't paired with Sunshine yet", "rimokon screen pair")
+	return s.add(doctor.Fail, title, "Moonlight on the TV isn't paired with Sunshine yet", s.cmd("screen pair"))
 }
 
 // offerToPair pairs after a yes, once what it needs is there.
@@ -347,9 +365,9 @@ func (s *Setup) try(ctx context.Context) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case !on:
-		s.add(doctor.Fail, "test", "rimokon screen on failed (see what it said above)", "rimokon screen on, then: rimokon screen setup")
+		s.add(doctor.Fail, "test", "rimokon screen on failed (see what it said above)", s.cmd("screen on")+", then: "+s.cmd("screen setup"))
 	case !off:
-		s.add(doctor.Fail, "test", "rimokon screen off failed (see what it said above)", "rimokon screen off")
+		s.add(doctor.Fail, "test", "rimokon screen off failed (see what it said above)", s.cmd("screen off"))
 	default:
 		s.add(doctor.OK, "test", "on, then off", "")
 	}

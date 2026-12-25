@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -97,7 +98,8 @@ func TestPairing_NoCode(t *testing.T) {
 func TestPairing_TheTVClosesThePairing(t *testing.T) {
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		h.sim.Set(to{"close_pairing": true})
-		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: rimokon -t living pair"))
+		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: rimokon -t living pair")+
+			"Likely: it was cancelled on the TV, or took too long.\n")
 		h.wantPairings()
 	})
 }
@@ -117,17 +119,24 @@ func TestPairing_TheTVRefusesToPair(t *testing.T) {
 }
 
 func TestPairing_TheTVRefusesTheSecret(t *testing.T) {
-	// Today: the same as a TV that closes it
+	// Its status says which it is (#758)
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
 		h.sim.Set(to{"reject_secret": true})
-		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV closed the pairing; try again: rimokon -t living pair"))
+		h.pair(nil, nil, args...).Want(1, prompt, errf("the TV didn't take that code; try again: rimokon -t living pair"))
 		h.wantPairings()
 	})
 }
 
 func TestPairing_NothingThere(t *testing.T) {
+	// On Linux its loopback address refuses. A Mac has only 127.0.0.1, and nothing answers at others.
+	want := errf("can't reach an Android TV at %s (no answer). Is it on?", nowhere)
+	if runtime.GOOS == "linux" {
+		want = errf("can't reach an Android TV at %s (connection refused). Is it on?", nowhere) +
+			"The TV's address answers, but refuses the port to pair at.\nLikely: the TV is in standby or still starting.\n" +
+			"Try: turn it on, wait a minute, and run it again.\n"
+	}
 	eachPairing(t, func(t *testing.T, h *home, args []string) {
-		h.Beam(append(args, nowhere)...).Want(1, "", errf("can't reach an Android TV at %s (no answer). Is it on?", nowhere))
+		h.Beam(append(args, nowhere)...).Want(1, "", want)
 	})
 }
 

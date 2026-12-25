@@ -14,6 +14,15 @@ cast — our own caster for the living-room TV: a queue, resume, links, transcod
   cast pause | resume | toggle
   cast seek <secs|M:SS|H:MM:SS|+N|-N>
                                   jump to a point, or N seconds forward/back
+  cast sub-offset <+N|-N|reset>   delay (+) or advance (-) subtitles in seconds on the next
+                                  load of this item, without interrupting the video now
+                                  To apply now: rimokon cast stop, then rimokon cast resume.
+                                  This keeps your place from 30 s in until the last minute.
+  cast recent [--json]            list confirmed plays, recorded only after recent enable
+  cast recent enable              start recording locally for 30 days
+  cast recent disable [--purge]   stop recording and optionally erase the list
+  cast recent remove ID           remove one entry
+  cast recent clear               erase the list, keeping saved positions
   cast next | prev | jump <n>     move through the queue (n counts from 1)
   cast restart                    play the current video from the start
   cast remove <n> | move <n> <m> | clear

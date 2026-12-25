@@ -280,6 +280,9 @@ func realLG(t *testing.T, f *fixture, current string) *contract.Sim {
 		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
 	})
 	f.ConfigTOML("default = '" + (current) + "'\n[tv.living]\nkind = 'lg'\nhost = '" + (sim.Host()) + "'\n[tv.bedroom]\nkind = 'lg'\nhost = '127.0.0.9'\n")
+	if r := f.Beam("-t", "living", "tv", "status"); r.Code != 0 { // a person pairs it: an app's calls don't
+		t.Fatalf("tv status, to pair: exit %d %q", r.Code, r.Err)
+	}
 	return sim
 }
 

@@ -303,7 +303,7 @@ func TestDevmodeRenewsEveryLGTV(t *testing.T) {
 		t.Errorf("no token, quiet: exit %d, %q, %q", code, out, errOut)
 	}
 	if code, _, errOut := runBeam("devmode", "frob"); code != 1 ||
-		errOut != "lgtv: usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui]\n" {
+		errOut != "lgtv: usage: rimokon tv devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]\n" {
 		t.Errorf("frob: exit %d, %q", code, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(home, "config", "beam", "keys", "box.lg-devmode-token")); errors.Is(err, os.ErrNotExist) {

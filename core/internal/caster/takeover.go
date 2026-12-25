@@ -213,6 +213,33 @@ type addRecovery struct {
 }
 
 func (s *Service) do(cmd string, args []any, opts *py.Object) error {
+	switch cmd {
+	case messageCheck, messageHold, messageReturn, messageTimeout:
+		return s.filmCommand(cmd, opts)
+	}
+	if f := s.film; f != nil {
+		switch cmd {
+		case "pause":
+			f.playing = false // don't automatically resume after an explicit pause
+		case "remove":
+			p := s.player.(*queuePlayer)
+			if i, ok, _ := p.numbered(args, 0); ok && i == p.index {
+				s.film = nil
+			}
+		case "add":
+			if active(s.player.(*queuePlayer).state) {
+				break // only appending to the queue
+			}
+			fallthrough
+		case "next", "prev", "jump", "play", "resume", "restart", "toggle", "stop", "clear":
+			if !f.resuming {
+				if err := ClearMessage(f.name); err != nil {
+					return err
+				}
+			}
+			s.film = nil
+		}
+	}
 	if cmd != addAfterResume && cmd != resumeForAdd {
 		s.freshForRecovery = false
 		s.recovery = addRecovery{}
@@ -228,11 +255,16 @@ func (s *Service) do(cmd string, args []any, opts *py.Object) error {
 		return changedDuringTakeover
 	}
 	if cmd == resumeForAdd {
-		if !s.freshForRecovery || st.doing() != "idle" {
+		waits := st.State.Get("waiting") == true
+		if !s.freshForRecovery || st.doing() != "idle" && !waits {
 			return changedDuringTakeover
 		}
 		s.freshForRecovery = false
 		s.recovery = addRecovery{}
+		if waits { // it did in the old service, and goes on waiting: there's nothing to resume (#829)
+			s.recovery = addRecovery{token: token, queueKey: key, host: st.Host, via: st.Via}
+			return nil
+		}
 		if err := s.player.Do("resume", nil, opts); err != nil {
 			return err
 		}

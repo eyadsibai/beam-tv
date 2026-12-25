@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -47,10 +48,10 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			d := known[name]
 			kind := d.Value("kind")
 			if kind == "" {
-				kind = "lg"
+				kind = config.DefaultKind
 			}
 			t := planning.Target{Role: "tv", Name: name, Kind: kind, Selection: "broadcast", AddressSource: "configured", Capability: "supported"}
-			if !slices.Contains([]string{"lg", "samsung", "androidtv", "chromecast", "dlna", "cec"}, kind) {
+			if !device.Has(kind) {
 				t.Kind, t.Capability = "unknown", "unknown"
 				plan.Incomplete("a selected broadcast TV has an unknown kind")
 			}
@@ -64,14 +65,17 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 			targets = append(targets, offlineTarget(d))
 		}
 	} else {
-		kind := "lg"
+		kind := config.DefaultKind
 		if tv != nil && tv.Value("kind") != "" {
 			kind = tv.Value("kind")
 		}
 		t := planning.TVTarget(snapshot, tv, selection, kind)
+		if device.About(kind).NoNetwork { // casting doesn't go by CECTV_ADAPTER
+			t = planning.SavedTVTarget(snapshot, tv, selection, kind)
+		}
 		// The caster's global host overrides even a saved non-Cast TV.
-		if host := planning.ValueAfterExport(snapshot, "CAST_HOST"); host != "" {
-			t.AddressSource = "CAST_HOST"
+		if host := planning.ValueAfterExport(snapshot, config.CastAddressVariable); host != "" {
+			t.AddressSource = config.CastAddressVariable
 			// Ignore any lower-priority host override that TVTarget found.
 			t.Name, t.SelectedName = "", ""
 			_, known := config.TVs(snapshot.Values)
@@ -98,7 +102,7 @@ func OfflinePlan(ctx context.Context, snapshot config.DispatchSettings, tv *conf
 				t.SelectedName = ""
 			}
 		}
-		if kind == "cec" && t.AddressSource != "CAST_HOST" {
+		if device.About(kind).NoNetwork && t.AddressSource != config.CastAddressVariable {
 			t.Capability, t.Mode, t.Reason = "unsupported", "skipped", "HDMI-CEC cannot receive cast media"
 			plan.Targets = append(plan.Targets, t)
 			plan.Refuse(t.Reason)

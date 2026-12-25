@@ -125,6 +125,17 @@ type fakePlex struct {
 	layouts     []layout
 	switchAfter int
 	pending     int // screenshots until a pressed toggle shows (0: none pending)
+	// beside is the key that brings the highlight back from beside the letters ("": it's on
+	// them); any other does nothing there. drops says which presses (counted from 1) the app
+	// loses, busy with something else.
+	beside string
+	drops  func(n int, name string) bool
+	gone   bool        // the grid isn't on the screen any more
+	at     []time.Time // when each of keys came
+	// lag is how many screenshots after a change the box shows it (0: at once); early counts
+	// the OKs that came before the change ahead of them showed.
+	lag, unseen, early int
+	shown              []rune
 }
 
 // toggle shows the other alphabet, the highlight on its toggle key. Call with mu held.
@@ -141,6 +152,19 @@ func (f *fakePlex) press(name string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.keys = append(f.keys, name)
+	f.at = append(f.at, time.Now())
+	if f.lag > 0 && name == "ENTER" && string(f.shown) != string(f.typed) {
+		f.early++
+	}
+	if f.drops != nil && f.drops(len(f.keys), name) {
+		return
+	}
+	if f.beside != "" {
+		if name == f.beside {
+			f.beside = ""
+		}
+		return
+	}
 	g := f.g
 	switch name {
 	case "UP":
@@ -226,8 +250,11 @@ func (f *fakePlex) draw() []byte {
 	}
 	fill(0, 0, 959, 419, 20)
 	key := func(x, y int, lit bool) {
+		if f.gone {
+			return
+		}
 		bg := uint8(g.keyBg)
-		if lit {
+		if lit && f.beside == "" {
 			bg = 240
 		}
 		fill(x-15, y-15, x+15, y+15, bg)
@@ -245,7 +272,16 @@ func (f *fakePlex) draw() []byte {
 		lit := f.r == g.B+1 && e.name == "accents" || f.r == g.B+g.clearBelow && e.name == "clear"
 		key(e.x, e.y, lit)
 	}
-	for i := range f.typed {
+	shown := f.typed
+	if f.lag > 0 {
+		if string(f.shown) != string(f.typed) {
+			if f.unseen++; f.unseen >= f.lag {
+				f.shown, f.unseen = slices.Clone(f.typed), 0
+			}
+		}
+		shown = f.shown
+	}
+	for i := range shown {
 		if g.field == nil {
 			break
 		}
@@ -258,6 +294,7 @@ func (f *fakePlex) draw() []byte {
 }
 
 func TestGridTypeWalksPlexsGrid(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	tv.typed = []rune("old")
 	shots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +408,7 @@ func (f *fakePlex) enters() int {
 // The screenshot after OK fails: the letter went out, so it isn't sent again; and deletes
 // grouped into one unit go out once each, unwatched once seeing fails.
 func TestGridALetterSentButNotSeenIsNotTypedAgain(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	call, sock := onTV(t, tv, func(n int) bool { return n == 2 }) // 1: where the highlight is; 2: after the OK
 	units := gridUnits([]op{{kind: "text", text: "a"}})
@@ -397,6 +435,7 @@ func TestGridALetterSentButNotSeenIsNotTypedAgain(t *testing.T) {
 
 // An app busy loading results can drop the switch to the other alphabet, or show it late.
 func TestGridAlphabetSwitch(t *testing.T) {
+	t.Parallel()
 	shahid := layoutsOf("net.mbc.shahid-lgapp")
 	en := layoutNamed(shahid, "en")
 	alef := []unit{{kind: "char", ch: 'ا'}}
@@ -432,6 +471,7 @@ func TestGridAlphabetSwitch(t *testing.T) {
 // When a screenshot is refused after a sent edit, the pipe retries with the
 // returned units. The completed press must never be repeated.
 func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, initial, want     string
 		r, c, failAfter, enters int
@@ -502,6 +542,7 @@ func TestGridRetryLeavesOnlyUnsentEdits(t *testing.T) {
 
 // A pre-press capture error cannot consume the edit that hasn't been sent.
 func TestGridRetryKeepsEditWhenPrePressCaptureFails(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, memo: -1}
 	base, sock := onTV(t, tv, nil)
 	refusal := tvError{text: "capture refused"}
@@ -575,6 +616,7 @@ func TestGridCancellationPreservesRemainingBackspaces(t *testing.T) {
 
 // Prime's Clear is two steps below backspace, unlike Plex's bottom-row Clear.
 func TestGridRetryAfterPrimeClear(t *testing.T) {
+	t.Parallel()
 	g := layoutsOf("amazon")[0].g
 	tv := &fakePlex{g: g, r: g.B, c: 4, memo: -1, typed: []rune("old")}
 	base, sock := onTV(t, tv, nil)
@@ -617,6 +659,7 @@ func TestGridRetryAfterPrimeClear(t *testing.T) {
 // A successfully sent alphabet toggle isn't a typed letter. Retry the letter
 // on whichever layout actually appeared, even when the next capture failed.
 func TestGridRetryKeepsLetterWhenToggleCaptureFails(t *testing.T) {
+	t.Parallel()
 	layouts := layoutsOf("net.mbc.shahid-lgapp")
 	en := layoutNamed(layouts, "en")
 	tv := &fakePlex{g: en, r: en.B, memo: -1, layouts: layouts}
@@ -678,6 +721,7 @@ func TestGridCancellationPreservesUnsentFallbackClear(t *testing.T) {
 // A failed pointer send is different from a failed confirmation capture. The
 // first backspace reached the TV; the next write starts on an aborted socket.
 func TestGridRetryAfterPointerWriteFailure(t *testing.T) {
+	t.Parallel()
 	tv := &fakePlex{g: layoutsOf("cdp-30")[0].g, r: 6, memo: -1, typed: []rune("abcdef")}
 	base, sock := onTV(t, tv, nil)
 	captures := 0

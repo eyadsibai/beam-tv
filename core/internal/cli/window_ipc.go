@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/installhint"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	beamruntime "github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
@@ -44,7 +45,7 @@ func OpenWindow(args []string) int {
 			return launchWindow(context.Background(), dir, args[0], args[1:], windowDevice{}, os.Environ(), windowToolBin(dir, invocationPath(), executablePath()), os.Stdout, os.Stderr)
 		}
 	}
-	fmt.Fprintln(os.Stderr, naming.Command()+": the remote app isn't installed (share/beam-tv/apps/linux); update or reinstall Rimokon")
+	fmt.Fprintln(os.Stderr, naming.Command()+": "+missingWindowApp)
 	return 5
 }
 
@@ -54,7 +55,7 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 		qs, err = exec.LookPath("quickshell")
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command); install it from your distribution (Arch: pacman -S quickshell)\n", naming.Command(), window)
+		fmt.Fprintf(stderr, "%s: the %s window needs Quickshell (the qs command): %s\n", naming.Command(), window, installhint.QuickshellHint())
 		return 4
 	}
 	call := "open"
@@ -155,10 +156,11 @@ func launchWindow(ctx context.Context, dir, window string, args []string, device
 	return 1
 }
 
-// windowDevice is the TV a window command names, as the app's request carries it.
+// windowDevice is the TV or speaker a window command names, as the app's request carries it.
 type windowDevice struct {
-	Name string `json:"name"`
-	Kind string `json:"kind,omitempty"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind,omitempty"`
+	speaker bool   // else a TV: the request's device.type
 }
 
 // windowRequest is what beam asks a running app: which window, on which TV. The app
@@ -179,7 +181,9 @@ type windowReply struct {
 	ID     string `json:"id"`
 	Result string `json:"result"` // opened, raised, closed or prompt
 	TV     string `json:"tv"`     // the TV the window controls now, or is asked to switch to
-	From   string `json:"from"`   // with prompt: the TV it stays on until the switch is accepted
+	// The speaker the remote is on, or is asked to switch to: a TV can have the same name
+	Speaker string `json:"speaker"`
+	From    string `json:"from"` // with prompt: the TV or speaker it stays on until the switch is accepted
 }
 
 func requestID() (string, error) {
@@ -196,6 +200,9 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 	device windowDevice, id string, stdout, stderr io.Writer) int {
 	req := windowRequest{Version: 1, ID: id, Window: window, Toggle: toggle}
 	req.Device.Type, req.Device.windowDevice = "tv", device
+	if device.speaker {
+		req.Device.Type = "speaker"
+	}
 	text, err := json.Marshal(req)
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", naming.Command(), err)
@@ -214,21 +221,28 @@ func askFor(ctx context.Context, command func(context.Context, ...string) *exec.
 	}
 	var reply windowReply
 	if json.Unmarshal(bytes.TrimSpace(out), &reply) != nil || reply.ID != id {
-		fmt.Fprintln(stderr, naming.Command()+": the Rimokon app that's running is older than this rimokon and can't be told which TV to use; close its windows, then run this again")
+		fmt.Fprintln(stderr, naming.Command()+": the Rimokon app that's running is older than this rimokon and can't be told which "+
+			map[bool]string{false: "TV", true: "speaker"}[device.speaker]+" to use; close its windows, then run this again")
 		return 1
 	}
 	what := map[string]string{"remote": "the remote", "cast": "the caster"}[window]
+	on := reply.TV
+	if device.speaker {
+		on = reply.Speaker
+	} else if window == "remote" && reply.Speaker != "" {
+		on = "" // on a speaker, whatever its caster's TV is
+	}
 	switch {
-	case reply.Result == "prompt" && reply.TV == device.Name && reply.From != "":
+	case reply.Result == "prompt" && on == device.Name && reply.From != "":
 		fmt.Fprintf(stdout, "%s asks whether to switch from %s to %s; it stays on %s until you accept\n", what, reply.From, device.Name, reply.From)
 		return 0
 	case reply.Result == "closed":
 		return 0
-	case (reply.Result == "opened" || reply.Result == "raised") && reply.TV == device.Name:
+	case (reply.Result == "opened" || reply.Result == "raised") && on == device.Name:
 		fmt.Fprintf(stdout, "%s is controlling %s\n", what, device.Name)
 		return 0
 	}
-	// Never report success for a TV other than the one asked for
-	fmt.Fprintf(stderr, "%s: %s didn't switch to %s (the app answered %q for %q)\n", naming.Command(), what, device.Name, reply.Result, reply.TV)
+	// Never report success for a TV or speaker other than the one asked for
+	fmt.Fprintf(stderr, "%s: %s didn't switch to %s (the app answered %q for %q)\n", naming.Command(), what, device.Name, reply.Result, on)
 	return 1
 }

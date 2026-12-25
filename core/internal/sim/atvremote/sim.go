@@ -14,7 +14,8 @@
 //     does;
 //   - a control endpoint, over plain HTTP on a port of its own: GET /_sim/state and
 //     POST /_sim/set (State's fields; "clear": true empties what it recorded, and
-//     "forget_client": true forgets every paired client).
+//     "forget_client": true forgets every paired client, and "factory_reset": true gives
+//     it a new key too).
 //
 // Each port is a random one on the address it's given (127.x.y.z in tests): a TV line's
 // api_port= and pair_port= point Beam at them. It never listens past that address.
@@ -41,6 +42,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 )
 
 // Options: who the simulated TV is.
@@ -52,6 +55,13 @@ type Options struct {
 	Name      string // the name in its certificate (what pairing says it's pairing with)
 	MAC       string // the MAC address in its certificate
 	CertStyle string // "nexus" (default: name in dnQualifier) or "shield" (in CN)
+	// Key is its certificate's own key (nil: a new one). A TV keeps its key; one that copies its name
+	// and MAC address has another
+	Key *rsa.PrivateKey
+	// MaxTLS is the newest version of TLS it speaks (0: the newest there is)
+	MaxTLS uint16
+	// PairShut: the pairing port refuses connections while the rest answers (#758)
+	PairShut bool
 	// NamesCAs: its certificate requests name a CA (one of its own, which issued nothing a
 	// client has), as some TVs' do. A client must send its self-signed certificate anyway,
 	// as OpenSSL does
@@ -61,6 +71,10 @@ type Options struct {
 	// AfterKey, if set, runs after recording a key, before reading the next frame.
 	// A test can hold the receiver there while the client writes its next key.
 	AfterKey func(code, direction int)
+	// Shown, if set, runs each time a client shows it a certificate, on either port, known or not.
+	Shown func()
+	// Gate, when there is one, stands before its two ports (not the control port).
+	Gate *simkit.Gate
 }
 
 // Defaults for Options' empty fields.
@@ -96,17 +110,27 @@ type Pairing struct {
 
 // State is the simulated TV, and what clients did to it.
 type State struct {
-	Power    string `json:"power"`  // "on" or "standby"
-	Volume   *int   `json:"volume"` // nil: the TV says nothing of its volume
-	Max      int    `json:"max"`
-	Muted    bool   `json:"muted"`
-	App      string `json:"app"` // the package in front ("": none said)
-	Vendor   string `json:"vendor"`
-	Model    string `json:"model"`
-	Features int    `json:"features"` // what remote_configure says it supports
+	Power  string `json:"power"`  // "on" or "standby"
+	Volume *int   `json:"volume"` // nil: the TV says nothing of its volume
+	Max    int    `json:"max"`
+	// VolumeStep is how far a volume key goes (0: 1), and VolumeDelay how many seconds later the
+	// TV says so. A client that connects meanwhile is told the new level at once.
+	VolumeStep  int     `json:"volume_step,omitempty"`
+	VolumeGlide bool    `json:"volume_glide,omitempty"` // it says each level on the way, 30 ms apart
+	VolumeDelay float64 `json:"volume_delay,omitempty"`
+	Muted       bool    `json:"muted"`
+	App         string  `json:"app"` // the package in front ("": none said)
+	Vendor      string  `json:"vendor"`
+	Model       string  `json:"model"`
+	Features    int     `json:"features"` // what remote_configure says it supports
 	// IMEField: a text field has focus, and the TV says so (remote_ime_show_request and
 	// the field's counter in remote_ime_key_inject)
 	IMEField bool `json:"ime_field"`
+	// IMEFieldCounter identifies the editor within its app. During IMEHandover the
+	// old editor can still be advertised, but silently drops edits.
+	IMEFieldCounter int  `json:"ime_field_counter"`
+	IMEHandover     bool `json:"ime_handover"`
+	AppliedEdits    int  `json:"applied_edits"`
 	// RefuseLink: how many remote_errors a link launch gets (0: none; the TV opens it),
 	// RefuseGap seconds apart
 	RefuseLink   int      `json:"refuse_link"`
@@ -123,6 +147,8 @@ type State struct {
 	MuteSecret   bool `json:"mute_secret"`
 	DropPairing  bool `json:"drop_pairing"`  // the TV closes the pairing at its first message
 	RejectSecret bool `json:"reject_secret"` // the TV says the secret is wrong (status 402)
+	// SecretStatus is the status it says then instead (0: 402)
+	SecretStatus int `json:"secret_status,omitempty"`
 	// PingEvery: seconds between pings (0: none). A connection takes it as it's set up: a
 	// change reaches the connections set up after it, not one already open
 	PingEvery float64 `json:"ping_every"`
@@ -139,6 +165,7 @@ type State struct {
 	PairRequests    int       `json:"pair_requests"`    // pairing requests: connections that asked to pair, not only read the certificate
 	Pongs           int       `json:"pongs"`
 	Paired          int       `json:"paired"`      // client certificates it knows
+	Shown           int       `json:"shown"`       // connections that showed it a client certificate, on either port
 	Open            int       `json:"open"`        // remote connections open now
 	IMECounter      int       `json:"ime_counter"` // the IME counter the TV last said
 	Admitted        int       `json:"admitted"`    // remote connections past TLS now, set up or not
@@ -147,15 +174,15 @@ type State struct {
 func defaultState() State {
 	v := 25
 	return State{Power: "on", Volume: &v, Max: 100, App: "com.google.android.tvlauncher", Vendor: DefaultVendor,
-		Model: DefaultModel, Features: defaultFeatures, Silent: []string{}, Keys: []Key{}, Launches: []string{},
+		Model: DefaultModel, Features: defaultFeatures, IMEFieldCounter: 1, Silent: []string{}, Keys: []Key{}, Launches: []string{},
 		Edits: []Edit{}, Pairings: []Pairing{}}
 }
 
 // Sim is a running simulated TV.
 type Sim struct {
-	opts      Options
-	cert      tls.Certificate
-	serverKey *rsa.PublicKey
+	opts Options
+	cert tls.Certificate
+
 	api, pair net.Listener
 	ctl       net.Listener
 	http      *http.Server
@@ -199,21 +226,17 @@ func Start(opts Options) (*Sim, error) {
 	if opts.MAC == "" {
 		opts.MAC = DefaultMAC
 	}
-	cert, err := serverCert(opts.CertStyle, opts.Name, opts.MAC)
+	cert, err := serverCert(opts.CertStyle, opts.Name, opts.MAC, opts.Key)
 	if err != nil {
 		return nil, err
 	}
-	key, err := rsaKey(cert.Leaf)
-	if err != nil {
-		return nil, err
-	}
-	s := &Sim{opts: opts, cert: cert, serverKey: key, st: defaultState(), paired: map[[32]byte]bool{},
+	s := &Sim{opts: opts, cert: cert, st: defaultState(), paired: map[[32]byte]bool{},
 		conns: map[*remoteConn]bool{}, all: map[net.Conn]bool{}, remotes: map[net.Conn]bool{}, pairs: map[net.Conn]bool{}, ime: 1, t0: time.Now()}
 	for _, c := range opts.Paired {
 		s.paired[fingerprint(c.Raw)] = true
 	}
 	if opts.NamesCAs {
-		ca, err := serverCert("", "an unrelated CA", DefaultMAC)
+		ca, err := serverCert("", "an unrelated CA", DefaultMAC, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -230,6 +253,9 @@ func Start(opts Options) (*Sim, error) {
 		s.api.Close()
 		return nil, err
 	}
+	if opts.PairShut { // it keeps the port's number
+		s.pair.Close()
+	}
 	if s.ctl, err = listen(opts.CtlPort); err != nil {
 		s.api.Close()
 		s.pair.Close()
@@ -237,8 +263,8 @@ func Start(opts Options) (*Sim, error) {
 	}
 	s.http = &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	s.wg.Add(3)
-	go s.accept(s.api, s.serveRemote)
-	go s.accept(s.pair, s.servePairing)
+	go s.accept(opts.Gate.Listener(s.api), s.serveRemote)
+	go s.accept(opts.Gate.Listener(s.pair), s.servePairing)
 	go func() {
 		defer s.wg.Done()
 		s.http.Serve(s.ctl)
@@ -265,7 +291,11 @@ func (s *Sim) Name() string { return s.opts.Name }
 func (s *Sim) MAC() string { return s.opts.MAC }
 
 // Certificate is the TV's certificate.
-func (s *Sim) Certificate() *x509.Certificate { return s.cert.Leaf }
+func (s *Sim) Certificate() *x509.Certificate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cert.Leaf
+}
 
 // State is a copy of the TV's state.
 func (s *Sim) State() State {
@@ -352,21 +382,27 @@ func (s *Sim) silent(port string) bool {
 // remote's port only one it has paired gets in; a TV that doesn't know the client ends the
 // handshake, which a client takes as "pair again".
 func (s *Sim) tlsConfig(paired bool) *tls.Config {
+	s.mu.Lock()
+	cert := s.cert
+	s.mu.Unlock()
 	// (RequireAnyClientCert: the CAs named are only named, never checked)
-	cfg := &tls.Config{Certificates: []tls.Certificate{s.cert}, ClientAuth: tls.RequireAnyClientCert,
-		ClientCAs: s.clientCAs}
-	if paired {
-		cfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
+	return &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAnyClientCert,
+		ClientCAs: s.clientCAs, MaxVersion: s.opts.MaxTLS,
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if len(raw) > 0 && s.opts.Shown != nil {
+				s.opts.Shown()
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if len(raw) == 0 || !s.paired[fingerprint(raw[0])] {
+			if len(raw) > 0 {
+				s.st.Shown++
+			}
+			if paired && (len(raw) == 0 || !s.paired[fingerprint(raw[0])]) {
 				s.st.Refused++
 				return errors.New("a client this TV hasn't paired with")
 			}
 			return nil
-		}
-	}
-	return cfg
+		}}
 }
 
 func handshake(c net.Conn, cfg *tls.Config) (*tls.Conn, error) {
@@ -406,7 +442,12 @@ func (s *Sim) servePairing(c net.Conn) {
 			ended(attempt)
 		}
 	}()
-	t, err := handshake(c, s.tlsConfig(false))
+	cfg := s.tlsConfig(false)
+	t, err := handshake(c, cfg)
+	if err != nil {
+		return
+	}
+	serverKey, err := rsaKey(cfg.Certificates[0].Leaf)
 	if err != nil {
 		return
 	}
@@ -457,14 +498,14 @@ func (s *Sim) servePairing(c net.Conn) {
 			nonce = make([]byte, 2)
 			rand.Read(nonce)
 			s.mu.Lock()
-			s.st.Code = pairingCode(clientKey, s.serverKey, nonce)
+			s.st.Code = pairingCode(clientKey, serverKey, nonce)
 			s.codeOf = attempt
 			s.mu.Unlock()
 			reply = configurationAck()
 		case m.has(poloSecret):
 			sec, _ := m.msg(poloSecret)
 			s.mu.Lock()
-			closing, reject, mute := s.st.ClosePairing, s.st.RejectSecret, s.st.MuteSecret
+			closing, reject, mute, status := s.st.ClosePairing, s.st.RejectSecret, s.st.MuteSecret, s.st.SecretStatus
 			s.mu.Unlock()
 			if mute {
 				continue
@@ -473,8 +514,11 @@ func (s *Sim) servePairing(c net.Conn) {
 				return
 			}
 			got, _ := sec.get(1)
-			if nonce == nil || reject || string(got.b) != string(PairingSecret(clientKey, s.serverKey, nonce)) {
-				writeFrame(t, poloFailure(statusBadSecret))
+			if nonce == nil || reject || string(got.b) != string(PairingSecret(clientKey, serverKey, nonce)) {
+				if !reject || status == 0 {
+					status = statusBadSecret
+				}
+				writeFrame(t, poloFailure(status))
 				return
 			}
 			s.mu.Lock()
@@ -660,7 +704,7 @@ func (s *Sim) started(rc *remoteConn) {
 func (s *Sim) appMessages() [][]byte {
 	field := 0
 	if s.st.IMEField {
-		field = 1
+		field = s.st.IMEFieldCounter
 	}
 	var out [][]byte
 	if s.st.App != "" || field != 0 {
@@ -679,6 +723,19 @@ func (s *Sim) broadcast(msgs ...[]byte) {
 			rc.send(m)
 		}
 	}
+}
+
+// broadcastIn is broadcast, wait from now.
+func (s *Sim) broadcastIn(wait time.Duration, msg []byte) {
+	if wait == 0 {
+		s.broadcast(msg)
+		return
+	}
+	time.AfterFunc(wait, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.broadcast(msg)
+	})
 }
 
 func (s *Sim) volumeMessage() []byte {
@@ -709,13 +766,22 @@ func (s *Sim) key(k Key) bool {
 			return false
 		}
 		v := *s.st.Volume
-		if k.Code == keyVolumeUp && v < s.st.Max {
-			v++
-		} else if k.Code == keyVolumeDown && v > 0 {
-			v--
+		step := max(s.st.VolumeStep, 1)
+		if k.Code == keyVolumeUp {
+			v = min(v+step, s.st.Max)
+		} else {
+			v = max(v-step, 0)
 		}
+		from := *s.st.Volume
 		s.st.Volume = &v
-		s.broadcast(s.volumeMessage())
+		wait := time.Duration(s.st.VolumeDelay * float64(time.Second))
+		if s.st.VolumeGlide {
+			for l := from + 1; l < v; l++ {
+				s.broadcastIn(wait, setVolume(l, s.st.Max, s.st.Muted))
+				wait += 30 * time.Millisecond
+			}
+		}
+		s.broadcastIn(wait, s.volumeMessage())
 	case keyVolumeMute:
 		s.st.Muted = !s.st.Muted
 		if s.st.Volume != nil {
@@ -765,8 +831,12 @@ func (s *Sim) edit(b fields) bool {
 			continue
 		}
 		obj, _ := info.msg(2)
-		s.st.Edits = append(s.st.Edits, Edit{ImeCounter: int(b.uint(1)), FieldCounter: int(b.uint(2)),
-			Insert: int(info.uint(1)), Text: obj.str(3), Start: int(obj.uint(1)), End: int(obj.uint(2))})
+		edit := Edit{ImeCounter: int(b.uint(1)), FieldCounter: int(b.uint(2)),
+			Insert: int(info.uint(1)), Text: obj.str(3), Start: int(obj.uint(1)), End: int(obj.uint(2))}
+		s.st.Edits = append(s.st.Edits, edit)
+		if s.st.IMEField && !s.st.IMEHandover && !s.st.RefuseText && edit.ImeCounter == s.ime && edit.FieldCounter == s.st.IMEFieldCounter {
+			s.st.AppliedEdits++
+		}
 	}
 	return s.st.RefuseText
 }
@@ -806,7 +876,7 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.st
-	var forget, endPairings bool
+	var forget, reset, endPairings bool
 	for k, raw := range changes {
 		var err error
 		switch k {
@@ -815,9 +885,14 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			if err = decode(raw, &clear); err == nil && clear {
 				st.Keys, st.Launches, st.Edits, st.Pairings = []Key{}, []string{}, []Edit{}, []Pairing{}
 				st.Connections, st.Refused, st.PairConnections, st.PairRequests, st.Pongs, st.Code = 0, 0, 0, 0, 0, ""
+				st.AppliedEdits, st.Shown = 0, 0
 			}
 		case "forget_client":
 			err = decode(raw, &forget)
+		case "factory_reset":
+			if err = decode(raw, &reset); err == nil && reset {
+				forget = true
+			}
 		case "end_pairings":
 			err = decode(raw, &endPairings)
 		case "power":
@@ -829,6 +904,12 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.Volume) // a new int, or nil: never the one the old state holds
 		case "max":
 			err = decode(raw, &st.Max)
+		case "volume_step":
+			err = decode(raw, &st.VolumeStep)
+		case "volume_glide":
+			err = decode(raw, &st.VolumeGlide)
+		case "volume_delay":
+			err = decode(raw, &st.VolumeDelay)
 		case "muted":
 			err = decode(raw, &st.Muted)
 		case "app":
@@ -841,6 +922,13 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.Features)
 		case "ime_field":
 			err = decode(raw, &st.IMEField)
+		case "ime_field_counter":
+			err = decode(raw, &st.IMEFieldCounter)
+			if err == nil && (st.IMEFieldCounter < 1 || st.IMEFieldCounter > 1<<31-1) {
+				err = errors.New("must be a positive int32")
+			}
+		case "ime_handover":
+			err = decode(raw, &st.IMEHandover)
 		case "refuse_link":
 			var b bool
 			if decode(raw, &b) == nil {
@@ -874,6 +962,8 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 			err = decode(raw, &st.DropPairing)
 		case "reject_secret":
 			err = decode(raw, &st.RejectSecret)
+		case "secret_status":
+			err = decode(raw, &st.SecretStatus)
 		case "ping_every":
 			err = decode(raw, &st.PingEvery)
 			if err == nil && st.PingEvery != 0 && !(st.PingEvery > 0 && st.PingEvery <= maxPingEvery &&
@@ -895,6 +985,14 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 		v := min(max(*st.Volume, 0), st.Max)
 		st.Volume = &v
 	}
+	if reset {
+		cert, err := serverCert(s.opts.CertStyle, s.opts.Name, s.opts.MAC, nil)
+		if err != nil {
+			return err
+		}
+
+		s.cert = cert
+	}
 	old := s.st
 	s.st = st
 	if endPairings {
@@ -915,7 +1013,7 @@ func (s *Sim) Set(changes map[string]json.RawMessage) error {
 	if st.App != old.App { // in standby too: the TV says the new app, counter and all, as it wakes
 		s.ime++
 	}
-	if st.Power == "on" && (st.App != old.App || st.IMEField != old.IMEField || st.Power != old.Power) {
+	if st.Power == "on" && (st.App != old.App || st.IMEField != old.IMEField || st.IMEFieldCounter != old.IMEFieldCounter || st.Power != old.Power) {
 		msgs = append(msgs, s.appMessages()...)
 	}
 	if st.Volume != nil && (old.Volume == nil || *st.Volume != *old.Volume || st.Muted != old.Muted ||

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/caster"
@@ -13,6 +11,8 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
+
+var screenCheck = caster.ScreenCheck
 
 func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict) (code int) {
 	defer func() {
@@ -45,10 +45,10 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 		fmt.Fprintln(c.stdout, "TV settings opened. Find OLED or panel care, if your model offers it. The TV runs any panel care you choose.")
 		return 0
 	}
-	if kind == "cec" {
+	if device.About(kind).NoNetwork {
 		return c.cantDo("receive screen test patterns")
 	}
-	host := os.Getenv("CAST_HOST")
+	host := os.Getenv(config.CastAddressVariable)
 	remember := c.rememberScreen
 	if host != "" {
 		// A cast address override may point to a completely different TV.
@@ -67,10 +67,9 @@ func (c *command) testScreen(ctx context.Context, args []string, tv *config.Dict
 	if host == "" {
 		return c.die("no TV address; run: rimokon setup")
 	}
-	useCast := kind == "chromecast" || kind == "androidtv" && tv != nil &&
-		!slices.Contains([]string{"", "0", "no", "off", "false", "dlna"}, strings.ToLower(tv.Value("cast")))
+	useCast := screenUsesCast(kind, tv)
 	return c.stoppablyThen(ctx, holdForCleanUp, func(ctx context.Context) int {
-		err := caster.ScreenCheck(ctx, host, useCast, kind == "lg", os.Stdin, c.stdout, remember)
+		err := screenCheck(ctx, host, useCast, device.About(kind).LatePlayer, os.Stdin, c.stdout, remember)
 		if err != nil && ctx.Err() == nil {
 			return c.die(err.Error())
 		}
@@ -103,6 +102,7 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 		return caster.ScreenForeground{}
 	}
 	return caster.ScreenForeground{
+		App: app.ID,
 		Current: func(ctx context.Context) (string, error) {
 			a, err := current(ctx)
 			return a.ID, err
@@ -119,4 +119,12 @@ func (c *command) rememberScreen(ctx context.Context) caster.ScreenForeground {
 			return s.Launch(ctx, app, nil)
 		},
 	}
+}
+
+func screenUsesCast(kind string, tv *config.Dict) bool {
+	castField := ""
+	if tv != nil {
+		castField = tv.Value("cast")
+	}
+	return device.UsesGoogleCast(kind, castField)
 }

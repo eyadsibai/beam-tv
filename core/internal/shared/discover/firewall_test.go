@@ -589,7 +589,7 @@ func TestKnocksKeepToTheClock(t *testing.T) {
 	start := time.Unix(1000, 0)
 	now, next, late := start, start, 2300*time.Microsecond
 	for range 7 * askedAtOnce / knockBurst { // as many as a whole batch of seven ports has
-		next = nextBurst(next, now)
+		next = nextBurst(next, now, knockPause)
 		if next.After(now) {
 			now = next.Add(late)
 		}
@@ -599,7 +599,7 @@ func TestKnocksKeepToTheClock(t *testing.T) {
 	}
 	now = now.Add(400 * time.Millisecond)
 	atOnce := 0
-	for next = nextBurst(next, now); !next.After(now); next = nextBurst(next, now) {
+	for next = nextBurst(next, now, knockPause); !next.After(now); next = nextBurst(next, now, knockPause) {
 		atOnce++
 	}
 	if atOnce > 10 {

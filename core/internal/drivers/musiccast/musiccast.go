@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.RegisterSpeaker("musiccast", New) }
+func init() { device.RegisterSpeaker("musiccast", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 const defaultPort = 80
 
@@ -43,7 +43,7 @@ type Speaker struct {
 // New is the MusicCast device at c.Host, with its port= and zone= (the main zone without
 // one). Its error is a port that can't be used.
 func New(c device.SpeakerConfig) (device.Speaker, error) {
-	port, err := speakerutil.Port(c, defaultPort)
+	port, err := speaker.Port(c, defaultPort)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (s *Speaker) Info() device.Info { return s.info }
 // begin checks the zone, and starts the one deadline all of a command's requests share.
 func (s *Speaker) begin(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	if !zones[s.zone] {
-		return nil, nil, speakerutil.Fail(device.ErrCantDo,
+		return nil, nil, speaker.Fail(device.ErrCantDo,
 			fmt.Sprintf("not a MusicCast zone: %s (main, zone2, zone3 or zone4)", textfmt.Repr(s.zone)), nil)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -169,7 +169,7 @@ func (s *Speaker) scale(ctx context.Context, status *jsonv.Object) (scale, error
 	if hi, _, ok := wholeNumber(status.Get("max_volume")); ok && hi.Sign() > 0 && sane(hi) {
 		return scale{new(big.Int), hi, big.NewInt(1)}, nil
 	}
-	return scale{}, speakerutil.Fail(device.ErrBadReply, s.host+" didn't say its volume range (MusicCast)", nil)
+	return scale{}, speaker.Fail(device.ErrBadReply, s.host+" didn't say its volume range (MusicCast)", nil)
 }
 
 // list is a JSON list (missing or null: empty), else a malformed answer.
@@ -179,7 +179,7 @@ func (s *Speaker) list(v any, what string) ([]any, error) {
 	}
 	l, ok := v.([]any)
 	if !ok {
-		return nil, speakerutil.Fail(device.ErrBadReply,
+		return nil, speaker.Fail(device.ErrBadReply,
 			fmt.Sprintf("%s answered getFeatures with a %s that isn't a list (MusicCast)", s.host, what), nil)
 	}
 	return l, nil
@@ -197,7 +197,7 @@ func (s *Speaker) volume(ctx context.Context) (int, *jsonv.Object, scale, error)
 	}
 	raw, isBool, ok := wholeNumber(status.Get("volume"))
 	if !ok || isBool || !sane(raw) {
-		return 0, nil, scale{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without a volume (MusicCast)", nil)
+		return 0, nil, scale{}, speaker.Fail(device.ErrBadReply, s.host+" answered getStatus without a volume (MusicCast)", nil)
 	}
 	return r.percent(raw), status, r, nil
 }
@@ -303,7 +303,7 @@ func (s *Speaker) Status(ctx context.Context) (device.SpeakerStatus, error) {
 func (s *Speaker) muted(status *jsonv.Object) (bool, error) {
 	on, ok := status.Get("mute").(bool)
 	if !ok {
-		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
+		return false, speaker.Fail(device.ErrBadReply, s.host+" answered getStatus without its mute (MusicCast)", nil)
 	}
 	return on, nil
 }

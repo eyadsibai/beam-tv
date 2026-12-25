@@ -221,30 +221,56 @@ func checkEphemeralPortAdvertisedByEveryDoor(t *testing.T, claim func(string) (n
 	return nil
 }
 
+// withSecondDoor opens a server with first and a door of it at address too, until done. The port may be
+// taken there: then it's another server, on another port, while the one before still has its own.
+func withSecondDoor(t *testing.T, address string, first func() *Server) (s *Server, done func()) {
+	t.Helper()
+	var err error
+	for range 50 {
+		s = first()
+		if _, done, err = s.Open(address, nil); err == nil {
+			t.Cleanup(done)
+			return s, done
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			break
+		}
+	}
+	t.Fatal("a second address: ", err)
+	return nil, nil
+}
+
 // The server listens at the address it's given, and no other, until the last TV there is done.
 func TestItListensOnlyTowardsTheTVs(t *testing.T) {
-	s := &Server{}
-	base, one, err := s.Open("127.0.0.1", []string{"192.0.2.7", "2001:DB8::7%eth0"})
-	port := strconv.Itoa(s.port())
-	if err != nil || base != "http://127.0.0.1:"+port {
-		t.Fatal(base, err)
+	var s *Server
+	var port string
+	var one func()
+	open := func() *Server {
+		s := &Server{}
+		base, done, err := s.Open("127.0.0.1", []string{"192.0.2.7", "2001:DB8::7%eth0"})
+		if port = strconv.Itoa(s.port()); err != nil || base != "http://127.0.0.1:"+port {
+			t.Fatal(base, err)
+		}
+		t.Cleanup(done)
+		one = done
+		return s
+	}
+	if runtime.GOOS == "linux" { // the only system with more than one loopback address
+		var second func()
+		s, second = withSecondDoor(t, "127.0.0.2", open) // fails if the first door is at every address
+		if !listens("127.0.0.2:" + port) {
+			t.Error("it doesn't listen at a second address")
+		}
+		second()
+		if listens("127.0.0.2:" + port) {
+			t.Error("the second door is still open")
+		}
+	} else {
+		s = open()
 	}
 	_, two, err := s.Open("127.0.0.1", []string{"192.0.2.7"})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if runtime.GOOS == "linux" { // the only system with more than one loopback address
-		if listens("127.0.0.2:" + port) {
-			t.Error("it listens on every address")
-		}
-		_, three, err := s.Open("127.0.0.2", nil)
-		if err != nil || !listens("127.0.0.2:"+port) {
-			t.Error("a second address: ", err)
-		}
-		three()
-		if listens("127.0.0.2:" + port) {
-			t.Error("the second door is still open")
-		}
 	}
 	from := func(ip string) int {
 		r, w := httptest.NewRequest("GET", "/x", nil), httptest.NewRecorder()
@@ -433,13 +459,16 @@ func TestTwoDoorsOnOnePort(t *testing.T) {
 	} else if lan == "" {
 		t.Skip("no address but the loopback one")
 	}
-	s := &Server{}
-	for _, a := range []string{"127.0.0.1", lan} {
-		_, done, err := s.Open(a, []string{"192.0.2.7"})
+	s, _ := withSecondDoor(t, lan, func() *Server {
+		s := &Server{}
+		_, done, err := s.Open("127.0.0.1", []string{"192.0.2.7"})
 		if err != nil {
-			t.Fatal(a, ": ", err)
+			t.Fatal(err)
 		}
-		defer done()
+		t.Cleanup(done)
+		return s
+	})
+	for _, a := range []string{"127.0.0.1", lan} {
 		if !listens(net.JoinHostPort(a, strconv.Itoa(s.port()))) {
 			t.Error(a, ": it doesn't listen")
 		}

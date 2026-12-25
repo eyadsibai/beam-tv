@@ -214,3 +214,40 @@ func TestRemoteEndsWhenOnlyPointerCloses(t *testing.T) {
 		t.Errorf("terminal not restored: %+v, want %+v (%v)", after, before, err)
 	}
 }
+
+// The terminal remote says a lost connection the same way, and not as the limits' refusal.
+func TestRemoteLostDuringAVolumeKeyIsntTheLimits(t *testing.T) {
+	limitVolume(t, 25)
+	for name, key := range map[string]string{"volume up": "+", "mute": "m"} {
+		t.Run(name, func(t *testing.T) {
+			pointer := wstest.NewTLS(t, nil)
+			tv := remoteTV(t, pointer)
+			tv.host = "127.0.0.1"
+			master, term := openPty(t)
+			var out lockedBuilder
+			ret := make(chan error, 1)
+			go func() { ret <- runRemote(t.Context(), tv, term, &out) }()
+			rawSoon(t, term)
+			master.WriteString(key + key)
+			waitUntil(t, "the level asked for", func() bool {
+				tv.mu.Lock()
+				defer tv.mu.Unlock()
+				return len(tv.pending) > 0
+			})
+			tv.ws.Abort()
+			select {
+			case err := <-ret:
+				if err == nil || !strings.HasPrefix(err.Error(), "lost the connection to the TV") {
+					t.Errorf("ended with %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the remote didn't end")
+			}
+			out.mu.Lock()
+			defer out.mu.Unlock()
+			if got := out.b.String(); strings.Contains(got, "volume limit") {
+				t.Errorf("said %q", got)
+			}
+		})
+	}
+}

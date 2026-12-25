@@ -34,7 +34,7 @@ A *rimokon* (リモコン) is what people in Japan call a remote control. This o
 - **Control any TV by name.** Turn it on or off, change the volume, open an app, press its keys.
 - **Play a film from your computer** on one TV or on [several at once](docs/using-beam.md#one-video-on-several-tvs), with subtitles.
 - **Start movie night with one command.** You write the steps once; [here's how](#movie-night-in-four-lines).
-- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone), or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
+- **Use it your way:** from the terminal, from a window on your desktop, from [your phone's browser](docs/using-beam.md#from-your-phone) with controls that follow what's on screen, or by [asking an AI agent](docs/using-beam.md#from-an-ai-agent).
 - **Make a TV your second screen**, [without a cable](docs/wireless-screen.md) (on some Linux desktops).
 
 Did you have Beam? Rimokon is the same program with a new name. [How to update](docs/install.md#coming-from-beam).
@@ -48,16 +48,18 @@ Then turn on your TV and run:
 ```sh
 rimokon setup
 rimokon status
+rimokon status --all
 ```
 
-The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is.
+The first finds your TVs and speakers in a few seconds, and pairs the one you pick. The second says whether the TV is on, what it's showing and how loud it is. The third shows all configured TVs and speakers together.
 
 Run `rimokon setup` again for each other TV. It saves the speakers it finds by itself. `rimokon tvs` lists your TVs and marks the one commands go to when you don't name one.
 
+- **TV changed address?** Rimokon can find an LG or Samsung TV again by its saved MAC address, and an Android TV by its certificate's key. If a different device answers and the TV can't be found, check the TV's address and run `rimokon setup`.
 - **Setup missed your TV?** Give it the TV's address: `rimokon setup <TV IP>`.
 - **Something doesn't work?** `rimokon doctor` checks your setup, and [`rimokon logs`](docs/using-beam.md#the-log) shows what failed. `rimokon version` says which version you have.
 - **Looking for a command?** `rimokon --help` is a short guide. `rimokon help cast` explains one command, as `--help` after any command does, `rimokon help all` lists every one, and `rimokon help config` is about the settings.
-- **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel then shows only the speaker's controls, and the Mac app lists speakers in its device picker.
+- **Only speakers, no TV?** That works too: `rimokon -s <speaker> vol 20`. Without a name, volume and mute go to the first speaker you set up. The Omarchy panel, the Linux remote and the Mac app then show the speaker's controls, with a button or a list to pick another.
 - **Coming from v0.10 or older?** [Convert your settings once](docs/configuration.md#upgrading-to-v0110) with `rimokon settings migrate`. A later release will remove this converter.
 
 Two commands show what would happen, without contacting any TV or speaker. Both take `--json` for other programs. This one says which device a command would reach:
@@ -101,7 +103,7 @@ Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the vol
 | `rimokon vol 25` | Sets the volume |
 | `rimokon screen extend` | Adds a wireless screen, on Linux with Hyprland |
 
-On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org): Arch, Omarchy, Nix), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
+On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](https://quickshell.org)), which the [Omarchy](https://omarchy.org) bar widget opens, and on a Mac a menu-bar app, each with a full remote (a touchpad, typing, YouTube search) and a caster window. A remote app for Linux that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)):
 
 <table align="center">
   <tr>
@@ -118,14 +120,17 @@ On Linux Rimokon has a remote app (`rimokon remote --window`, with [Quickshell](
 
 The same remote window on both desktops, and one in the terminal (`rimokon remote`). Arrow keys drive the round D-pad, and <kbd>?</kbd> lists every key.
 
+On Android TV you can [hold a remote key](docs/using-beam.md#holding-a-remote-key) in the Remote window (Linux and Mac), a compatible terminal or the command line. Try `rimokon key --hold 1s ENTER` to hold OK.
+
 While the desktop remote is connected to an LG TV, its own remote's volume and mute changes appear at once. The Mac menu panel also updates when it shows that TV. Linked speaker controls continue to show the speaker's level.
 
 - **A touchpad for the TV's pointer** (LG). Drag to move, click to select. On Android TV, which has no pointer, swipes move the focus and a click is OK.
 - **Type on the TV from a real keyboard** (LG, Android TV), into the TV's search boxes. On LG, `gridtype` also types on Plex's, Prime Video's and Shahid's own letter grids by computer vision, in English and Arabic.
 - **Your favourite apps, one tap away** (LG, Samsung, Android TV). Pick them once (`apps = ["Netflix", "YouTube", "Shahid", "Plex"]`) and the Omarchy remote, the Mac app and `rimokon web` show the same buttons, only for the apps the current TV can open. `rimokon apps` says which; `rimokon apps --all` lists the apps on the TV (on Android TV, with network debugging set up; without it, only the apps Rimokon knows by name). [More](docs/using-beam.md#app-buttons-your-favourites).
-- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `rimokon web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `rimokon youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
+- **YouTube** (LG, Samsung, Android TV). Play any video on the TV. If your LG asks [“Who's watching?”](docs/using-beam.md#youtube-playback-on-lg), choose an account on the TV. The remote window searches YouTube, and a YouTube link pasted into any of its boxes (or the caster's, or `rimokon web`'s) opens in the TV's YouTube app (from its `t=` start time, on LG and Android TV), and on LG you also get the live position and seeking, and can show a search's results on the TV itself, full screen, to pick with the arrows (Shift+Enter in the remote, or `rimokon youtube search --on-tv "query"`). On an Android TV with network debugging, the position of whatever plays, in any app, and seeking.
 - **See the TV's screen from your desk** (LG, Android TV with network debugging). `rimokon shot` saves a screenshot of the TV, and `rimokon peek` opens a window that follows its screen.
 - **A sleep timer**. `rimokon tv off --in 45m` turns the TV off later, even after you close the terminal; the bar widget, the Mac app and the phone remote show it and can cancel it.
+- **Recurring schedules (Linux)**. `rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off` turns a named TV off on weekdays, skipping missed occurrences and reporting queued misses. [Schedules](docs/using-beam.md#recurring-schedules-linux).
 - **Quiet hours**. Set the loudest volume for the night, for each TV or speaker. [How to set them](docs/configuration.md#volume-limits).
 - **Media keys** (Linux). While something plays on the TV, your keyboard's play/pause, next and previous control it.
 
@@ -135,12 +140,14 @@ An Android TV does more with its **network debugging** (ADB) turned on, the way 
 
 ### Cast files and links, subtitles included
 
-Casting works with most smart TVs, even ones Rimokon has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Rimokon doesn't notice and follows that one as if it were yours.
+Casting works with most smart TVs, even ones Rimokon has no remote for, and plays in the background while you work. It speaks DLNA, and Google Cast to a Chromecast, a Nest display, or a Google TV / Android TV with Chromecast built-in. A Cast device that can't play 4K gets it converted to 1080p (720p for a Nest Hub, and 30 frames a second for a Hub Max). When a YouTube link plays in a Cast device's YouTube app and the app goes on to the next video by itself, Rimokon doesn't notice and follows that one as if it were yours. For [web links](docs/using-beam.md#casting-web-links), Rimokon uses scoped cookies from yt-dlp and tries a file or HLS if the first choice is segmented DASH.
 
+- **Casting through a firewall**. After the first successful DLNA lookup, Rimokon can [check the same player directly](docs/using-beam.md#finding-a-dlna-player) even if search replies are blocked. The TV still needs to reach this computer to fetch the video.
 - **A queue that survives restarts**, and it resumes where you stopped. Control it from any terminal: `rimokon cast pause`, `rimokon cast next`, `rimokon cast status`.
 - **Several TVs at once**, of any make: `rimokon cast movie.mkv --to living,bedroom`, or `--all` for every configured TV that can cast. When conversion is needed, TVs that start together share a stream per protocol (DLNA or Google Cast). `rimokon cast pause`, `seek` and `stop` then go to every TV, and `rimokon cast resync` lines them up again: each TV buffers on its own, so they drift a second or two apart. A YouTube link opens in the YouTube app of each LG, Samsung or Google Cast TV, and the others get a cast. The Cast windows and `rimokon web` have an *All TVs* choice.
 - **Local music** plays in the same queue: `rimokon cast song.mp3` or `rimokon cast ~/Music/album`. MP3, and AAC in M4A, go to the TV as they are. Other audio, FLAC too, is converted to MP3 on the way.
-- **Subtitles** from `.srt` files or the video itself.
+- **Subtitles** from `.srt` files or the video itself. `rimokon cast sub-offset +0.5` delays them by half a second on the next load of the current item.
+- **Recent plays** are off by default. `rimokon cast recent enable` starts a private, 30-day list. [Manage the list](docs/using-beam.md#subtitle-timing-and-recent-plays).
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
@@ -159,6 +166,8 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 
 Check the physical TV panel for burn-in and stuck pixels with [`rimokon test-screen`](docs/using-beam.md#check-the-tv-panel-visually). It shows solid colours and a moving pattern for you to inspect.
 
+[Show a full-screen message](docs/using-beam.md#show-a-full-screen-message) on a TV that's already on with `rimokon message "Dinner is ready!"`. Add `--save picture.png` to preview it locally. If the TV is off or unreachable before sending, the command exits with code 3. Rendering uses FFmpeg with libass, and playback also needs libx264.
+
 ### Your TV as a wireless 4K monitor
 
 `rimokon screen` streams your desktop to an LG or Android TV over Wi-Fi.
@@ -166,7 +175,7 @@ Check the physical TV panel for burn-in and stuck pixels with [`rimokon test-scr
 - **extend**: a separate 4K@60 monitor beside yours, with its own workspaces.
 - **mirror**: the TV shows the same thing as your screen.
 
-It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode, on Android TV from Google Play. For the one-time setup, run `rimokon screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
+It opens Moonlight straight into the stream, routes the audio, and puts the TV back on what it was showing when you stop. Either way it needs Linux with Hyprland, and Moonlight on the TV: on LG through Developer Mode (`rimokon devmode install moonlight`), on Android TV from Google Play. For the one-time setup, run `rimokon screen setup`: it checks each piece, says what to do next, and pairs Moonlight from the terminal ([details](docs/wireless-screen.md#the-tv-as-a-wireless-screen)).
 
 ## Will it work with my TV?
 
@@ -276,7 +285,7 @@ The flake (x86_64 and aarch64, Linux and macOS) brings the Go executable, ffmpeg
 
 ### On Ubuntu, Debian or Fedora
 
-Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows aren't in these packages yet.
+Download the `.deb` (Ubuntu, Debian) or `.rpm` (Fedora) for your computer from the [release page](https://github.com/eyadsibai/rimokon/releases/latest), and follow [these steps](docs/install.md#ubuntu-debian-fedora). They also say how to change over from a source install. The remote and caster windows need Quickshell, and Ubuntu 24.04 has no package for that.
 
 Nix (above), [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (`brew install eyadsibai/tap/rimokon`) and the source work too.
 
@@ -298,7 +307,7 @@ To update: `git pull && ./install.sh`; the caster's background service picks up 
 
 ## Learn more
 
-- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: a skill and an MCP server for Claude Desktop, Cursor and VS Code
+- **[AI agents](docs/using-beam.md#from-an-ai-agent)**: `rimokon agents install` adds the skill for Claude Code, Codex, Gemini CLI and OpenCode, and prints the MCP settings for Claude Desktop, Cursor and VS Code
 - **[The website](https://rimokon.dev/)**: the tour, with a demo
 - **[Installing Rimokon](docs/install.md)**: what it needs, tab completion, and how to update from an older version
 - **[Using Rimokon](docs/using-beam.md)**: several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, every command

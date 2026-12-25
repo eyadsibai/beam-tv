@@ -3,7 +3,11 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +20,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
@@ -24,25 +29,28 @@ import (
 // the speaker, the wireless screen, the sleep timers, and what's set up. The TV, the
 // speaker, the screen and the timers are asked at once; an unreachable TV or speaker is
 // reported, not fatal.
-func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bool) int {
+func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget, withControls bool) int {
 	var (
 		wg          sync.WaitGroup
 		lines       strings.Builder
 		reachable   bool
 		tvStatus    device.Status
+		notPaired   bool
 		screen, slp any
 	)
 	snames, sall := config.Speakers(c.settings)
 	speakerOnly := tv == nil && len(snames) > 0
-	said, canPlayPause := c.askSpeaker(ctx)
+	said, canPlayPause, speakerDevice := c.askSpeaker(ctx)
 	wg.Add(1)
 	screen = py.NewObject()
 	// LGTV_HOST can explicitly select an unconfigured TV. Keep honoring it.
-	if !speakerOnly || os.Getenv("LGTV_HOST") != "" {
+	if !speakerOnly || config.OtherAddress(config.DefaultKind) != "" {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			tvStatus, reachable = c.tvStatus(ctx, &lines, io.Discard)
+			var err error
+			tvStatus, err = c.tvStatusResult(ctx, &lines, io.Discard)
+			reachable, notPaired = err == nil, errors.Is(err, device.ErrNotPaired)
 		}()
 		go func() {
 			defer wg.Done()
@@ -81,13 +89,16 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 			Set("state", state).Set("position", position).Set("duration", nil)
 	}
 	t := py.NewObject().
-		Set("id", c.tv).Set("backend", or(c.kind, "lg")).Set("reachable", reachable).
+		Set("id", c.tv).Set("backend", or(c.kind, config.DefaultKind)).Set("reachable", reachable).
 		Set("power", power).Set("app", app).Set("name", field("tv")).
 		Set("app_name", appName).Set("app_builtin", appBuiltin).
 		Set("on", reachable && powerOn(power)).Set("screen_off", reachable && asciiLower(power) == "screen off").
 		Set("volume", num(level)).Set("muted", strings.Contains(tvvol, "muted")).
 		Set("sleep_at", sleepOf(c.tv, "sleep_at")).Set("sleep_in", sleepOf(c.tv, "sleep_in")).
 		Set("playing", playing)
+	if notPaired {
+		t.Set("paired", false)
+	}
 	if withTarget {
 		var endpoint any
 		if tvStatus.Endpoint != "" {
@@ -149,8 +160,41 @@ func (c *command) statusJSON(ctx context.Context, tv *config.Dict, withTarget bo
 	out := py.NewObject().Set("tv", t).Set("speaker", speaker).Set("screen", screen).
 		Set("setup", py.NewObject().Set("configured", tv != nil || len(snames) > 0)).
 		Set("tvs", tvs).Set("speakers", speakers).Set("scenes", scenes()).Set("sonos", speaker)
+	// The phone uses the same reads as the bar. Keep the actual peer, and
+	// which parts of status answered, inside this process.
+	if withControls {
+		var report remotecontrol.Report
+		if speakerOnly && config.OtherAddress("lg") == "" {
+			if speakerDevice != nil {
+				report.Target = remotecontrol.SpeakerTarget(speakerDevice)
+				report.Speaker = remotecontrol.ObserveSpeaker(speakerDevice, st)
+			}
+		} else if c.drv != nil {
+			info := c.drv.Info()
+			if host, _, err := net.SplitHostPort(tvStatus.Endpoint); err == nil {
+				tvStatus.Endpoint = host
+			}
+			report.Target = remotecontrol.Target{Output: remotecontrol.TV, Name: c.tv, Kind: info.Kind, Endpoint: controlsHost(info, tvStatus.Endpoint)}
+			report.TV = &tvStatus
+		}
+		data, err := json.Marshal(remotecontrol.Decide(report))
+		if err == nil {
+			if controls, err := py.Load(data); err == nil {
+				out.Set("contextual", controls)
+			}
+		}
+	}
 	io.WriteString(c.stdout, jqDump(out))
 	return 0
+}
+
+// controlsHost is the address the TV is expected at. A TV saved by a name is wherever that name led the
+// connection, unless an address given for this command (LGTV_HOST) took its place.
+func controlsHost(info device.Info, connected string) string {
+	if _, err := netip.ParseAddr(info.Host); err != nil && info.Host != "" && config.OtherAddress(info.Kind) == "" {
+		return connected
+	}
+	return info.Host
 }
 
 // noSpaces is tr -d '[:space:]'.

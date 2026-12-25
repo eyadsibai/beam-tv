@@ -65,7 +65,7 @@ func TestAnswersThatEndInCRLF(t *testing.T) {
 	tv := discover.Device{IP: "192.0.2.9", Kind: "dlna", Name: "Bravia"}
 	for answer, want := range map[string]string{"\r\n": "dlna", "Den\r\n": "den"} {
 		typed(t, answer)
-		if got, err := b.askName(context.Background(), tv, nil); got != want || err != nil {
+		if got, _, err := b.askName(context.Background(), tv, nil); got != want || err != nil {
 			t.Errorf("%q: %q, %v", answer, got, err)
 		}
 		typed(t, answer)
@@ -190,7 +190,7 @@ func TestAskNameNonASCII(t *testing.T) {
 			var errs strings.Builder
 			b := &beam{stdout: io.Discard, stderr: &errs}
 			typed(t, c.input)
-			got, err := b.askName(context.Background(), tv, c.taken)
+			got, _, err := b.askName(context.Background(), tv, c.taken)
 			if err != nil || got != c.want {
 				t.Fatalf("askName = %q, %v (want %q)\nstderr:\n%s", got, err, c.want, errs.String())
 			}

@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
@@ -33,6 +34,7 @@ type answer struct {
 }
 
 var actions = map[string]func(*Beam, object) (answer, error){
+	"inputs": (*Beam).inputs,
 	"status": func(b *Beam, _ object) (answer, error) { return answer{ok: true, data: b.status()}, nil },
 	"power":  (*Beam).power, "sleep": (*Beam).sleep, "key": (*Beam).key, "media": (*Beam).media,
 	"volume": (*Beam).volume, "app": (*Beam).app, "scene": (*Beam).scene, "use": (*Beam).use,
@@ -64,6 +66,7 @@ var (
 
 const (
 	linkMax  = 2000
+	timesMax = 50        // presses of a volume key at once
 	startMax = 24 * 3600 // seconds: a start past a day is a mistake, not a video
 
 	youtubeTimeout = 180 * time.Second // an off TV wakes (60 s), then the app is waited for (90 s)
@@ -114,7 +117,7 @@ func (b *Beam) power(body object) (answer, error) {
 	if !ok {
 		return answer{}, badRequest("power needs on: true or false")
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	how := "off"
 	if on {
 		how = "on"
@@ -136,10 +139,16 @@ func (b *Beam) key(body object) (answer, error) {
 	if key == "" {
 		return answer{}, badRequest("unknown key")
 	}
-	if b.sendPipe("key " + key) {
-		return answer{ok: true}, nil
-	}
-	return ran(b.beam(usual, "", "tv", "key", key))
+	return b.inTurn(&b.keys, body, false, func(t turn) answer {
+		if key == "HOME" || key == "BACK" || key == "MENU" || key == "ENTER" {
+			defer b.beginChange()()
+		}
+		how, why := b.sendPipe("key "+key, t)
+		if how == noPipe {
+			return b.pressCommand(t, 1, "tv", "key", key)
+		}
+		return answer{ok: how == sent, msg: why}
+	})
 }
 
 func (b *Beam) media(body object) (answer, error) {
@@ -147,11 +156,22 @@ func (b *Beam) media(body object) (answer, error) {
 	if !slices.Contains(mediaCmds, cmd) {
 		return answer{}, badRequest("unknown media command")
 	}
-	return ran(b.beam(usual, "", "tv", cmd))
+	return b.inTurn(&b.keys, body, false, func(t turn) answer {
+		if _, stamped := body["source"]; stamped {
+			s, err := b.destination(body, remotecontrol.Action(cmd))
+			if err != nil || s.Route != "speaker" || cmd != "play" && cmd != "pause" {
+				return answer{msg: "the speaker controls changed; try again"}
+			}
+			defer b.forgetStatus()
+			return b.pressCommand(t, 1, "-s", "="+s.Target, "sonos", cmd)
+		}
+		return b.pressCommand(t, 1, "tv", cmd)
+	})
 }
 
 func (b *Beam) volume(body object) (answer, error) {
 	var args []string
+	times := 1
 	if mute, given := body["mute"]; given {
 		switch mute {
 		case true:
@@ -163,11 +183,31 @@ func (b *Beam) volume(body object) (answer, error) {
 		}
 	} else if step := word(body, "step"); step == "up" || step == "down" {
 		args = []string{"vol", step}
+		if n, given := body["times"]; given { // the page waited with several presses
+			n, _ := n.(json.Number)
+			var err error
+			if times, err = strconv.Atoi(string(n)); err != nil || times < 1 || times > timesMax {
+				return answer{}, badRequest(fmt.Sprintf("times must be 1 to %d", timesMax))
+			}
+		}
 	} else {
 		return answer{}, badRequest("volume needs step: up|down or mute: true|false")
 	}
-	b.forgetStatus()
-	return ran(b.beam(usual, "", args...))
+	return b.inTurn(&b.levels, body, false, func(t turn) answer {
+		if _, stamped := body["source"]; stamped {
+			action := remotecontrol.Action(args[0])
+			if args[0] == "vol" {
+				action = remotecontrol.Action("volume_" + args[1])
+			}
+			selected, err := b.destination(body, action)
+			if err != nil || selected.Route != "speaker" {
+				return answer{msg: "the speaker controls changed; try again"}
+			}
+			args = append([]string{"-s", "=" + selected.Target}, args...)
+		}
+		defer b.forgetStatus()
+		return b.pressCommand(t, times, args...)
+	})
 }
 
 // app opens one of the apps that the page has a button for.
@@ -179,6 +219,7 @@ func (b *Beam) app(body object) (answer, error) {
 	if !known || id == "" {
 		return answer{}, badRequest("unknown app")
 	}
+	defer b.beginChange()()
 	return ran(b.beam(usual, "", "tv", "app", id))
 }
 
@@ -188,7 +229,7 @@ func (b *Beam) scene(body object) (answer, error) {
 	name := word(body, "name")
 	if nameRe.MatchString(name) && !b.IsCommand(name) {
 		if st, err := os.Stat(filepath.Join(b.Scenes, name)); err == nil && st.Mode().IsRegular() {
-			b.forgetStatus()
+			defer b.beginChange()()
 			return ran(b.beam(120*time.Second, "", name))
 		}
 	}
@@ -203,6 +244,7 @@ func (b *Beam) use(body object) (answer, error) {
 	if !b.isTV(tv) {
 		return answer{}, badRequest("unknown TV")
 	}
+	defer b.beginChange()()
 	b.forgetTV()
 	return ran(b.beam(usual, "", "use", tv))
 }
@@ -216,18 +258,34 @@ func (b *Beam) typeText(body object) (answer, error) {
 		return answer{}, badRequest("that's a link: play it with Play link")
 	}
 	enter := body["enter"] == true
-	// Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids
-	if b.sendPipe("text " + text) {
-		if !enter || b.sendPipe("enter") {
-			return answer{ok: true}, nil
+	return b.inTurn(&b.keys, body, true, func(t turn) answer {
+		// Through the pipe, text also reaches Plex's, Prime Video's and Shahid's letter grids
+		how, why := b.sendPipe("text "+text, t)
+		switch {
+		case how == notSent:
+			return answer{msg: why} // and no Enter after half of it
+		case how == sent && !enter:
+			return answer{ok: true}
+		case how == sent:
+			// The text is on the TV already: only the Enter is left, never the text again
+			if how, _ = b.sendPipe("enter", t); how == noPipe {
+				ok, _ := b.beam(usual, "", "tv", "key", "ENTER")
+				if ok {
+					how = sent
+				}
+			}
+			if how != sent {
+				return answer{msg: enterLost}
+			}
+			return answer{ok: true}
 		}
-		// The text is on the TV already: only the Enter is left, never the text again
-		return ran(b.beam(usual, "", "tv", "key", "ENTER"))
-	}
-	if enter {
-		return ran(b.beam(usual, text, "tv", "type", "--enter", "--stdin"))
-	}
-	return ran(b.beam(usual, text, "tv", "type", "--stdin"))
+		args := []string{"tv", "type", "--stdin"}
+		if enter {
+			args = []string{"tv", "type", "--enter", "--stdin"}
+		}
+		ok, msg := b.beam(usual, text, args...)
+		return answer{ok: ok, msg: msg}
+	})
 }
 
 // searchFor is a search's words; a link isn't words to search for: it plays, as Play link would,
@@ -278,6 +336,7 @@ func (b *Beam) tvSearch(body object) (answer, error) {
 	if played != nil {
 		return *played, nil
 	}
+	defer b.beginChange()()
 	ok, msg := b.beam(youtubeTimeout, q, "youtube", "search", "--on-tv", "--stdin")
 	if !ok {
 		return answer{msg: msg}, nil
@@ -326,6 +385,7 @@ func (b *Beam) link(body object) (answer, error) {
 	if video {
 		if kind := b.kindNow(); kind != "dlna" && kind != "cec" {
 			// The whole link, so its start time (t=) comes along
+			defer b.beginChange()()
 			return ran(b.beam(youtubeTimeout, url, "tv", "youtube", "--stdin"))
 		}
 	}
@@ -337,7 +397,7 @@ func (b *Beam) cast(body object) (answer, error) {
 	if !slices.Contains(castCmds, cmd) {
 		return answer{}, badRequest("unknown cast command")
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	return ran(b.run([]string{"cast", cmd}, usual, ""))
 }
 
@@ -426,7 +486,7 @@ func (b *Beam) send(body object) (answer, error) {
 		if b.TV != "" {
 			return answer{}, b.pinned()
 		}
-		b.forgetStatus()
+		defer b.beginChange()()
 		ok, msg := b.beam(castTimeout, url, "cast", "play", "--all", "--stdin")
 		return answer{ok, msg, object{"tv": nil, "all": true, "mode": mode}}, nil
 	}
@@ -441,7 +501,7 @@ func (b *Beam) send(body object) (answer, error) {
 	case tv == "":
 		tv = b.TV
 	}
-	b.forgetStatus()
+	defer b.beginChange()()
 	how := "play"
 	if mode == "queue" {
 		how = "add"

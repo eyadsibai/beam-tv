@@ -140,3 +140,115 @@ func TestVolumePolicySamsungLockUnavailable(t *testing.T) {
 		t.Fatal("mute not applied")
 	}
 }
+
+// The remote asks for the level over DLNA, not on its own connection. Once that's gone, a volume
+// key ends the remote as any other key does, instead of being refused for good (#839).
+func TestVolumePolicySamsungTerminalEndsWhenTheTVIsGone(t *testing.T) {
+	for name, tc := range map[string]struct{ before, key, says string }{
+		"volume up": {"h", "+", "Connection to remote host was lost."},
+		"mute":      {"h", "m", "Connection to remote host was lost."},
+		// It connects at its first key
+		"volume up first": {"", "+", "not reachable. Is it on? Try: rimokon on"},
+		"mute first":      {"", "m", "not reachable. Is it on? Try: rimokon on"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newTV(t)
+			h.volumePolicyConfig(reviewCaps)
+			tm := h.Terminal("remote")
+			tm.WaitFor("q quit\r\n")
+			tm.WaitRaw()
+			if tc.before != "" {
+				tm.Type(tc.before)
+				h.Until("the key before", func() bool { return len(h.state().Keys) > 0 })
+			}
+			if err := h.sim.Close(); err != nil {
+				t.Fatal(err)
+			}
+			tm.Type(tc.key)
+			tm.WantEnd(1)
+			if s := tm.Screen(); !strings.Contains(s, tc.says) || strings.Contains(s, "volume limit") {
+				t.Errorf("the terminal shows %q", s)
+			}
+		})
+	}
+}
+
+// With the connection still there, the TV is too: a level it doesn't say is refused, and the
+// remote goes on.
+func TestVolumePolicySamsungTerminalRefusesWithoutALevel(t *testing.T) {
+	h := newTV(t)
+	h.volumePolicyConfig(reviewCaps)
+	tm := h.Terminal("remote")
+	tm.WaitFor("q quit\r\n")
+	tm.WaitRaw()
+	h.sim.Set(to{"fault": "no"})
+	for n, key := range []string{"+", "m"} { // before it's connected, and after
+		tm.Type(key)
+		h.Until("a refusal", func() bool {
+			return strings.Count(tm.Screen(), "volume limit is 25 right now; can't safely increase or unmute without a known level") > n
+		})
+		tm.Type("h")
+		h.Until("the home key", func() bool { return len(h.state().Keys) > n })
+	}
+	tm.Type("q")
+	tm.WantEnd(0)
+	h.wantKeys("KEY_HOME", "KEY_HOME")
+}
+
+// saving leaves the config as an editor may for a moment while it saves it.
+func (h *home) saving(how string) {
+	h.t.Helper()
+	h.ConfigTOML("")
+	if how == "missing" {
+		if err := os.Remove(h.Path("config/beam/config.toml")); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// An open remote keeps its limits while the config is being saved (#752).
+func TestVolumePolicySamsungTerminalKeepsItsLimitWhileTheConfigIsSaved(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newTV(t)
+			h.volumePolicyConfig(reviewCaps)
+			h.sim.Set(to{"volume": 40, "muted": true})
+			tm := h.Terminal("remote")
+			tm.WaitFor("q quit\r\n")
+			tm.WaitRaw()
+			h.saving(how)
+			tm.Type("+")
+			tm.WaitFor("volume limit is 25 right now")
+			tm.Type("m")
+			tm.Type("h")
+			h.Until("the home key", func() bool { return len(h.state().Keys) > 0 })
+			tm.Type("q")
+			tm.WantEnd(0)
+			h.wantKeys("KEY_HOME")
+			if st := h.state(); st.Volume != 40 || !st.Muted {
+				t.Errorf("volume %d, muted %v", st.Volume, st.Muted)
+			}
+		})
+	}
+}
+
+// One command looks at the limits again once the TV has let it in: at those it began with, though
+// the config is being saved by then.
+func TestVolumePolicySamsungOneCommandKeepsItsLimitWhilePairing(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newUnpaired(t)
+			h.sim.Set(to{"volume": 20, "muted": true, "pairing_delay_ms": 2000})
+			h.volumePolicyConfig(reviewCaps)
+			p := h.Start("key", "MUTE")
+			h.Until("pairing prompt before mute key", func() bool { return h.state().Prompts > 0 || p.Ended() })
+			h.sim.Set(to{"volume": 40})
+			h.saving(how)
+			p.Wait().WantMatch(1, "(?s).*", "(?s).*volume limit is 25 right now.*\n")
+			h.wantKeys()
+			if !h.state().Muted {
+				t.Error("unmuted above the limit")
+			}
+		})
+	}
+}

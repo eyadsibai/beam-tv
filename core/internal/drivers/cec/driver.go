@@ -5,23 +5,27 @@ package cec
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"io"
 	goruntime "runtime"
 	"strings"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("cec", New) }
+func init() { device.Register("cec", device.Kind{New: New, NoNetwork: true}) }
 
 // Driver is a TV over HDMI-CEC, as set up: BEAM_TV_<name>="cec <adapter> [addr=<0-14>]".
 type Driver struct {
-	info  device.Info
-	addr  string // addr= as set up
-	waits waits
+	info              device.Info
+	addr              string // addr= as set up
+	configuredAdapter bool   // inventory ignores the command-wide adapter override
+	waits             waits
 }
 
 // New is the driver for a TV over HDMI-CEC as set up.
@@ -47,7 +51,10 @@ func (d *Driver) Supported() error {
 // adapter is the port to open: CECTV_ADAPTER, else the TV's, else auto (the first one
 // cec-client finds). One that isn't a port's name (or starts with "-") is refused.
 func (d *Driver) adapter() (string, error) {
-	a := os.Getenv("CECTV_ADAPTER")
+	a := ""
+	if !d.configuredAdapter {
+		a = config.OtherAddress("cec")
+	}
 	if a == "" {
 		a = d.info.Host
 	}
@@ -186,7 +193,7 @@ func (d *Driver) CheckKeys(ks []device.Key) error {
 // Connect opens a session. It's lazy: cec-client starts (and takes the adapter) at the
 // session's first command that needs the bus.
 func (d *Driver) Connect(ctx context.Context, mode device.PairMode) (device.Session, error) {
-	return &session{d: d}, nil
+	return &session{d: d, audioSettings: device.KeptAudioSettings()}, nil
 }
 
 // session is cec-client held open while a command needs it.
@@ -198,11 +205,19 @@ type session struct {
 
 	d *Driver
 	b bus
+	// audioSettings keeps the volume limits while config.toml is being saved
+	audioSettings *device.AudioPolicySettings
+}
+
+// WarnOnInvalidConfig has beam's pipe told when config.toml can't be read (device.SettingsWarner).
+func (s *session) WarnOnInvalidConfig(w io.Writer, prefix string) {
+	s.audioSettings.WarnOnInvalidConfig(w, prefix)
 }
 
 // bus is the open bus, opened now if it isn't.
 func (s *session) bus(ctx context.Context) (bus, error) {
 	if s.b == nil {
+		defer keypress.Opening(ctx)()
 		c, err := s.d.open(ctx)
 		if err != nil {
 			return nil, err
@@ -337,12 +352,12 @@ func (s *session) SetLevel(ctx context.Context, to int) (int, error) {
 		return 0, err
 	}
 	var level int
-	err := s.audioTarget().ChangeVolume(ctx, device.VolumeChange{To: to}, 0, s.Volume, func(ch device.VolumeChange, _ int, active bool) error {
+	reached, err := s.audioTarget().ChangeVolumeByKeys(ctx, device.VolumeChange{To: to}, s.Volume, s.volumeKeys, func(ch device.VolumeChange, _ int, active bool) error {
 		var err error
 		level, err = s.setLevel(ctx, ch.To, active)
 		return err
 	})
-	return level, err
+	return max(level, reached), err
 }
 
 func (s *session) setLevel(ctx context.Context, to int, limited bool) (int, error) {
@@ -431,6 +446,9 @@ func (s *session) mute(ctx context.Context, on bool) error {
 	case !ok:
 		return s.press(ctx, []string{"MUTEOFF"})
 	case a.muted != on:
+		if err := keypress.Go(ctx); err != nil {
+			return err
+		}
 		_, _, err = b.muteToggle(ctx)
 	}
 	return err
@@ -459,7 +477,11 @@ func (s *session) press(ctx context.Context, names []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.pressOn(ctx, b, names); err != nil {
+	err = s.pressOn(ctx, b, names)
+	if errors.Is(err, keypress.ErrLate) {
+		return err // nothing was sent, and nothing is wrong with the bus
+	}
+	if err != nil {
 		s.Close() // as cectv's remote and pipe did: the next key opens the adapter again
 		return err
 	}
@@ -481,6 +503,9 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 	}
 	for i, n := range names {
 		if cmd, ok := audioKeys[keyName(n)]; ok {
+			if err := keypress.Go(ctx); err != nil {
+				return err
+			}
 			var hasAudio bool
 			switch cmd {
 			case "volup", "voldown":
@@ -500,6 +525,9 @@ func (s *session) pressOn(ctx context.Context, b bus, names []string) error {
 			return err
 		}
 		hdr := fmt.Sprintf("%X%X", me, tv)
+		if err := keypress.Go(ctx); err != nil { // (not for the release: that always follows its press)
+			return err
+		}
 		if err := b.tx(ctx, fmt.Sprintf("%s:44:%02X", hdr, codes[i])); err != nil { // <User Control Pressed>
 			return err
 		}

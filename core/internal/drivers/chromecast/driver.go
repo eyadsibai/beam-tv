@@ -11,20 +11,23 @@
 package chromecast
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"net"
-	"os"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
 
-func init() { device.Register("chromecast", New) }
+func init() {
+	device.Register("chromecast", device.Kind{New: New, Ports: []int{castv2.CastPort}, Cast: device.ByGoogleCast})
+}
 
 // Driver is one Cast device, as set up.
 type Driver struct {
@@ -34,11 +37,7 @@ type Driver struct {
 // New is the driver for a Cast device set up as BEAM_TV_<name>="chromecast <host>".
 // CAST_HOST, when set, is its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
-	host := os.Getenv("CAST_HOST")
-	if host == "" {
-		host = c.Host
-	}
-	return &Driver{name: c.Name, host: host}
+	return &Driver{name: c.Name, host: cmp.Or(config.OtherAddress("chromecast"), c.Host)}
 }
 
 // Info says which device it drives; Host is the address it reaches (CAST_HOST's, if set).
@@ -168,6 +167,9 @@ func (s *session) audioTarget() device.AudioTarget {
 
 func (s *session) policyVolume(ctx context.Context) (device.Volume, error) {
 	st, err := s.c.GetStatus(ctx)
+	if errors.Is(err, castv2.ErrClosed) {
+		return device.Volume{}, device.Wrap(device.ErrUnreachable, "the connection to the Cast device was lost", err)
+	}
 	if err != nil {
 		return device.Volume{}, err
 	}

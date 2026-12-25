@@ -20,7 +20,7 @@ func TestAndroidWorkflowStartsLocalADBFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator in sealed loopback")
+	step := proofStep(t, job, `cat > "$payload" <<'SEALED'`)
 	_, payload, ok := strings.Cut(step, "<<'SEALED'\n")
 	if !ok {
 		t.Fatal("missing sealed payload")
@@ -149,7 +149,7 @@ func TestAndroidProofRequiresPairAndReuseCompletions(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator in sealed loopback")
+	step := proofStep(t, job, `cat > "$payload" <<'SEALED'`)
 	_, check, ok := strings.Cut(step, "          # A successful child exit cannot substitute for both completed tests.\n")
 	if !ok {
 		t.Fatal("the outer shell does not verify client completions")
@@ -199,7 +199,7 @@ func TestAndroidWorkflowValidatesPrivateConsoleHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "emulator")
-	step := proofStep(t, job, "Android emulator in sealed loopback")
+	step := proofStep(t, job, `cat > "$payload" <<'SEALED'`)
 	_, body, ok := strings.Cut(step, "          emulator_home=\"$RIMOKON_ATV_CACHE/android-home\"\n")
 	if !ok {
 		t.Fatal("missing private SDK home metadata guard")
@@ -337,7 +337,7 @@ func TestAndroidWorkflowFailureLogsRequireOwnedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := proofStep(t, nativeJob(t, string(workflow), "emulator"), "Emulator log on failure")
+	step := proofStep(t, nativeJob(t, string(workflow), "emulator"), "beam-atv-upload.XXXXXX")
 	_, script, ok := strings.Cut(step, "        run: |\n")
 	if !ok {
 		t.Fatal("missing failure-log step")

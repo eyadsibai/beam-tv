@@ -3,13 +3,18 @@
 package installer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
+	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
 // Command is one external operation the checkout installer needs.
@@ -30,6 +35,7 @@ type Commands interface {
 // supplies the streams and process adapter (tests use no external commands).
 type Environment struct {
 	Source, Home, OmarchyPath string
+	StateHome                 string // XDG_STATE_HOME from the supplied environment
 	Out, Err                  io.Writer
 	Commands                  Commands
 	// BuiltExecutable is the verified executable of a current-source
@@ -171,6 +177,9 @@ func (s *session) run(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	if s.mode == uninstall {
+		if err := s.stopSchedules(ctx); err != nil {
+			return 1, err
+		}
 		if err := s.removeMPRISUnit(); err != nil {
 			return 1, err
 		}
@@ -415,6 +424,43 @@ func (s *session) isOmarchy() bool {
 		}
 	}
 	return false
+}
+
+// stopSchedules disarms the saved schedules before deleting their launcher.
+// The systemd ownership check uses the installer's explicit command runner;
+// neither an ambient config nor another user's timer is selected.
+func (s *session) stopSchedules(ctx context.Context) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	base := s.StateHome
+	if base == "" {
+		base = s.home(".local/state")
+	}
+	base, err := filepath.Abs(base)
+	if err != nil {
+		return err
+	}
+	store := schedule.Store{Dir: filepath.Join(naming.Path(base), "schedule")}
+	timer := schedule.Systemd{Dir: store.Dir}
+	err = store.DisableAll(ctx, func() error {
+		return timer.StopUsing(ctx, func(ctx context.Context, args ...string) ([]byte, error) {
+			path, err := s.Commands.LookPath("systemctl")
+			if err != nil {
+				return nil, err
+			}
+			var out bytes.Buffer
+			err = s.exec(ctx, path, "", args, &out, io.Discard)
+			return out.Bytes(), err
+		})
+	})
+	if errors.Is(err, schedule.ErrForeignTimer) {
+		return fmt.Errorf("%w; use that store's XDG_STATE_HOME and stop its timer before uninstalling", err)
+	}
+	if err != nil {
+		fmt.Fprintf(s.Err, "Warning: couldn't fully disarm rimokon-schedule.timer (%v). Stop it by hand if needed: systemctl --user stop rimokon-schedule.timer && systemctl --user disable rimokon-schedule.timer. Review saved schedules before reinstalling.\n", err)
+	}
+	return nil
 }
 
 func (s *session) menu(ctx context.Context, verb string) {

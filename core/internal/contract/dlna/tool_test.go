@@ -30,7 +30,7 @@ func newTool(t *testing.T) *toolHome {
 	t.Helper()
 	h := contract.New(t)
 	r := newRenderer(t)
-	port := freePort(t)
+	port := contract.FreePort(t)
 	return &toolHome{h.With("DLNA_PORT=" + strconv.Itoa(port)), r, port, t}
 }
 
@@ -114,9 +114,9 @@ func TestToolUnicastDiscovery(t *testing.T) {
 
 func TestToolPortConfigAndEnvironment(t *testing.T) {
 	h := newTool(t)
-	other := freePort(t)
+	other := contract.FreePort(t)
 	for other == h.port {
-		other = freePort(t)
+		other = contract.FreePort(t)
 	}
 	// The standalone tool reads settings through config.Setting. The typed value applies
 	// when the environment is unset; the standalone environment takes precedence.
@@ -131,7 +131,7 @@ func TestToolPortConfigAndEnvironment(t *testing.T) {
 
 func TestToolPortLearned(t *testing.T) {
 	h := newTool(t)
-	other := freePort(t)
+	other := contract.FreePort(t)
 	must(t, os.MkdirAll(h.Path("state/beam"), 0700))
 	h.File("state/beam/learned", fmt.Sprintf("DLNA_PORT=%d\n", other), 0600)
 	h.With("DLNA_PORT=").Run("dlna", "state", h.r.host).Want(0, "STOPPED\n", "")

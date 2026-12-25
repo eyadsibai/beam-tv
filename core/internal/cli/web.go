@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/web"
 )
 
@@ -184,7 +185,7 @@ func (b *beam) webEnv(tv string) []string {
 	if tv != "" {
 		env = append(env, "BEAM_TV="+tv)
 	}
-	return env
+	return append(env, pair.NoAsking)
 }
 
 // showLink prints the link, and its QR code. The link is the key to the remote, so qrencode gets

@@ -16,7 +16,7 @@ import (
 	"unicode"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 )
@@ -59,15 +59,15 @@ func envelope(svc service, action string, args []arg) []byte {
 }
 
 // dial connects to the speaker (a var, so tests can hold it to loopback).
-var dial speakerutil.Dial = netdial.Dialer{}.DialContext
+var dial speaker.Dial = netdial.Dialer{}.DialContext
 
 // transport sends one action on a connection of its own, to the speaker itself: never
 // through a proxy (a speaker is on the LAN; sonos.py's urllib took HTTP_PROXY, this
 // doesn't), and never anywhere a redirect points: a 3xx is a refusal like any other status
 // that isn't 2xx. What the speaker sends first is kept in seen, for a reply that isn't
 // HTTP: Python's words for one are its first line.
-func transport(ctx context.Context, seen *speakerutil.FirstLine) *http.Transport {
-	return speakerutil.Transport(ctx, dial, seen)
+func transport(ctx context.Context, seen *speaker.FirstLine) *http.Transport {
+	return speaker.Transport(ctx, dial, seen)
 }
 
 // faultCode is a UPnP fault's error code. \p{Nd} is Python's \d, which sonos.py's pattern
@@ -97,7 +97,7 @@ func (s *Speaker) call(ctx context.Context, svc service, action string, args []a
 	req.Header["Soapaction"] = []string{fmt.Sprintf(`"%s#%s"`, svc.urn, action)}
 	// urllib words a failure while connecting or sending as "<urlopen error ...>", and one
 	// while waiting for the reply bare: which it was, the trace says
-	var seen speakerutil.FirstLine
+	var seen speaker.FirstLine
 	var sent atomic.Bool
 	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		WroteRequest: func(w httptrace.WroteRequestInfo) { sent.Store(w.Err == nil) },
@@ -142,7 +142,7 @@ func (s *Speaker) noAnswer(why string, err error) error {
 // reply (sent), is http.client's own, bare: "timed out", "Remote end closed connection
 // without response", "[Errno 104] Connection reset by peer"; for a reply that isn't HTTP
 // (BadStatusLine), the line it sent.
-func urlopenError(err error, seen *speakerutil.FirstLine, sent bool) string {
+func urlopenError(err error, seen *speaker.FirstLine, sent bool) string {
 	why := ""
 	if s, ok := py.OSError(err); ok {
 		why = s

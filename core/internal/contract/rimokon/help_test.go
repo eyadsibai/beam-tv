@@ -75,7 +75,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 			t.Errorf("help all lost %q", line)
 		}
 	}
-	for _, entry := range []string{"rimokon help <command>", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
+	for _, entry := range []string{"rimokon help <command>", "rimokon message --save", "rimokon message --clear", "rimokon message [--for", "--over", "rimokon log ", "rimokon --complete ", "rimokon --widget-status", "rimokon --sleep-timer"} {
 		if !strings.Contains(r.Out, entry) {
 			t.Errorf("help all omitted %q", entry)
 		}
@@ -85,7 +85,7 @@ func TestAllHelpPreservesPreviousGuidance(t *testing.T) {
 func TestHelpTopics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ topic, detail string }{
-		{"version", "--version"}, {"setup", "rimokon setup"}, {"tvs", "--json"}, {"speakers", "--json"},
+		{"version", "--version"}, {"setup", "rimokon setup"}, {"setup", "--yes"}, {"tvs", "--json"}, {"speakers", "--json"},
 		{"use", "<tv>"}, {"link", "none"}, {"forget", "pairing key"}, {"discover", "--json"},
 		{"adapters", "--json"}, {"status", "--json"}, {"doctor", "--json"}, {"explain", "--json"}, {"logs", "--bundle"},
 		{"log", "--stdin"}, {"on", "Wake-on-LAN"}, {"off", "Wake-on-LAN"}, {"tv", "rimokon tv"},
@@ -96,10 +96,10 @@ func TestHelpTopics(t *testing.T) {
 		{"peek", "mpv"}, {"pair", "pair with the TV"}, {"sonos", "relative_volume"}, {"vol", "up|down"},
 		{"volume", "up|down"}, {"mute", "linked speaker"}, {"unmute", "linked speaker"}, {"remote", "arrows"}, {"pipe", "JSON lines"},
 		{"cast", "--transcode"}, {"seek", "M:SS"}, {"videos", "JSON"}, {"gui", "caster"},
-		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"},
-		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"mpris", "MPRIS"},
-		{"menu", "print"}, {"web", "--new-token"}, {"mcp", "MCP"}, {"settings", "--print"},
-		{"help", "rimokon help all"},
+		{"library", "--api-key"}, {"screen", "--mode"}, {"headless", "--mode"}, {"devmode", "--quiet"}, {"devmode", "install moonlight"},
+		{"wait-tv", "seconds"}, {"firewall", "remove"}, {"scenes", "scenes"}, {"schedule", "--zone"}, {"mpris", "MPRIS"},
+		{"menu", "print"}, {"web", "--new-token"}, {"agents", "agents install"}, {"mcp", "MCP"}, {"settings", "--print"},
+		{"help", "rimokon help all"}, {"message", "--save"},
 	} {
 		t.Run(tc.topic, func(t *testing.T) {
 			h := contract.New(t)
@@ -345,4 +345,14 @@ func TestMisalignedHelpRows(t *testing.T) {
 			t.Errorf("%s: misaligned %t, want %t: %q", tc.name, !tc.bad, tc.bad, tc.row)
 		}
 	}
+}
+
+func TestStatusInventoryHelp(t *testing.T) {
+	t.Parallel()
+	h := contract.New(t)
+	r := h.Beam("help", "status")
+	if r.Code != 0 || r.Err != "" || !strings.Contains(r.Out, "--all [--json] shows every configured TV and speaker without waking or pairing") {
+		t.Fatalf("status help omitted inventory: exit %d, %q, %q", r.Code, r.Out, r.Err)
+	}
+	h.Beam("status", "--help").Want(r.Code, r.Out, r.Err)
 }

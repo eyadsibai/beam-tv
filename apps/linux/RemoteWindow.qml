@@ -20,8 +20,8 @@ FloatingWindow {
   title: strings.t("remote.windowTitle")
   color: background
   implicitWidth: 460
-  implicitHeight: 780
-  minimumSize: Qt.size(400, 680)
+  implicitHeight: speakerMode ? speakerHeight : tvHeight
+  minimumSize: Qt.size(400, speakerMode ? speakerHeight : tvLeast)
 
   required property var svc       // the app's Service: TV and speaker state, casting
 
@@ -30,7 +30,57 @@ FloatingWindow {
   signal openCasterRequested()
 
   // Super+W (or any close by the compositor) hides the window; let the app unload it.
-  onVisibleChanged: if (!visible) { padOn = false; closeYouTube(); closeRequested() }
+  onVisibleChanged: if (!visible) { endHold(); padOn = false; closeYouTube(); closeRequested() }
+
+  // ---- its height ----
+  // A TV's controls fill 780. A speaker's few get a window that fits them, also when the picker moves
+  // between the two. Quickshell takes implicitHeight only until the window shows; after that its
+  // limits size it (Hyprland goes by a floating window's limits, not by a size it asks for). A height
+  // that wasn't asked for here is a tile's, or the user's: it stays, with the controls in the middle.
+  readonly property int tvHeight: 780
+  readonly property int tvLeast: 680
+  readonly property int noLimit: 16777215
+  // What a speaker's controls need: the most of it since the remote went to one, so a speaker that
+  // stops answering, say, doesn't move the window. The question and the keys come and go
+  property int speakerNeeds: 0
+  readonly property int promptNeeds: switchPrompt.visible ? Math.ceil(switchPrompt.implicitHeight + card.spacing) : 0
+  readonly property int cardNeeds: Math.ceil(card.implicitHeight + 2 * card.anchors.margins) - promptNeeds
+  readonly property int keysNeed: helpShown ? Math.ceil(helpCard.implicitHeight + 2 * helpCard.anchors.margins) : 0
+  readonly property int speakerHeight: Math.max(speakerNeeds + promptNeeds, cardNeeds + promptNeeds, keysNeed)
+  readonly property bool speakerSaid: svc.speakerSaid
+  property var asked: []        // the heights that are ours
+  property bool sizeDue: true   // to be done after the next frame, when the controls have their places
+  property int loosen: 0        // frames until the limits go again: the desktop has them with the first
+  onSpeakerHeightChanged: sizeLater()
+  onSpeakerSaidChanged: sizeLater()
+  onHeightChanged: if (asked.indexOf(height) >= 0) sizeLater()
+  function sizeLater() { sizeDue = true; if (scope.Window.window) scope.Window.window.update() }
+  function limit(least, most) {
+    if (least > maximumSize.height) maximumSize = Qt.size(noLimit, most)
+    minimumSize = Qt.size(400, least)
+    maximumSize = Qt.size(noLimit, most)
+  }
+  function fitHeight() {
+    if (speakerMode && !speakerSaid) return   // there's more to show once it has said what it can do
+    speakerNeeds = speakerMode ? Math.max(speakerNeeds, cardNeeds) : 0
+    let wanted = speakerMode ? speakerHeight : tvHeight
+    loosen = 0
+    if (asked.indexOf(height) < 0) limit(Math.min(speakerMode ? wanted : tvLeast, height), noLimit)
+    else if (speakerMode || height !== wanted) {
+      asked = [tvHeight, wanted]
+      limit(wanted, wanted)
+      if (!speakerMode) { loosen = 2; scope.Window.window.update() }
+    } else limit(tvLeast, noLimit)
+  }
+  Connections {
+    target: scope.Window.window
+    enabled: win.sizeDue || win.loosen > 0
+    function onFrameSwapped() {
+      if (win.sizeDue) { win.sizeDue = false; win.fitHeight() }
+      else if (--win.loosen > 0) scope.Window.window.update()
+      else win.limit(win.tvLeast, win.noLimit)
+    }
+  }
 
   readonly property color foreground: Style.foreground
   readonly property color background: Style.background
@@ -38,13 +88,20 @@ FloatingWindow {
   // A switch to another TV is being asked about here (the tests read it)
   readonly property bool promptShown: switchPrompt.visible
   readonly property color urgent: Style.urgent
-  readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color dim: Style.quietFor(foreground, 1.55)
   readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.12)
   readonly property string fontFamily: Style.font.family
 
   property string tab: "remote"   // "remote" or "cast"
   property bool helpShown: false  // the ? overlay: every key, and the touchpad
-  onTabChanged: helpShown = false
+  onTabChanged: { endHold(); helpShown = false }
+  onHelpShownChanged: endHold()
+
+  // A speaker on its own: its level and playback, and none of the TV's controls. Nothing here
+  // goes to the TV then: no key, no pipe, no wake.
+  readonly property bool speakerMode: svc.speakerMode
+  readonly property bool onTv: svc.canControlTV && !speakerMode
+  onSpeakerModeChanged: { if (speakerMode) { tab = "remote"; padOn = false; leaveTextBox() } sizeLater() }
 
   // A TV controlled over HDMI-CEC, through the cable: power, volume and its keys, but no
   // pointer, typing, apps, screenshots or casting, so those are hidden.
@@ -54,7 +111,7 @@ FloatingWindow {
   // Only an LG TV's YouTube app takes a search to show on the TV itself (Shift+Enter in the
   // type box, which its hint line says)
   readonly property bool searchesOnTv: svc.tv.backend === "lg"
-  readonly property var helpKeys: tab !== "remote" ? castKeys
+  readonly property var helpKeys: speakerMode ? speakerKeys : tab !== "remote" ? castKeys
       : cec ? remoteKeys.filter(function(k) { return cecHidden.indexOf(k[1]) < 0 }) : remoteKeys
 
   // [key cap, what it does] for the ? overlay
@@ -65,6 +122,8 @@ FloatingWindow {
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
   ].concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])
+  readonly property var speakerKeys: (svc.canPlayPause ? [["Space", "remote.help.playPause"]] : [])
+    .concat([["+  −", "remote.help.volume"], ["m", "remote.help.mute"], ["Esc", "remote.help.close"]])
   readonly property var castKeys: [
     ["/  t", "remote.help.search"], ["⏎", "remote.help.castFirst"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toRemote"],
@@ -72,6 +131,7 @@ FloatingWindow {
   ]
 
   property bool connected: false
+  onConnectedChanged: if (!connected) endHold()
   property bool tvKeyboard: false
   // The TV-specific Info command is available on i only if the pipe reports support.
   // The on-screen Info button opens keyboard shortcuts for every TV.
@@ -136,7 +196,7 @@ FloatingWindow {
   }
   property bool restarting: false
   function wakeTv() {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     waking = true
     wakeGiveUp.restart()
     run(svc.beam(["tv", "on"]))
@@ -167,7 +227,7 @@ FloatingWindow {
          : "󰌹  " + strings.t("remote.link.other")
   }
 
-  function run(args) { if (svc.canControlTV) Quickshell.execDetached(args) }
+  function run(args) { if (onTv) Quickshell.execDetached(args) }
   // Saves a screenshot of the TV to ~/Pictures, copies it, and says where it went
   // (or why it failed). The title is passed as $1, never pasted into the script.
   function takeShot() {
@@ -244,7 +304,7 @@ FloatingWindow {
   // It waits until the app says the video plays: waking the TV and saying it
   // again past "who's watching?" if need be. What holds it up shows meanwhile.
   function startYouTube(video, status) {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     ytFailed = false
     ytStatus = status
     ytStatusClear.stop()
@@ -268,7 +328,7 @@ FloatingWindow {
     }
   }
   function startProc(proc, job) {
-    if (!svc.canControlTV) return
+    if (!onTv) return
     proc.input = job.input
     proc.command = job.command
     proc.stdinEnabled = true
@@ -417,12 +477,63 @@ FloatingWindow {
     }
   }
 
-  function send(line) {
+  function send(line) { endHold(); write(line) }
+  function write(line) {
     // While it rebinds to another TV nothing is sent: not to the old one, nor to the new
     // one before its pipe says it is ready
     if (svc.canControlTV && pipe.running && !rebinding) pipe.write(line + "\n")
   }
+  // With a speaker, the keys that mean something for one; Space plays or pauses it. False: done here
+  function speakerKey(event) {
+    if (event.key === Qt.Key_Space) { if (svc.canPlay) svc.speakerPlay(true); else svc.speakerPlay(false); return false }
+    return event.key === Qt.Key_Escape || event.text !== "" && "?m+=-".indexOf(event.text) >= 0
+  }
   function key(name) { light(name); send("key " + name) }
+
+  // Holding a key, as the Mac's Remote does (#189). Where the TV takes a long press of it (holdKeys,
+  // as the pipe says), it's held down on the TV, and let go here; let go sooner, it was a tap. Any
+  // other key goes as it's pressed, and an arrow or a volume key again and again while it's held:
+  // single presses, each within the volume limits. Whatever else happens ends it (endHold).
+  property var holdKeys: []
+  readonly property var repeatKeys: ["UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN"]
+  property var pressing: null   // { name, by: the button or the keyboard's key, longPress, held: on the TV, since, last }
+  function press(name, by) {
+    endHold()
+    light(name)
+    let longPress = connected && holdKeys.indexOf(name) >= 0
+    if (!longPress) write("key " + name)
+    if (!connected || !longPress && repeatKeys.indexOf(name) < 0) return
+    pressing = { name: name, by: by, longPress: longPress, held: false, since: Date.now(), last: Date.now() }
+    holdTimer.interval = 400
+    holdTimer.restart()
+  }
+  function letGo(by) {
+    let p = pressing
+    if (!p || p.by !== by) return
+    let tap = p.longPress && !p.held && Date.now() - p.since < 1000
+    endHold()
+    if (tap) write("key " + p.name)
+  }
+  function endHold() {
+    let p = pressing
+    if (!p) return
+    pressing = null
+    holdTimer.stop()
+    if (p.held && pipe.running) pipe.write("release " + p.name + "\n")
+  }
+  Timer {
+    id: holdTimer
+    repeat: true
+    onTriggered: {
+      let p = win.pressing, now = Date.now()
+      // 30 seconds at most. And this window stood still for over a second: maybe it was let go meanwhile
+      if (!p || !win.svc.canControlTV || now - p.since >= 30000 || !p.held && now - p.last > 1000) { win.endHold(); return }
+      p.last = now
+      interval = 150
+      if (!p.longPress) win.write("key " + p.name)
+      else if (!p.held) { p.held = true; win.write("hold " + p.name) }
+    }
+  }
   // The on-screen key lights up for a moment when its keyboard key is pressed
   property string lit: ""
   function light(name) { lit = name; litOff.restart() }
@@ -510,6 +621,9 @@ FloatingWindow {
   }
 
   Component.onCompleted: {
+    // From here on fitHeight sets these, not what the controls need at any moment
+    asked = [tvHeight, implicitHeight]
+    minimumSize = Qt.size(400, minimumSize.height)
     svc.refreshVideos()
     if (held) { wakeDecided = true; rebinding = true }
     else svc.refreshApps(true)   // picks up a changed apps list in config.toml
@@ -527,7 +641,7 @@ FloatingWindow {
         if (pipe.forTarget !== svc.target || !win.live || !pipe.running) return
         try {
           let m = JSON.parse(line)
-          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
+          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.holdKeys = m.hold_keys || []; win.tvInfo = m.info !== false; win.syncText(typeBox.text) }
           if (m.power !== undefined) {
             let wasDark = win.tvOff || win.screenOff
             win.power = m.power
@@ -564,7 +678,7 @@ FloatingWindow {
       else { win.connected = false; win.invalidateTyping(); svc.clearBarVolume() }
     }
     onExited: function(code) {
-      if (pipe.forTarget !== svc.target) {
+      if (pipe.forTarget !== svc.target || win.speakerMode) {
         win.restarting = false
         if (win.live) pipe.running = true
         return
@@ -611,7 +725,7 @@ FloatingWindow {
   // the TV the app is on. Accepted, the pipe starts on the new TV; declined, on this one; no
   // wake either way.
   property bool held: false
-  readonly property bool live: visible && !held && svc.canControlTV
+  readonly property bool live: visible && !held && onTv
   onLiveChanged: {
     if (!live) { reconnect.stop(); pipe.running = false }
     else if (!restarting) pipe.running = true
@@ -622,6 +736,7 @@ FloatingWindow {
     function onRetargeted() { win.rebind() }
   }
   function rebind() {
+    endHold()
     rebinding = true
     reconnect.stop()
     wakeGiveUp.stop()
@@ -680,8 +795,21 @@ FloatingWindow {
       anchors.fill: parent
       focus: true
 
+      readonly property bool windowActive: Window.active
+      onWindowActiveChanged: if (!windowActive) win.endHold()
+
       // Keys while no text box has focus act like the remote.
-      Keys.onPressed: function(event) {
+      Keys.onPressed: function(event) { keyDown(event) }
+      Keys.onReleased: function(event) { if (!event.isAutoRepeat) win.letGo(event.key) }
+      // The keyboard's own repeats would come too fast for a TV, and power, mute or play would flip
+      // back and forth: only the volume, letters deleted and the list of results follow them
+      function repeats(event) {
+        return "+=-".indexOf(event.text || " ") >= 0 || event.key === Qt.Key_Backspace && win.backspaceDeletes && typeBox.text !== ""
+          || (event.key === Qt.Key_Up || event.key === Qt.Key_Down) && win.ytShown && win.ytResults.length > 0
+      }
+      function keyDown(event) {
+        if (event.isAutoRepeat && !repeats(event)) { event.accepted = true; return }
+        if (!event.isAutoRepeat) win.endHold()
         var k = event.key
         if (k === Qt.Key_Backspace && win.backspaceDeletes && typeBox.text !== "") {
           typeBox.text = typeBox.text.slice(0, -1)
@@ -689,6 +817,7 @@ FloatingWindow {
           return
         }
         win.backspaceDeletes = false
+        if (win.speakerMode && !win.speakerKey(event)) { event.accepted = true; return }
         if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }
         if (win.helpShown && k === Qt.Key_Escape) { win.helpShown = false; event.accepted = true; return }
         // Any other key closes the help and does what it does, so / or t never type behind it
@@ -703,8 +832,8 @@ FloatingWindow {
         }
         if (event.text === "p") { win.togglePower(); event.accepted = true; return }
         if (event.text === "m") { win.svc.toggleMute(); event.accepted = true; return }
-        if (event.text === "+" || event.text === "=") { win.svc.nudgeVolume(5); event.accepted = true; return }
-        if (event.text === "-") { win.svc.nudgeVolume(-5); event.accepted = true; return }
+        if (event.text === "+" || event.text === "=") { win.svc.nudgeVolume(5, event.isAutoRepeat); event.accepted = true; return }
+        if (event.text === "-") { win.svc.nudgeVolume(-5, event.isAutoRepeat); event.accepted = true; return }
         if (win.tab === "cast") {
           if (event.text === "/" || event.text === "t") { videoSearch.forceActiveFocus(); event.accepted = true }
           return
@@ -722,18 +851,21 @@ FloatingWindow {
         if (k === Qt.Key_Space) { win.playPause(); event.accepted = true }
         else if (win.cec && ["c", "/", "t", "[", "]"].indexOf(event.text) >= 0) { event.accepted = true }  // no pointer or typing
         else if (event.text === "c") { win.padOn = !win.padOn; event.accepted = true }
-        else if (map[k] !== undefined) { win.key(map[k]); event.accepted = true }
+        else if (map[k] !== undefined) { win.press(map[k], k); event.accepted = true }
         else if (event.text === "/" || event.text === "t") { typeBox.forceActiveFocus(); event.accepted = true }
-        else if (event.text === "h") { win.key("HOME"); event.accepted = true }
+        else if (event.text === "h") { win.press("HOME", k); event.accepted = true }
         else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }
         else if (event.text === "]") { win.stepSpeed(1); event.accepted = true }
         else if (event.text === "[") { win.stepSpeed(-1); event.accepted = true }
       }
 
       ColumnLayout {
+        id: card
         anchors.fill: parent
         anchors.margins: Style.space(18)
         spacing: Style.space(10)
+        // A speaker's controls, in a window larger than they need: together, as wide as a hand moves
+        readonly property real most: win.speakerMode ? Style.space(460) : Number.POSITIVE_INFINITY
         // Right-to-left languages mirror the card; the D-pad, touchpad, playback
         // buttons and seek bars below opt out, since they stand for the TV's own
         // directions.
@@ -762,9 +894,9 @@ FloatingWindow {
             spacing: Style.space(12)
             Text {
               textFormat: Text.PlainText
-              text: "󰔂"
+              text: win.speakerMode ? "󰓃" : "󰔂"
               color: win.foreground
-              opacity: win.tvUp ? 1 : 0.5
+              opacity: (win.speakerMode ? win.svc.sonosReachable : win.tvUp) ? 1 : Style.iconOpacity(0.5)
               font.family: win.fontFamily
               font.pixelSize: Style.font.display
             }
@@ -773,7 +905,7 @@ FloatingWindow {
               spacing: 0
               Text {
                 textFormat: Text.PlainText
-                text: win.svc.targetLabel || strings.t("remote.windowTitle")
+                text: win.speakerMode ? win.svc.speakerLabel(win.svc.pickedSpeaker) : win.svc.targetLabel || strings.t("remote.windowTitle")
                 color: win.foreground
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.title
@@ -784,6 +916,7 @@ FloatingWindow {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 text: win.svc.migrationPending ? strings.t("service.migrationRequired")
+                    : win.speakerMode ? win.svc.lastError || win.svc.actionStatus || win.svc.speakerState
                     : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
                     : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
                     : win.error !== "" ? win.error
@@ -796,6 +929,7 @@ FloatingWindow {
                     : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.svc.migrationPending ? win.urgent
+                     : win.speakerMode ? (win.svc.lastError !== "" || win.svc.speakerGone ? win.urgent : win.dim)
                      : win.waking && (win.tvOff || !win.connected) ? win.accent
                      : win.error !== "" || win.keyError !== "" || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
@@ -830,6 +964,8 @@ FloatingWindow {
             }
             ToggleSwitch {
               id: powerSwitch
+              visible: !win.speakerMode
+              mainAction: true
               checked: win.tvUp
               busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
@@ -841,9 +977,9 @@ FloatingWindow {
               }
             }
             Button {
-              visible: win.tab === "cast"
+              visible: win.tab === "cast" || win.speakerMode
               iconText: "\u{F0625}"
-              tooltipText: win.shortcutTip(strings.t("remote.help.titleCast"), "?")
+              tooltipText: win.shortcutTip(strings.t(win.speakerMode ? "remote.help.title" : "remote.help.titleCast"), "?")
               foreground: win.foreground
               fontFamily: win.fontFamily
               onClicked: win.toggleHelp()
@@ -858,15 +994,48 @@ FloatingWindow {
           }
         }
 
+        // In a taller window they're in the middle, where neither the question nor a status moves them
+        Item {
+          visible: win.speakerMode
+          Layout.fillHeight: true
+          Layout.verticalStretchFactor: 1
+          Layout.maximumHeight: Math.max(0, (win.height - Math.max(win.speakerNeeds, win.cardNeeds)) / 2)
+        }
+
+        // ---- more than one TV or speaker: ask for another. It asks first, as a command does ----
+        Flow {
+          visible: win.svc.devices.length > 1
+          Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
+          spacing: Style.space(4)
+          Repeater {
+            model: win.svc.devices
+            Button {
+              required property var modelData
+              text: modelData.label
+              iconText: modelData.type === "speaker" ? "󰓃" : win.svc.speakers.length > 0 ? "󰔂" : ""
+              tooltipText: modelData.about
+              selected: modelData.current
+              bordered: true
+              foreground: win.foreground
+              fontFamily: win.fontFamily
+              onClicked: { win.leaveTextBox(); if (modelData.current) win.svc.dropSwitch(); else win.svc.askSwitch("", "remote", modelData.id, modelData.type === "speaker") }
+            }
+          }
+        }
+
         // ---- asked to move to another TV: until answered, it stays on this one ----
         SwitchPrompt {
           id: switchPrompt
           visible: !!win.svc.pendingSwitch
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           text: win.svc.pendingSwitch ? strings.t("remote.switch.ask").arg(strings.t(win.svc.pendingSwitch.window === "cast" ? "remote.switch.cast" : "remote.switch.remote"))
-            .arg(win.svc.tvLabel(win.svc.pendingSwitch.from)).arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.tvLabel(win.svc.pendingSwitch.to)) : ""
-          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.tvLabel(win.svc.pendingSwitch.from)) : ""
+            .arg(win.svc.pendingSwitch.fromLabel).arg(win.svc.pendingSwitch.toLabel) : ""
+          acceptText: win.svc.pendingSwitch ? strings.t("remote.switch.accept").arg(win.svc.pendingSwitch.toLabel) : ""
+          declineText: win.svc.pendingSwitch ? strings.t("remote.switch.decline").arg(win.svc.pendingSwitch.fromLabel) : ""
           foreground: win.foreground
           accent: win.accent
           fontFamily: win.fontFamily
@@ -877,6 +1046,8 @@ FloatingWindow {
         // ---- Volume: the speaker when one is set up, else the TV's own ----
         RowLayout {
           Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
           spacing: Style.space(10)
           enabled: win.svc.volumeReachable
           opacity: enabled ? 1.0 : 0.5
@@ -921,9 +1092,39 @@ FloatingWindow {
           }
         }
 
+        // ---- a speaker's playback, where it takes that (a Sonos) ----
+        RowLayout {
+          visible: win.svc.canPlayPause
+          Layout.fillWidth: true
+          Layout.maximumWidth: card.most
+          Layout.alignment: Qt.AlignHCenter
+          spacing: Style.space(10)
+          Button {
+            visible: win.svc.canPlay
+            Layout.fillWidth: true
+            text: strings.t("service.play")
+            iconText: "󰐊"
+            bordered: true
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            onClicked: win.svc.speakerPlay(true)
+          }
+          Button {
+            visible: win.svc.canPause
+            Layout.fillWidth: true
+            text: strings.t("service.pause")
+            iconText: "󰏤"
+            bordered: true
+            foreground: win.foreground
+            fontFamily: win.fontFamily
+            onClicked: win.svc.speakerPlay(false)
+          }
+        }
+        Item { visible: win.speakerMode; Layout.fillHeight: true; Layout.verticalStretchFactor: 0 }
+
         // ---- scenes ----
         RowLayout {
-          visible: win.svc.scenes.length > 0
+          visible: win.svc.scenes.length > 0 && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -945,7 +1146,7 @@ FloatingWindow {
 
         // ---- tabs ----
         RowLayout {
-          visible: !win.cec
+          visible: !win.cec && !win.speakerMode
           Layout.fillWidth: true
           spacing: Style.space(4)
           Repeater {
@@ -970,7 +1171,7 @@ FloatingWindow {
 
         // ================= Remote tab =================
         ColumnLayout {
-          visible: win.tab === "remote"
+          visible: win.tab === "remote" && !win.speakerMode
           Layout.fillWidth: true
           Layout.fillHeight: true
           spacing: Style.space(10)
@@ -984,7 +1185,7 @@ FloatingWindow {
             font.pixelSize: Style.font.body
             placeholderText: win.typingToGrid ? strings.t("remote.type.searchApp").arg(win.tvGrid) : strings.t("remote.type.placeholder")
             onTextChanged: win.syncText(text)
-            onActiveFocusChanged: if (activeFocus) win.backspaceDeletes = false
+            onActiveFocusChanged: if (activeFocus) { win.endHold(); win.backspaceDeletes = false }
             Tip {
               visible: typeBox.hovered && !typeBox.activeFocus
               text: win.shortcutTip(strings.t("remote.help.type"), "/  t")
@@ -1029,7 +1230,7 @@ FloatingWindow {
                 // A one-line box has no use for them: they step out of it onto the
                 // TV, toward the results, as they would on the TV's own keyboard.
                 win.leaveTextBox()
-                win.key(event.key === Qt.Key_Down ? "DOWN" : "UP")
+                win.press(event.key === Qt.Key_Down ? "DOWN" : "UP", event.key)
                 event.accepted = true
               }
             }
@@ -1303,7 +1504,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: "\u{F0D76}"
               color: win.padOn ? win.accent : win.foreground
-              opacity: win.padOn ? 0.55 : 0.14
+              opacity: Style.iconOpacity(win.padOn ? 0.55 : 0.14)
               font.family: win.fontFamily
               font.pixelSize: Style.space(56)
             }
@@ -1329,7 +1530,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: strings.t("remote.pad.speedShort").arg(I18n.formatNumber(win.speed, win.speed % 1 ? 1 : 0))
               color: win.speed !== 1 ? win.accent : win.dim
-              opacity: win.speed !== 1 || win.padOn ? 1 : 0.6
+              opacity: win.speed !== 1 || win.padOn ? 1 : Style.textOpacity(0.6)
               font.family: win.fontFamily
               font.pixelSize: Style.font.caption
             }
@@ -1451,7 +1652,7 @@ FloatingWindow {
               Layout.preferredWidth: 1
               Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
               Layout.preferredHeight: dpad.height
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰁮"; tip: strings.t("remote.key.back"); keyName: "BACK"; onClicked: win.key("BACK") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰁮"; tip: strings.t("remote.key.back"); keyName: "BACK" }
               Item { Layout.fillHeight: true }
               RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰒓"; tip: strings.t("remote.key.settings"); keyName: "MENU"; onClicked: win.key("MENU") }
             }
@@ -1471,22 +1672,22 @@ FloatingWindow {
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Style.space(4)
-                glyph: "󰁝"; tip: win.shortcutTip(strings.t("remote.key.up"), "↑"); keyName: "UP"; onClicked: win.key("UP")
+                glyph: "󰁝"; tip: win.shortcutTip(strings.t("remote.key.up"), "↑"); keyName: "UP"
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(4)
-                glyph: "󰁅"; tip: win.shortcutTip(strings.t("remote.key.down"), "↓"); keyName: "DOWN"; onClicked: win.key("DOWN")
+                glyph: "󰁅"; tip: win.shortcutTip(strings.t("remote.key.down"), "↓"); keyName: "DOWN"
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: Style.space(4)
-                glyph: "󰁍"; tip: win.shortcutTip(strings.t("remote.key.left"), "←"); keyName: "LEFT"; onClicked: win.key("LEFT")
+                glyph: "󰁍"; tip: win.shortcutTip(strings.t("remote.key.left"), "←"); keyName: "LEFT"
               }
               RoundKey {
                 flat: true; size: Style.space(54)
                 anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: Style.space(4)
-                glyph: "󰁔"; tip: win.shortcutTip(strings.t("remote.key.right"), "→"); keyName: "RIGHT"; onClicked: win.key("RIGHT")
+                glyph: "󰁔"; tip: win.shortcutTip(strings.t("remote.key.right"), "→"); keyName: "RIGHT"
               }
               RoundKey {
                 anchors.centerIn: parent
@@ -1494,7 +1695,7 @@ FloatingWindow {
                 emphasized: true
                 label: strings.t("remote.key.okLabel")
                 tip: strings.t("remote.key.ok")
-                keyName: "ENTER"; onClicked: win.key("ENTER")
+                keyName: "ENTER"
               }
             }
 
@@ -1503,7 +1704,7 @@ FloatingWindow {
               Layout.preferredWidth: 1
               Layout.maximumWidth: Number.POSITIVE_INFINITY  // else no wider than its keys
               Layout.preferredHeight: dpad.height
-              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); keyName: "HOME"; onClicked: win.key("HOME") }
+              RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋜"; tip: strings.t("remote.key.home"); keyName: "HOME" }
               Item { Layout.fillHeight: true }
               RoundKey { Layout.alignment: Qt.AlignHCenter; glyph: "󰋽"; tip: win.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: win.toggleHelp() }
             }
@@ -1573,9 +1774,9 @@ FloatingWindow {
             LayoutMirroring.childrenInherit: true
             spacing: Style.space(8)
             KeyGroup {
-              RoundKey { flat: true; glyph: "󰝞"; tip: strings.t("remote.key.volumeDown"); keyName: "VOLUMEDOWN"; onClicked: win.key("VOLUMEDOWN") }
+              RoundKey { flat: true; glyph: "󰝞"; tip: strings.t("remote.key.volumeDown"); keyName: "VOLUMEDOWN" }
               RoundKey { flat: true; glyph: "󰝟"; tip: strings.t("remote.key.mute"); keyName: "MUTE"; onClicked: win.key("MUTE") }
-              RoundKey { flat: true; glyph: "󰝝"; tip: strings.t("remote.key.volumeUp"); keyName: "VOLUMEUP"; onClicked: win.key("VOLUMEUP") }
+              RoundKey { flat: true; glyph: "󰝝"; tip: strings.t("remote.key.volumeUp"); keyName: "VOLUMEUP" }
             }
             Item { Layout.fillWidth: true }
             KeyGroup {
@@ -1638,6 +1839,7 @@ FloatingWindow {
                       : s.castState === "paused" ? strings.t("remote.cast.paused")
                       : s.castState === "failed" ? (s.castMessage || strings.t("remote.cast.failed"))
                       : strings.t("remote.cast.playing")]
+                    if (s.castMessage && (s.castState === "playing" || s.castState === "paused")) parts.push(s.castMessage)   // a jump the TV refused, say
                     if (s.queueLength > 1)
                       parts.push(strings.t("remote.cast.position")
                         .arg(I18n.formatNumber(s.cs.index + 1)).arg(I18n.formatNumber(s.queueLength)))
@@ -1647,6 +1849,8 @@ FloatingWindow {
                   color: win.dim
                   font.family: win.fontFamily
                   font.pixelSize: Style.font.caption
+                  wrapMode: Text.Wrap
+                  maximumLineCount: 2
                   elide: Text.ElideRight
                 }
               }
@@ -1676,7 +1880,7 @@ FloatingWindow {
               }
             }
             RowLayout {
-              visible: win.svc.casting && win.svc.castDuration > 0
+              visible: win.svc.castCanSeek && win.svc.castDuration > 0
               Layout.fillWidth: true
               LayoutMirroring.enabled: false
               LayoutMirroring.childrenInherit: true
@@ -1847,6 +2051,7 @@ FloatingWindow {
         MouseArea { anchors.fill: parent; onClicked: win.helpShown = false }
 
         ColumnLayout {
+          id: helpCard
           anchors.fill: parent
           anchors.margins: Style.space(18)
           spacing: Style.space(14)
@@ -1926,7 +2131,7 @@ FloatingWindow {
           }
 
           Text {
-            visible: win.tab === "remote" && !win.cec
+            visible: win.tab === "remote" && !win.cec && !win.speakerMode
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
@@ -2014,7 +2219,9 @@ FloatingWindow {
     property bool emphasized: false
     property real size: Style.space(42)
     property string keyName: ""   // lights up when win.key() sends it
-    readonly property bool down: rkMouse.pressed || (keyName !== "" && win.lit === keyName)
+    // Pressed and let go, not clicked, so that it can be held
+    readonly property bool holds: win.repeatKeys.concat("ENTER", "HOME", "BACK").indexOf(keyName) >= 0
+    readonly property bool down: rkMouse.pressed || keyName !== "" && (win.lit === keyName || win.pressing !== null && win.pressing.name === keyName)
     signal clicked()
     implicitWidth: size
     implicitHeight: size
@@ -2025,7 +2232,7 @@ FloatingWindow {
       scale: rk.down ? 0.93 : 1
       Behavior on scale { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
       color: rk.emphasized
-        ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, rk.down ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
+        ? Style.mainKeyFill(rk.down ? 0.34 : rkMouse.containsMouse ? 0.26 : 0.18)
         : Qt.rgba(win.foreground.r, win.foreground.g, win.foreground.b,
                   rk.down ? Style.pressedFillAlpha : rkMouse.containsMouse ? Style.hoverFillAlpha * 1.6
                   : rk.flat ? 0 : Style.normalFillAlpha)
@@ -2036,7 +2243,7 @@ FloatingWindow {
       anchors.centerIn: parent
       textFormat: Text.PlainText
       text: rk.label !== "" ? rk.label : rk.glyph
-      color: rk.emphasized ? win.accent : win.foreground
+      color: rk.emphasized ? Style.mainKeyInk : win.foreground
       font.family: win.fontFamily
       font.pixelSize: rk.label !== "" ? Style.font.title : Math.round(rk.size * 0.42)
       font.bold: rk.label !== ""
@@ -2046,7 +2253,11 @@ FloatingWindow {
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onClicked: rk.clicked()
+      onClicked: if (!rk.holds) rk.clicked()
+      onPressed: if (rk.holds) win.press(rk.keyName, rk)
+      onReleased: win.letGo(rk)
+      onCanceled: win.endHold()
+      onContainsMouseChanged: if (pressed && !containsMouse) win.endHold()
     }
     Tip {
       visible: rkMouse.containsMouse && rk.tip !== ""

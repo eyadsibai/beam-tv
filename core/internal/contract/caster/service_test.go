@@ -86,7 +86,10 @@ func TestServiceQuit(t *testing.T) {
 	if p := obj(f.saved("positions.json")[film])["pos"]; !inRange(p, 200, 220) {
 		t.Errorf("saved position %v", p)
 	}
-	f.cast("status").Want(0, "nothing queued\n", "")
+	f.cast("status").Want(0, "idle\n▶  1. a.mp4\n", "") // kept, for a resume (#788)
+	if n := len(f.services()); n != 0 {
+		t.Errorf("status left %d services running", n)
+	}
 }
 
 func TestServiceSIGTERMIsQuit(t *testing.T) {
@@ -115,9 +118,10 @@ func TestServiceAfterCrash(t *testing.T) {
 	if !exists(f.Path("run/cast/control.sock")) {
 		t.Error("crash did not leave socket")
 	}
-	equal(t, f.status(), idle)
+	st := f.status() // with no service
+	equal(t, []any{st["state"], st["index"], f.titles()}, []any{"idle", 1, []string{"a.mp4", "b.mp4"}})
 	f.ok("pause")
-	st := f.status()
+	st = f.status()
 	equal(t, []any{st["state"], st["index"], f.titles()}, []any{"idle", 1, []string{"a.mp4", "b.mp4"}})
 	if exists(f.Path("run/cast/item7")) {
 		t.Error("abandoned preparation files still exist")
@@ -263,7 +267,7 @@ func TestServiceUpgradeIdle(t *testing.T) {
 	f.fails("nothing is playing", "pause")
 	pid := f.pid()
 	f.upgraded()
-	f.cast("status").Want(0, "nothing queued\n", "")
+	f.cast("status").Did("nothing queued\n", "")
 	if got := f.pid(); got == 0 || got == pid {
 		t.Errorf("idle service not replaced: %d", got)
 	}
@@ -292,7 +296,7 @@ func TestServiceUpgradeWhilePlaying(t *testing.T) {
 		f.cast(args...).Want(0, "", note)
 	}
 	equal(t, f.pid(), pid)
-	f.cast("add", b).Want(0, "", "cast: restarting the background service (it's from another install of cast)\n")
+	f.cast("add", b).Did("", "cast: restarting the background service (it's from another install of cast)\n")
 	if f.pid() == pid {
 		t.Error("add did not replace service")
 	}
@@ -432,7 +436,7 @@ func TestServiceGoneInstall(t *testing.T) {
 	f.cast("pause").Want(0, "", note)
 	f.cast("status").Want(0, "playing  0:05 / 1:00\n▶  1. old one\n", note)
 	equal(t, f.asked(), []string{"hello", "pause", "hello", "status"})
-	f.cast("play", f.video("a.mp4", nil, nil)).Want(0, "", "cast: restarting the background service (its install is gone)\n")
+	f.cast("play", f.video("a.mp4", nil, nil)).Did("", "cast: restarting the background service (its install is gone)\n")
 	p.Wait().Want(0, "ready\n", "")
 	f.until(object{"state": "playing", "title": "a.mp4"})
 }
@@ -450,7 +454,7 @@ func TestPrivateNamesAndLinks(t *testing.T) {
 	link := "https://example.invalid/watch/wedding?token=s3cret"
 	f.setPlan(object{"link": object{"fails": "ERROR: [generic] can't open " + link + ": gone"}})
 	f.play(f.video("wedding.mp4", nil, nil))
-	f.Input(link+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
+	f.Input(link+"\n").Run("cast", "play", "--stdin").Did("", "")
 	st := f.until(object{"state": "error"})
 	if strings.Contains(text(st["message"]), "s3cret") {
 		t.Error("status leaked token")

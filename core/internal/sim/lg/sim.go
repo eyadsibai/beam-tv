@@ -79,9 +79,12 @@ type Options struct {
 	MAC     string // the one Wake-on-LAN wakes
 	Name    string
 	Model   string
-	Pairing string // what the person at the TV does with the prompt: "accept" (default) or "deny"
+	Pairing string // what the person at the TV does with the prompt: "accept" (default), "deny", "timeout" (nothing)
 	// PromptTime is how long that person takes (0: 0.3 s)
-	PromptTime      time.Duration
+	PromptTime time.Duration
+	// RemoteShut has 3000 and 3001 refuse connections while the rest answers (#758). Which ports a
+	// real LG shuts with "LG Connect Apps" off wasn't recorded.
+	RemoteShut      bool
 	DLNA            bool          // also the TV's DLNA MediaRenderer
 	DLNAWakeDelay   time.Duration // time after waking from off before the renderer answers
 	AudioWakeDelay  time.Duration // time after wake before audio writes are accepted
@@ -97,7 +100,19 @@ type Options struct {
 	// PausedSeekRefused has the renderer refuse a Seek while it's paused, as a real LG C1 paused at the
 	// TV itself seemed to (#782). Its answer wasn't recorded: here it's UPnP's 701.
 	PausedSeekRefused bool
+	// PlayFault is what goes wrong when the renderer is told to play a video from its beginning (#770).
+	// None was seen on a real TV: they're what the caster has to cope with.
+	PlayFault string
+	// Gate, when there is one, stands before the ports a client uses (all but the control port).
+	Gate *simkit.Gate
 }
+
+// The faults of Options.PlayFault.
+const (
+	PlayRefused = "refused" // it answers UPnP's 701 at once, and stays STOPPED
+	PlayLost    = "lost"    // it hangs up without an answer, and stays STOPPED
+	PlayStops   = "stops"   // it takes it, and is STOPPED again a second later, by itself
+)
 
 // Load is what an LG's renderer says after SetAVTransportURI and Play, phase by phase, each
 // as long as given (0: none):
@@ -265,15 +280,16 @@ type State struct {
 	YouTubeSearch string           `json:"youtube_search"` // the search YouTube shows its results for ("", null in JSON: none)
 	LaunchDelay   Seconds          `json:"launch_delay"`
 	// StallHandshakes is how many WebSocket handshakes it will leave unanswered
-	StallHandshakes int               `json:"stall_handshakes"`
-	DIAL            DIALState         `json:"dial"`
-	Stalled         int               `json:"stalled"` // how many it has
-	Errors          map[string]string `json:"errors"`
-	Unanswered      []string          `json:"unanswered"`
-	MuteDelay       MuteDelay         `json:"mute_delay"`
-	QuickStart      bool              `json:"quick_start"`
-	DevMode         DevModeState      `json:"devmode"`
-	DLNA            *DLNAState        `json:"dlna"` // nil without Options.DLNA
+	StallHandshakes  int                    `json:"stall_handshakes"`
+	DIAL             DIALState              `json:"dial"`
+	Stalled          int                    `json:"stalled"` // how many it has
+	Errors           map[string]string      `json:"errors"`
+	Unanswered       []string               `json:"unanswered"`
+	MuteDelay        MuteDelay              `json:"mute_delay"`
+	QuickStart       bool                   `json:"quick_start"`
+	MoonlightInstall *MoonlightInstallState `json:"moonlight_install,omitempty"`
+	DevMode          DevModeState           `json:"devmode"`
+	DLNA             *DLNAState             `json:"dlna"` // nil without Options.DLNA
 }
 
 // Alert is a visible notification with its own closeable identifier.
@@ -338,6 +354,8 @@ type Sim struct {
 	loading      loading         // the load under way (Options.LoadTransition)
 	played       map[string]bool // the videos its renderer has been told to play, by file name
 	noSeeks      int             // it refuses so many more (RefuseSeeks)
+	noLoads      int             // and doesn't take so many videos (FailLoads)
+	loadFault    string
 	goOff        func()
 	running      map[string]bool
 	searched     bool // YouTubeSearch is one, though it may be ""
@@ -361,15 +379,17 @@ type Sim struct {
 
 // settings are what only /_sim/set sees.
 type settings struct {
-	errors      *py.Object // State.Errors, in the order they were given
-	screen      string     // the image on screen
-	name, model string
-	devToken    string
-	devEcho     bool
-	buttonDelay Seconds // how long a button on the pointer socket takes to be pressed
+	errors         *py.Object // State.Errors, in the order they were given
+	screen         string     // the image on screen
+	name, model    string
+	devToken       string
+	devInstallMode string
+	devEcho        bool
+	buttonDelay    Seconds // how long a button on the pointer socket takes to be pressed
 	// how long an ask for the app on screen takes to be answered
 	foregroundDelay Seconds
 	leaveOnceSeen   [2]string // once an answer names [0] on screen, [1] comes on ("": none)
+	dialStopRace    bool      // YouTube exits just before the next DIAL DELETE
 }
 
 type capture struct{ path, image string }
@@ -469,6 +489,7 @@ func (s *Sim) listen() error {
 		{Methods: "GET", Path: "/description.xml", Handle: s.description},
 		{Methods: "GET", Path: "/dmr.xml", Handle: s.dmr},
 		{Methods: "POST", Path: "/dmr/control/{service}", Handle: s.dmrControl},
+		{Methods: "POST", Path: "/_sim/devmode-ssh", Handle: s.devmodeSSH},
 		{Methods: "GET", Path: "/secure/CheckDevModeSession.dev", Handle: s.devMode(false)},
 		{Methods: "GET", Path: "/secure/ResetDevModeSession.dev", Handle: s.devMode(true)},
 	}, simkit.ControlRoutes(s.stateJSON, s.set)...))
@@ -491,14 +512,18 @@ func (s *Sim) listen() error {
 	return nil
 }
 
-// serve listens on 3000, 3001 and DIAL's 36866, or on none of them.
+// serve listens on 3000, 3001 and DIAL's 36866 (that alone with RemoteShut), or on none of them.
 func (s *Sim) serve() error {
 	cert, err := simkit.Certificate(s.opts.Host)
 	if err != nil {
 		return err
 	}
 	var ls []net.Listener
-	for _, port := range []int{wsPort, wssPort, dialPort} {
+	ports := []int{dialPort, wsPort, wssPort}
+	if s.opts.RemoteShut {
+		ports = ports[:1]
+	}
+	for _, port := range ports {
 		l, err := simkit.Listen(s.opts.Host, port)
 		if err != nil {
 			for _, l := range ls {
@@ -506,7 +531,7 @@ func (s *Sim) serve() error {
 			}
 			return err
 		}
-		ls = append(ls, l)
+		ls = append(ls, s.opts.Gate.Listener(l))
 	}
 	s.turnedOn, s.goOff = context.WithCancel(context.Background())
 	ssap := simkit.Routes{
@@ -514,9 +539,11 @@ func (s *Sim) serve() error {
 		{Methods: "GET", Path: s.pointer, Handle: s.socket(0, s.pointerInput)},
 		{Methods: "GET", Path: "/resources/{token}/capture.jpg", Handle: s.capture},
 	}
-	s.tv.Serve(ls[0], nil, ssap)
-	s.tv.Serve(ls[1], &cert, ssap)
-	s.tv.Serve(ls[2], nil, simkit.Routes{
+	if !s.opts.RemoteShut {
+		s.tv.Serve(ls[1], nil, ssap)
+		s.tv.Serve(ls[2], &cert, ssap)
+	}
+	s.tv.Serve(ls[0], nil, simkit.Routes{
 		{Methods: "GET", Path: "/apps/{name}", Handle: s.dial(s.dialApp)},
 		{Methods: "POST", Path: "/apps/{name}", Handle: s.dial(s.dialLaunch)},
 		{Methods: "DELETE", Path: "/apps/{name}/run", Handle: s.dial(s.dialStop)},
@@ -602,6 +629,14 @@ func (s *Sim) RefuseSeeks(n int) {
 	s.noSeeks = n
 }
 
+// FailLoads has its renderer not take the next n videos it's given: PlayRefused answers with an
+// error, PlayLost hangs up. No real LG was seen doing either (#690).
+func (s *Sim) FailLoads(n int, fault string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noLoads, s.loadFault = n, fault
+}
+
 // seekRefused is whether it refuses this one. The lock is held.
 func (s *Sim) seekRefused(state string) bool {
 	if s.noSeeks > 0 {
@@ -630,6 +665,10 @@ func (s *Sim) LastUnansweredRequest() string {
 // state is State, with s.mu held.
 func (s *Sim) state() State {
 	st := s.st
+	if st.MoonlightInstall != nil {
+		copy := *st.MoonlightInstall
+		st.MoonlightInstall = &copy
+	}
 	st.Paired = len(s.keys)
 	st.Keys, st.Pointer, st.Toasts = slices.Clone(st.Keys), slices.Clone(st.Pointer), slices.Clone(st.Toasts)
 	st.Alerts = slices.Clone(st.Alerts)
@@ -683,6 +722,10 @@ func (s *Sim) clear() {
 	s.st.DIAL.Log = []string{}
 	s.forgetYouTube()
 	s.st.DevMode, s.more.devEcho = DevModeState{}, false
+	if st := s.st.MoonlightInstall; st != nil {
+		// The recording is cleared. The staged file and installed apps remain.
+		*st = MoonlightInstallState{StagedBytes: st.StagedBytes}
+	}
 	s.actions = []string{}
 	s.player.Clear()
 	s.loading, s.played = loading{}, map[string]bool{}
@@ -695,8 +738,8 @@ func (s *Sim) forgetYouTube() {
 }
 
 func checkPairing(v string) error {
-	if v != "accept" && v != "deny" {
-		return errors.New("pairing is accept or deny")
+	if v != "accept" && v != "deny" && v != "timeout" {
+		return errors.New("pairing is accept, deny or timeout")
 	}
 	return nil
 }
@@ -729,6 +772,8 @@ func checkPairing(v string) error {
 //   - "dial_reattach": false: a DIAL POST to a YouTube started over SSAP doesn't give it a screen
 //     id (only a fresh start does); "dial_screens": false: YouTube never names one over DIAL, an
 //     app stuck starting; "dial_stop_refused": true: DIAL's DELETE answers 403;
+//   - "dial_stop_race": true: YouTube exits on its own immediately before the next DELETE,
+//     so that DELETE answers 404;
 //   - "dial_errors": N: the next N DIAL requests answer 503; "dial_garbled": N: they get a reply
 //     that isn't HTTP; "standby_dial": false: in Quick Start+ standby DIAL's connections are
 //     dropped, while SSAP answers;
@@ -806,12 +851,16 @@ func (s *Sim) set(changes *py.Object) error {
 			err = simkit.SetBool(k, v, &st.DIAL.Screens)
 		case "dial_stop_refused":
 			err = simkit.SetBool(k, v, &st.DIAL.StopRefused)
+		case "dial_stop_race":
+			err = simkit.SetBool(k, v, &more.dialStopRace)
 		case "dial_errors":
 			err = count(k, v, &st.DIAL.Errors)
 		case "dial_garbled":
 			err = count(k, v, &st.DIAL.Garbled)
 		case "standby_dial":
 			err = simkit.SetBool(k, v, &st.DIAL.Standby)
+		case "devmode_install_mode":
+			err = simkit.SetText(k, v, &more.devInstallMode)
 		case "devmode_token":
 			err = simkit.SetText(k, v, &more.devToken)
 		case "devmode_echo":

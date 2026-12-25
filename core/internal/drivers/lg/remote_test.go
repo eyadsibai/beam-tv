@@ -10,116 +10,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
+	"github.com/eyadsibai/rimokon/core/internal/shared/term"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws/wstest"
 )
-
-// What a terminal sends doesn't keep to one key a read: keys come several to a read, and
-// a sequence can be cut between two.
-func TestSplitKeys(t *testing.T) {
-	for _, c := range []struct {
-		in   string
-		more bool
-		keys []string
-		rest string
-	}{
-		{"\x1b[A\x1b[A", true, []string{"\x1b[A", "\x1b[A"}, ""},
-		{"q", true, []string{"q"}, ""},
-		{"h\x1b[B+", true, []string{"h", "\x1b[B", "+"}, ""},
-		{"\x1b", true, nil, "\x1b"},                    // maybe an arrow's start: wait
-		{"\x1b", false, []string{"\x1b"}, ""},          // nothing came: the Escape key
-		{"\x1b[", true, nil, "\x1b["},                  // cut after the bracket
-		{"\x1b[1;2", true, nil, "\x1b[1;2"},            // and in a Shift+arrow
-		{"\x1b[1;2C", true, []string{"\x1b[1;2C"}, ""}, // Shift+arrow
-		{"\x1b[5~\x1b[6~", true, []string{"\x1b[5~", "\x1b[6~"}, ""},
-		{"\x1bOA", true, []string{"\x1b[A"}, ""},         // an arrow in application mode
-		{"\x1bc", true, []string{"\x1bc"}, ""},           // Alt+c: one key, not Escape then c
-		{"\x1bq", true, []string{"\x1bq"}, ""},           // Alt+q doesn't quit
-		{"\x1b\x7f", true, []string{"\x1b", "\x7f"}, ""}, // Escape, then Backspace: not swallowed
-		{"\x1b\xc3", true, nil, "\x1b\xc3"},              // Alt+é, cut in two
-		{"\x1b\xc3\xa9", true, []string{"\x1bé"}, ""},
-		{"\x1b\x1b[D", true, []string{"\x1b", "\x1b[D"}, ""},
-		{"\x1b[\x03", true, []string{"\x03"}, ""}, // a broken sequence is dropped
-		{"\x1b[1;", false, nil, ""},               // and one never finished too
-		{"\x1bO", false, nil, ""},
-		{"héllo", true, []string{"h", "é", "l", "l", "o"}, ""},
-		{"h\xc3", true, []string{"h"}, "\xc3"},   // a character cut in two
-		{"h\xc3", false, []string{"h"}, ""},      // and never finished: dropped
-		{"a\xffb", true, []string{"a", "b"}, ""}, // not UTF-8: dropped
-		{"\r\x7f\t", true, []string{"\r", "\x7f", "\t"}, ""},
-	} {
-		keys, rest := splitKeys([]byte(c.in), c.more)
-		if !reflect.DeepEqual(keys, c.keys) || string(rest) != c.rest {
-			t.Errorf("splitKeys(%q, %v) = %q %q, want %q %q", c.in, c.more, keys, rest, c.keys, c.rest)
-		}
-	}
-	// what's left joins what comes next
-	keys, rest := splitKeys([]byte("\x1b[1;2"), true)
-	keys2, _ := splitKeys(append(rest, "A"...), true)
-	if len(keys) != 0 || !reflect.DeepEqual(keys2, []string{"\x1b[1;2A"}) {
-		t.Errorf("a sequence over two reads: %q then %q", keys, keys2)
-	}
-}
-
-// Escape and a key are Alt+key only when they come in one read: an Escape left alone at
-// the end of one read is the Escape key, unless the next read goes on with [ or O.
-func TestKeyReaderAcrossReads(t *testing.T) {
-	for _, c := range []struct {
-		reads []string
-		keys  []string
-	}{
-		{[]string{"\x1b", "\x03"}, []string{"\x1b", "\x03"}}, // Esc, then Ctrl-C: still quits
-		{[]string{"\x1b", "m"}, []string{"\x1b", "m"}},       // Esc, then m
-		{[]string{"\x1b", "q"}, []string{"\x1b", "q"}},
-		{[]string{"\x1bq"}, []string{"\x1bq"}},       // Alt+q, in one read
-		{[]string{"\x1b", "[A"}, []string{"\x1b[A"}}, // an arrow split after its Escape
-		{[]string{"\x1b", "OB"}, []string{"\x1b[B"}},
-		{[]string{"\x1b[", "1;2", "C"}, []string{"\x1b[1;2C"}},
-		{[]string{"\x1b", "\x1b[D"}, []string{"\x1b", "\x1b[D"}},
-		{[]string{"h\xc3", "\xa9"}, []string{"h", "é"}},
-		{[]string{"\x1b\x03"}, []string{"\x1b", "\x03"}}, // never swallowed, even in one read
-		{[]string{"\x1b\x04"}, []string{"\x1b", "\x04"}},
-		{[]string{"\x1b\r"}, []string{"\x1b", "\r"}},
-		{[]string{"\x1b\x7f"}, []string{"\x1b", "\x7f"}}, // Escape, then Backspace, in one read
-	} {
-		var k keyReader
-		var got []string
-		for _, r := range c.reads {
-			got = append(got, k.read([]byte(r))...)
-		}
-		got = append(got, k.expire()...)
-		if !reflect.DeepEqual(got, c.keys) {
-			t.Errorf("reads %q: keys %q, want %q", c.reads, got, c.keys)
-		}
-	}
-	var k keyReader
-	if keys := k.read([]byte("\x1b")); len(keys) != 0 || k.wait() != escWait {
-		t.Errorf("a lone Escape: %q, wait %v", keys, k.wait())
-	}
-	if keys := k.expire(); !reflect.DeepEqual(keys, []string{"\x1b"}) || k.wait() != 0 {
-		t.Errorf("its wait over: %q, wait %v", keys, k.wait())
-	}
-}
-
-// Once ESC [ or ESC O has come, the rest is waited for longer than a lone Escape is.
-func TestWaitFor(t *testing.T) {
-	if waitFor([]byte("\x1b")) != escWait || waitFor([]byte("\xc3")) != escWait ||
-		waitFor([]byte("\x1b[1;2")) != seqWait || waitFor([]byte("\x1bO")) != seqWait || escWait < 100*time.Millisecond {
-		t.Error("waits")
-	}
-}
 
 // Alt+key does nothing: not Escape and then the key (Alt+q mustn't quit, Alt+h press
 // HOME, or Alt+é leave typing).
 func TestAltKeysDoNothing(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
-	keys, _ := splitKeys([]byte("\x1bq\x1bh\x1bc"), false)
-	if quit, err := r.keys(context.Background(), keys); quit || err != nil || r.mouse {
+	if quit, err := r.keys(context.Background(), readOf("\x1bq", "\x1bh", "\x1bc")); quit || err != nil || r.mouse {
 		t.Fatal(quit, err, r.mouse)
 	}
 	r.typing = true
-	keys, _ = splitKeys([]byte("\x1bé"), false)
-	if quit, err := r.keys(context.Background(), keys); quit || err != nil || !r.typing {
+	if quit, err := r.keys(context.Background(), readOf("\x1bé")); quit || err != nil || !r.typing {
 		t.Fatal(quit, err, r.typing)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -146,8 +51,11 @@ func fakeRemote(t *testing.T) (r *remote, pointer, ssap *wstest.Server) {
 		return c
 	}
 	var out strings.Builder
-	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), out: &out}, pointer, ssap
+	return &remote{tv: &TV{ws: dial(ssap)}, sock: dial(pointer), pointer: &pointerWatch{answered: time.Now()}, out: &out, presses: keypress.New(func(string) { t.Error("a key was dropped") })}, pointer, ssap
 }
+
+// readOf is a read of these keys, now.
+func readOf(keys ...string) term.Read { return term.Read{Keys: keys, At: time.Now()} }
 
 func waitMessages(t *testing.T, s *wstest.Server, n int) []string {
 	t.Helper()
@@ -164,7 +72,7 @@ func TestRemoteKeys(t *testing.T) {
 	r, pointer, _ := fakeRemote(t)
 	// two arrows in one read are two presses; c starts mouse mode, whose moves in a row
 	// go as one; Escape goes back to remote keys
-	keys, _ := splitKeys([]byte("\x1b[A\x1b[Ac\x1b[C\x1b[1;2B\r\x1b"), false)
+	keys := readOf("\x1b[A", "\x1b[A", "c", "\x1b[C", "\x1b[1;2B", "\r", "\x1b")
 	if quit, err := r.keys(context.Background(), keys); quit || err != nil {
 		t.Fatal(quit, err)
 	}
@@ -176,7 +84,7 @@ func TestRemoteKeys(t *testing.T) {
 	if r.mouse {
 		t.Error("Escape didn't end mouse mode")
 	}
-	if quit, _ := r.keys(context.Background(), []string{"m", "q", "h"}); !quit {
+	if quit, _ := r.keys(context.Background(), readOf("m", "q", "h")); !quit {
 		t.Error("q doesn't quit")
 	}
 	if got := waitMessages(t, pointer, len(want)+1); got[len(got)-1] != "type:button\nname:MUTE\n\n" || len(got) != len(want)+1 {
@@ -187,8 +95,7 @@ func TestRemoteKeys(t *testing.T) {
 func TestRemoteTyping(t *testing.T) {
 	r, pointer, ssap := fakeRemote(t)
 	// Tab types; what's typed (or pasted) in a row is one insert, and q is a letter then
-	keys, _ := splitKeys([]byte("\tqué\x1b[B\x7f\r\x1b"), false) // a lone Escape, its wait over
-	if quit, err := r.keys(context.Background(), append(keys, "m")); quit || err != nil {
+	if quit, err := r.keys(context.Background(), readOf("\t", "q", "u", "é", "\x1b[B", "\x7f", "\r", "\x1b", "m")); quit || err != nil {
 		t.Fatal(quit, err)
 	}
 	got := waitMessages(t, ssap, 3)
@@ -203,7 +110,7 @@ func TestRemoteTyping(t *testing.T) {
 		t.Errorf("pointer socket got %q", got)
 	}
 	for _, k := range []string{"\x03", "\x04"} {
-		if quit, _ := r.keys(context.Background(), []string{"\t", k}); !quit {
+		if quit, _ := r.keys(context.Background(), readOf("\t", k)); !quit {
 			t.Errorf("%q doesn't quit while typing", k)
 		}
 	}
@@ -277,38 +184,5 @@ func TestOffKnocksTheDriversPort(t *testing.T) {
 	ln.Close()
 	if !d.Off(context.Background()) {
 		t.Error("a TV that doesn't answer isn't off")
-	}
-}
-
-// The terminal's reader stops when asked, with no key pressed, and leaves the input to
-// whoever reads it next.
-func TestTermKeysStopsWhenAsked(t *testing.T) {
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rd.Close()
-	defer wr.Close()
-	stop := make(chan struct{})
-	keys, done := termKeys(int(rd.Fd()), stop)
-	wr.Write([]byte("\x1b[A"))
-	select {
-	case b := <-keys:
-		if string(b) != "\x1b[A" {
-			t.Errorf("read %q", b)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("nothing read")
-	}
-	close(stop)
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the reader didn't stop")
-	}
-	wr.Write([]byte("q"))
-	buf := make([]byte, 4)
-	if n, _ := rd.Read(buf); string(buf[:n]) != "q" {
-		t.Errorf("after the remote, the next reader got %q", buf[:n])
 	}
 }

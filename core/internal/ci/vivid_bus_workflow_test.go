@@ -20,7 +20,7 @@ func TestVividWorkflowRequiresConnectedBus(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := nativeJob(t, string(workflow), "cec")
-	step := proofStep(t, job, "A TV on the bus")
+	step := proofStep(t, job, "--set-ctrl hdmi_000_0_is_connected_to=2")
 	_, script, ok := strings.Cut(step, "        run: |\n")
 	if !ok {
 		t.Fatal("missing bus setup script")

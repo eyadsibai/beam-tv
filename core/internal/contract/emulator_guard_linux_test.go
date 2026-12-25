@@ -106,7 +106,7 @@ func TestEmulatorHolderIdentity(t *testing.T) {
 }
 
 func TestEmulatorEnvironmentCannotEnableOrdinaryContractNetwork(t *testing.T) {
-	t.Setenv("BEAM_LIVINGROOM", "1")
+	t.Setenv("RIMOKON_LIVINGROOM", "1")
 	d := t.TempDir()
 	t.Setenv("RIMOKON_EMULATOR_DIR", d)
 	if err := os.WriteFile(filepath.Join(d, "ns.pid"), []byte("1 1 net:[1]\n"), 0o600); err != nil {
@@ -124,7 +124,7 @@ func TestEmulatorEnvironmentCannotEnableOrdinaryContractNetwork(t *testing.T) {
 // Even the recorded real identity of a child in our namespace cannot make it
 // an emulator network. In a private loopback run it must fail the layout check.
 func TestEmulatorRealHolderInOrdinaryNamespaceIsRejected(t *testing.T) {
-	t.Setenv("BEAM_LIVINGROOM", "1")
+	t.Setenv("RIMOKON_LIVINGROOM", "1")
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)

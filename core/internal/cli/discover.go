@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
@@ -49,14 +50,14 @@ func (b *beam) discover(asJSON bool, s *config.Dict) error {
 
 func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) error {
 	fmt.Fprintln(b.stderr, "searching the network...")
-	devices, err := findDevices(ctx, "", b.stderr)
+	devices, _, err := findDevices(ctx, "", b.stderr)
 	if err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	setUpAs := knownAs(ctx, s)
+	setUpAs := knownAs(ctx, s, devices)
 	var out string
 	switch {
 	case asJSON:
@@ -69,6 +70,13 @@ func (b *beam) discoverUntil(ctx context.Context, asJSON bool, s *config.Dict) e
 			rows[i] = []string{d.IP, d.Kind, d.Name, d.Maker + " " + d.Model, ""}
 			if n := setUpAs(d); n != "" {
 				rows[i][4] = "(set up as " + n + ")"
+			}
+			if rooms := groupedRooms(d); len(rooms) > 0 {
+				names := make([]string, len(rooms))
+				for j, m := range rooms {
+					names[j] = m.Name + " " + m.IP
+				}
+				rows[i][4] = strings.TrimSpace(rows[i][4] + " (grouped with " + strings.Join(names, ", ") + ")")
 			}
 		}
 		out = columns(rows)
@@ -84,25 +92,29 @@ func (stopped) Error() string { return "stopped by a signal" }
 
 // isSpeaker says whether a device found is a speaker, not a TV.
 func isSpeaker(d discover.Device) bool {
-	return d.Kind == "sonos" || d.Kind == "heos" || d.Kind == "musiccast"
+	return device.HasSpeaker(d.Kind)
 }
 
-// namesOf gives the name a device is set up under in s, "" for a new one.
-func namesOf(s *config.Dict) func(discover.Device) string {
+// namesOf gives the name a device is set up under in s, "" for a new one. hosts are what the
+// speakers' names stand for (speakerHosts).
+func namesOf(s *config.Dict, hosts savedHosts) func(discover.Device) string {
 	tvNames, tvs := config.TVs(s)
 	spkNames, spks := config.Speakers(s)
 	return func(d discover.Device) string {
-		names, set, usual := tvNames, tvs, "lg" // a TV saved without its kind is an LG
+		names, set := tvNames, tvs
 		if isSpeaker(d) {
-			names, set, usual = spkNames, spks, ""
+			names, set = spkNames, spks
 		}
 		found, member := "", ""
 		for _, n := range names {
 			host := set[n].Value("host")
 			name := cmp.Or(set[n].Value("name"), n)
-			kind := cmp.Or(set[n].Value("kind"), usual)
-			if host != d.IP {
-				if isSpeaker(d) && kind == d.Kind && d.AtAddress(host) {
+			kind := set[n].Value("kind")
+			if isSpeaker(d) {
+				kind = speakerKind(set[n])
+			}
+			if !hosts.is(host, d.IP) {
+				if isSpeaker(d) && kind == d.Kind && hosts.in(host, d) {
 					member = cmp.Or(member, name)
 				}
 				continue
@@ -117,27 +129,27 @@ func namesOf(s *config.Dict) func(discover.Device) string {
 }
 
 // search looks for devices, only for the one at want (wanted) when there's one, and says on
-// stderr what it couldn't do. An HDMI-CEC adapter isn't on the network.
-func search(ctx context.Context, want string, stderr io.Writer) ([]discover.Device, error) {
+// stderr what it couldn't do. quiet is whether it looked, and nothing at all answered. An HDMI-CEC
+// adapter isn't on the network.
+func search(ctx context.Context, want string, stderr io.Writer) (devices []discover.Device, quiet bool, err error) {
 	if isAdapter(want) {
-		return nil, nil
+		return nil, false, nil
 	}
 	addr, bad := netip.ParseAddr(want)
 	if discover.Off() && (bad != nil || !addr.IsLoopback()) {
 		fmt.Fprintln(stderr, "discover: not searching the network (BEAM_NO_DISCOVERY is set)")
-		return nil, nil
+		return nil, false, nil
 	}
 	nets, err := discover.Networks()
 	if bad == nil {
 		if nets, err = discover.At(addr); err == nil && len(nets) == 0 {
-			return nil, nil // beam setup says that nothing answered there
+			return nil, false, nil // beam setup says that nothing answered there
 		}
 	}
 	if err == nil && len(nets) == 0 {
 		fmt.Fprintln(stderr, naming.Command()+": this computer isn't on a home network now (no Wi-Fi or cable with a private address)")
-		return nil, nil
+		return nil, false, nil
 	}
-	var devices []discover.Device
 	var short discover.Shortfall
 	if err == nil {
 		// Limit explicit searches per profile, without making a second setup or
@@ -151,15 +163,15 @@ func search(ctx context.Context, want string, stderr io.Writer) ([]discover.Devi
 			defer unlock()
 		}
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		}
 		if errors.Is(lockErr, context.DeadlineExceeded) {
-			return nil, errors.New("another network search is running; try again when it finishes")
+			return nil, false, errors.New("another network search is running; try again when it finishes")
 		}
 		devices, short, err = discover.Find(ctx, nets)
 	}
 	if ctx.Err() != nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	if short.PortTaken {
 		rimokonlog.LogSafe("beam-core", "DEBUG", fmt.Sprintf("discover: another program has UDP port %d, so the search went out from any free one", discover.CastingPort()), "")
@@ -170,7 +182,7 @@ func search(ctx context.Context, want string, stderr io.Writer) ([]discover.Devi
 		fmt.Fprintf(stderr, "%s: another program has UDP port %d, which the search uses: a firewall may have hidden an LG TV\n", naming.Command(), discover.CastingPort())
 	}
 	io.WriteString(stderr, unasked(short))
-	return devices, nil
+	return devices, err == nil && !short.Answered && !short.PortTaken && !short.TimedOut, nil
 }
 
 // unasked says which addresses weren't asked one by one, and what to do when a device is

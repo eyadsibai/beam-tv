@@ -79,7 +79,7 @@ func TestPairAtFailing(t *testing.T) {
 		{"standby", "", notOn, func(tv *fakeTV) { tv.power = "standby" }, false},
 		{"no description", "", notOn, func(tv *fakeTV) { tv.info = "no_device" }, false},
 		{"not JSON", "", notOn, func(tv *fakeTV) { tv.info = "text" }, false},
-		{"denied", "", "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}\n" + PairingHelp,
+		{"denied", "", "pairing failed: {'event': 'ms.channel.unauthorized', 'from': 'host'}",
 			func(tv *fakeTV) { tv.deny = "ms.channel.unauthorized" }, true},
 		{"an override", "127.0.0.1", "SAMSUNGTV_HOST and an address to pair both name a TV; " +
 			"unset SAMSUNGTV_HOST, or run rimokon pair without an address", func(*fakeTV) {}, false},

@@ -65,22 +65,38 @@ const (
 // tripwires have the old TV tools). There's no cec-client at all: no HDMI-CEC here.
 var deviceTools = []string{"cast", "dlna", "tv-screen", "sonos", "uv", "adb", "avahi-resolve"}
 
-// sim is a simulated TV, as a lab's device: sim lg|samsung|androidtv <address> [deny]. It
-// says "ready" once it listens, and stays until it's stopped.
+// sim is a simulated TV, as a lab's device: sim lg|samsung|androidtv <address> [deny|timeout|shut]
+// (shut: the port to pair at refuses, while the rest answers), then what it has of its own: mac=<address>
+// for a Samsung or an Android TV, and for an Android TV key=<file>, paired=<file> (a client's certificate
+// it knows) and heard=<file>, where it notes "certificate" for each one a client shows it and "key" for
+// each key. It says "ready" once it listens, and stays until it's stopped.
 func sim(args []string) int {
-	pairing := "accept"
+	pairing, shut, own := "accept", false, map[string]string{}
+	for len(args) > 2 {
+		k, v, ok := strings.Cut(args[len(args)-1], "=")
+		if !ok {
+			break
+		}
+		own[k], args = v, args[:len(args)-1]
+	}
 	if len(args) > 2 {
 		pairing = args[2]
+	}
+	if pairing == "shut" {
+		pairing, shut = "accept", true
 	}
 	var err error
 	switch args[0] {
 	case "lg":
 		// Join: it hears SSDP on its network, as a TV does (and a simulator may be on the lab's)
-		_, err = lg.Start(lg.Options{Host: args[1], Join: args[1], Pairing: pairing})
+		_, err = lg.Start(lg.Options{Host: args[1], Join: args[1], Pairing: pairing, RemoteShut: shut})
 	case "samsung":
-		_, err = samsung.Start(samsung.Options{Host: args[1], Join: args[1], Pairing: pairing})
+		_, err = samsung.Start(samsung.Options{Host: args[1], Join: args[1], Pairing: pairing, RemoteShut: shut, MAC: own["mac"]})
 	case "androidtv":
-		_, err = atvremote.Start(atvremote.Options{Host: args[1], APIPort: 6466, PairPort: 6467, CtlPort: 6470})
+		opts := atvremote.Options{Host: args[1], APIPort: 6466, PairPort: 6467, CtlPort: 6470, PairShut: shut}
+		if err = androidOptions(&opts, own); err == nil {
+			_, err = atvremote.Start(opts)
+		}
 	default:
 		err = fmt.Errorf("no such TV: %s", args[0])
 	}

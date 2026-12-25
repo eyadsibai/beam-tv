@@ -26,11 +26,16 @@ import (
 const fakeStatus = `{"tv":{"id":"living_room","backend":"lg","reachable":true,"on":true,"volume":12,"app":"com.webos.app.home","app_builtin":"home"},"speaker":{},"screen":{},"setup":{"configured":true},"scenes":[{"name":"movie","description":"Lights down"}],"tvs":[{"id":"living_room","kind":"lg","host":"127.250.250.250"}]}`
 
 // fakeBeam stands in for beam, a simulated receiver for each TV: status for a TV named with
-// -t is status-<tv>.json when there is one, and what its pipe is sent goes to keys-<tv>.
+// -t is status-<tv>.json when there is one, and what its pipe is sent goes to keys-<tv>. For a
+// speaker named with -s it's speaker-<name>.json, and an error once there's a gone-<name>. A
+// speaker it's told by the environment goes to told-speaker.
 const fakeBeam = `#!/bin/sh
 printf '%s\n' "beam $*" >> "$HOME/calls.log"
 tv=default
 if [ "$1" = -t ]; then tv=${2#=}; shift 2; fi
+sp=
+if [ "$1" = -s ]; then sp=${2#=}; shift 2; fi
+if [ -n "$BEAM_SPEAKER" ]; then printf '%s\n' "$BEAM_SPEAKER $*" >> "$HOME/told-speaker"; fi
 case "$*" in
   "status --json")
     if [ -e "$HOME/refuse-status" ]; then echo "fixture status refused" >&2; exit 1; fi
@@ -38,7 +43,9 @@ case "$*" in
       rm -f "$HOME/hold-status-$tv"; : > "$HOME/status-started-$tv"
       while [ ! -e "$HOME/release-status-$tv" ]; do sleep 0.05; done
     fi
-    if [ -e "$HOME/status-$tv.json" ]; then cat "$HOME/status-$tv.json"; else cat "$HOME/status.json"; fi ;;
+    if [ -n "$sp" ] && [ -e "$HOME/gone-$sp" ]; then echo "beam: no speaker called '$sp' (known: office)" >&2; exit 2; fi
+    if [ -n "$sp" ] && [ -e "$HOME/speaker-$sp.json" ]; then cat "$HOME/speaker-$sp.json"
+    elif [ -e "$HOME/status-$tv.json" ]; then cat "$HOME/status-$tv.json"; else cat "$HOME/status.json"; fi ;;
   *"apps --json"*) echo '{"apps":[{"id":"netflix","label":"Netflix","available":true}],"checked":true}' ;;
   "tv pipe")
     echo '{"ready":true,"pad":"pointer"}'
@@ -84,7 +91,7 @@ esac
 exit 0
 `
 
-var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
+var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "does not support propagateSizeHints", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
 
 type appState struct {
 	Windows         []string          `json:"windows"`
@@ -110,6 +117,7 @@ type appState struct {
 	Muted           bool              `json:"muted"`
 	VolumeCommand   []string          `json:"volumeCommand"`
 	Target          string            `json:"target"`
+	Speaker         string            `json:"speaker"`
 	Label           string            `json:"label"`
 	Pending         string            `json:"pending"`
 	PendingID       string            `json:"pendingId"`
@@ -392,7 +400,7 @@ func TestSmokeThemePalette(t *testing.T) {
 	s := newSmoke(t)
 	s.start("remote")
 	state := s.waitFor("connection", func(state appState) bool { return state.Connected })
-	if state.OmarchyTheme || state.Background != "#0e0c09" {
+	if state.OmarchyTheme || state.Background != "#240a23" {
 		t.Errorf("default palette %#v", state)
 	}
 	s.quit()
@@ -569,7 +577,7 @@ func TestReviewThemeRemovalRestoresDefaults(t *testing.T) {
 	if err := os.Remove(filepath.Join(s.home, theme)); err != nil {
 		t.Fatal(err)
 	}
-	s.waitFor("default theme restored", func(state appState) bool { return !state.OmarchyTheme && state.Background == "#0e0c09" })
+	s.waitFor("default theme restored", func(state appState) bool { return !state.OmarchyTheme && state.Background == "#240a23" })
 	s.quit()
 }
 

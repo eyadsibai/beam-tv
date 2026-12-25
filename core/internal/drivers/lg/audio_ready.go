@@ -67,10 +67,13 @@ func audioNotReady(err error) bool {
 	return strings.HasPrefix(refused.text, "19 ")
 }
 
-// ErrSuperseded is Mute's answer when the TV refused the change after its wake (code 19)
-// and a later mute or unmute replaced it before a retry: the TV didn't take this one, and
-// the later one is what it ends with.
-var ErrSuperseded = errors.New("superseded by a later mute/unmute")
+// audioCall is one try of audioWrite's.
+func (s *session) audioCall(ctx context.Context, uri string, payload any) error {
+	return s.tv.link.Send(ctx, func() error {
+		_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
+		return err
+	})
+}
 
 // audioWrite retries only an explicit refusal with code 19 after a recent
 // wake. A successful write, a lost reply or a different refusal is final.
@@ -81,7 +84,7 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 	if superseded != nil && superseded() {
 		return nil
 	}
-	_, err := s.tv.callWithin(ctx, uri, payload, 15*time.Second)
+	err := s.audioCall(ctx, uri, payload)
 	if !audioNotReady(err) {
 		return typed(err)
 	}
@@ -95,19 +98,19 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 	debug(fmt.Sprintf("the TV's audio isn't ready yet since its wake (%v): retrying until %s", last, deadline.Format(time.TimeOnly)))
 	for {
 		if superseded != nil && superseded() {
-			return ErrSuperseded
+			return device.ErrSuperseded
 		}
 		if sleepCtx(wait, audioRetryEvery) != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if superseded != nil && superseded() {
-				return ErrSuperseded
+				return device.ErrSuperseded
 			}
 			return typed(last)
 		}
 		if superseded != nil && superseded() {
-			return ErrSuperseded
+			return device.ErrSuperseded
 		}
 		if err := s.recheckAudioPolicy(wait, uri, payload); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
@@ -116,15 +119,15 @@ func (s *session) audioWrite(ctx context.Context, uri string, payload any, super
 			return err
 		}
 		if superseded != nil && superseded() {
-			return ErrSuperseded
+			return device.ErrSuperseded
 		}
-		_, err = s.tv.callWithin(wait, uri, payload, 15*time.Second)
+		err = s.audioCall(wait, uri, payload)
 		if errors.Is(err, context.DeadlineExceeded) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			if superseded != nil && superseded() {
-				return ErrSuperseded
+				return device.ErrSuperseded
 			}
 			// A write whose reply was lost may already have taken effect.
 			return device.Wrap(device.ErrNoAnswer, "the TV didn't answer", err)

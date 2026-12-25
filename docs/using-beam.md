@@ -70,7 +70,17 @@ Set up as many TVs and speakers as you have; `rimokon setup` offers to do all th
 | `rimokon -s kitchen vol 20` | Sends one command to another speaker |
 | `rimokon forget bedroom` | Removes a TV, its pairing key and its sleep timer |
 
-A speaker on its own is a complete setup. Use `rimokon -s kitchen vol 20`, `rimokon -s kitchen mute` and `rimokon -s kitchen unmute` without a TV. In a speaker-only home, `rimokon status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `rimokon vol`, `rimokon mute` and `rimokon unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app can select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, the Omarchy panel offers audio controls and hides the TV remote.
+A speaker on its own is a complete setup. Use `rimokon -s kitchen vol 20`, `rimokon -s kitchen mute` and `rimokon -s kitchen unmute` without a TV. In a speaker-only home, `rimokon status --json` reports `setup.configured: true`, all configured speakers in `speakers`, and the first configured speaker in `speaker` unless `-s` picks another. Ordinary `rimokon vol`, `rimokon mute` and `rimokon unmute` follow that same first speaker. An explicit `LGTV_HOST` still selects the TV. The `speaker.can_play_pause` flag reports whether native transport commands are available. The Mac app, the Omarchy panel and the Linux remote can each select any configured speaker independently of the TV. With no saved TV and no reachable explicit TV host, they start on the first speaker and hide the TV's controls.
+
+`rimokon status --all` shows every configured TV and speaker in one table. Linked speakers appear once, alongside stand-alone speakers. Omit the TV name, `-t` and `--speaker` when using `--all`. Rimokon uses the configured addresses regardless of the current selection or command-specific host overrides.
+
+Each device has three seconds to answer. Rimokon asks them in parallel without searching for new devices, waking a TV or opening an app. HDMI-CEC reads share the adapter lock and use the same deadline for cleanup. A busy adapter can leave a device unanswered.
+
+A dash (`-`) means the device didn't report that field. `no answer` means Rimokon couldn't read the device. Only a device that reports being off is shown as off. Last seen is `now`, a local time today, `yesterday` with the time, or the date for an older response.
+
+On LG, Rimokon reads volume, mute and playback from the DLNA renderer. In parallel, it asks webOS for power and the foreground app only if the TV accepted its saved key within the last 7 days. If the TV has since forgotten the key, a prompt may flash. Rimokon disconnects at the first refusal without pairing. A DLNA renderer or Google Cast receiver answering can't by itself tell you whether the panel is on.
+
+Add `--json` for an object with `tvs` and `speakers` arrays. Rows have `id`, `kind`, `reachable`, `power`, `on`, `app`, `playback`, `volume`, `muted` and `last_seen`. A TV with a linked speaker also has `speaker`. JSON preserves raw power, app and playback values. Unknown values are JSON `null`. `reachable` means a usable read response, not that a screen is on. `last_seen` is an RFC 3339 timestamp in UTC of the most recent observed response for that configured record, or null if none has been seen. The cache stores only timestamps indexed by the configuration fingerprint in private state. A device that stops answering leaves its current values unknown even if Rimokon has a previous timestamp. An empty inventory or unanswered device is a successful inventory response. Invalid configuration or command arguments still fail. Ordinary `rimokon status --json` keeps its selected-device schema.
 
 For scripts that have saved a full device name, use `-t =living_room` or `-s =kitchen` to require that exact name. To save the default TV, `rimokon use =living_room` also requires the full name. If it is removed, Rimokon refuses the command instead of matching a different name by prefix.
 
@@ -82,11 +92,81 @@ On the Omarchy bar, the panel shows a switcher once there's more than one TV: it
 
 After a Rimokon upgrade, `rimokon cast add another.mkv` waits for the previous queued video to resume on its TV before adding the next one. If resuming fails, the add is refused. Use `rimokon cast status` to see what is playing. If an add goes unanswered, check the queue with `rimokon cast status` before retrying. An older service with a broadcast still playing keeps playing when you try to add. Use `rimokon cast stop` or explicitly start another video with `rimokon cast play movie.mkv` to replace it.
 
-On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. For a minute after a Rimokon wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Rimokon follows that clock. Use `rimokon seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
+On an LG TV that has just woken, casting retries renderer discovery within a minute even when the TV already answers normal controls. If the TV says it's on, casting doesn't wake it again: it shows "Waiting for the TV's player…" and sends the video as soon as the player answers. If the new player doesn't take the video, Rimokon sends it once more after 3 seconds. For a minute after a Rimokon wake request, an audio write rejected with error 19 is retried for up to 15 seconds. Other refusals are reported immediately. A converted stream keeps showing its estimated playback position while the TV reports a frozen clock and continues fetching the stream. When its own clock moves again, Rimokon follows that clock. Use `rimokon seek 0:30` to jump to thirty seconds; seeking, pausing or advancing an empty queue reports that nothing is playing.
 
-- **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was.
+- **A jump the TV refuses:** the command says `the TV didn't take the jump` and ends with exit code 1. With several TVs it names them. The video goes on where it was. A jump made while the video is starting waits until it plays, and the command has ended by then. If the TV refuses it, the video plays from its start, and `rimokon cast status` and the Linux app's Cast window say `The TV didn't take the jump to 3:20` until your next command. It's the same for the place a video was to resume from, which stays saved until the video has come past it.
 - **A jump on an LG TV** can land some seconds before the time you asked for, because the TV can only start at certain pictures of the video (keyframes). `rimokon cast status` then shows where the TV really is. If a jump forward, such as `rimokon cast seek +10`, lands before where you were, Rimokon tries once more. With several TVs it doesn't, so that they stay together.
-- **A pause that comes too late:** if you pause a very short video on a Cast device and it's already over, the queue stops at the next video, paused, until you resume it.
+- **A pause that comes too late:** if the video is already over when you pause it, in its last second say, the queue stops at the next video, paused, until you resume it. It waits for as long as that takes, also after `rimokon cast quit` or a restart of the computer: `rimokon cast resume` starts it on the TV it was on, `rimokon cast add` only adds to the queue, and `rimokon cast stop` ends the wait. If that TV isn't in the settings any more, `resume` says so and uses the default one. While it waits there's nothing to jump in, so the cast windows offer no jump then, and `rimokon cast status --json` says `"waiting": true`. That goes for a pause made with Rimokon. After one from the TV's own remote the queue goes on, because Rimokon can't tell that from a TV that says it's paused at the end of each video.
+
+### When a TV changes address
+
+**LG:** if a saved address stops answering or another device has taken it, Rimokon looks up `LGwebOSTV.local` once. When the MAC address matches, it connects to the LG and checks again before sending the pairing key. A successful command can save the new address. With discovery disabled, Rimokon skips the lookup.
+
+If a different device answers and Rimokon can't find a match, check the address on your TV and run `rimokon setup <ip>`. Enter its saved name and approve replacing it only if you recognise the LG. If pairing fails, Rimokon restores the previous settings and key. Tailscale and other routed networks can hide the neighbour's MAC address. In that case you can still use the configured address. Rimokon won't replace a known address based on an unknown MAC. An explicit `LGTV_HOST` still selects the address you give it.
+
+**Samsung:** the MAC address is checked before anything is sent to the TV. If nothing answers at the saved address or another TV does, Rimokon sends one search for Samsung TVs to the local network, for at most 2 seconds. It uses the TV only when this computer's own neighbour table has the saved MAC address for it, whatever the TV says of itself, and saves its new address under that TV's name. Another TV that says which it is never gets the pairing token or a command: Rimokon says that another device answers there. If what's there doesn't say, and the neighbour table has another MAC address for it, it doesn't get the token either. One limit: a device at the saved address that claims your TV's MAC address, or answers without giving one, is taken for your TV and gets the token, which lets it control the TV. This computer can't tell it from your TV on a cable or behind a Wi-Fi extender. If the other TV has replaced yours, run `rimokon setup <ip>`, enter the saved name and approve replacing it.
+
+- `rimokon status` only says that another TV is there. It never searches.
+- A firewall on this computer can block the answer from the new address. Then run `rimokon setup`, which asks each address.
+- A TV on a cable that was saved with its Wi-Fi's MAC address isn't followed: this computer sees the cable's. Commands work as before while its address stays the same. Run `rimokon setup` when it changes.
+- When a MAC address isn't known (none saved, or the TV is behind a router), the saved address is used as it is.
+
+**Android TV:** the TV is known by the key of its certificate. Rimokon saves that key's fingerprint when it pairs with the TV, or at the first command that reaches the TV at its saved address. If nothing takes the connection there, or a TV with another MAC address does, Rimokon sends one search for Android TVs to the local network, for at most 2 seconds. It uses and saves a new address only when the TV there proves that it has the same key. Another TV gets neither this computer's certificate nor a command. One limit: at the saved address, a TV with another key is still used when the MAC address in its certificate is the saved one, or when there's none to compare, as an update may have given your TV a new key.
+
+- `rimokon status` never searches, and an address in `ANDROIDTV_HOST` is never left for another.
+- A TV paired before this can only be followed once a command has reached it at its old address. If its address has changed already, run `rimokon setup`.
+- A firewall on this computer can block the answer from the new address. Then run `rimokon setup`.
+- A factory reset may give the TV a new key. At its saved address it says that it doesn't know this computer any more: pair it again. If its address changes too, run `rimokon setup`.
+- A TV at the saved address with another key and the same MAC address, or none, is used as before.
+- With discovery disabled, or an address given by `SAMSUNGTV_HOST`, Rimokon doesn't search.
+- A read-only config (home-manager, say) that has the TV's address keeps it, so Rimokon looks for the TV at each command. Change the address there.
+
+### Finding a DLNA player
+
+The first time you cast to a TV, Rimokon asks that address for its media player. When the TV supplies a usable description and a stable device ID, Rimokon saves the description location and a fingerprint of the ID in a private file under `$XDG_STATE_HOME/rimokon/renderers/` (normally `~/.local/state/rimokon/renderers/`).
+
+On the next cast, Rimokon gives that location one second to reply while starting the usual directed search. It reads the description again and checks the identity and playback service. If the TV restarted on a different port, the search can win immediately. If search replies are blocked, the direct check alone can find the player. The first successful lookup still needs a search reply.
+
+If the device ID changes after a reset or a replacement, Rimokon ignores the saved location. A fresh search at the configured address can identify the player and update the saved entry.
+
+Finding the player and fetching the video are separate steps. Your firewall still has to let the TV reach the casting port on this computer. Run `rimokon doctor` to check the route and firewall.
+
+### Subtitle timing and recent plays
+
+For a video with subtitles on one TV, `rimokon cast sub-offset +0.5`
+delays the captions by half a second. Use `-0.5` to advance them, or
+`reset` to undo all adjustments for this queue item. The Cast window on
+Linux has the same controls. `rimokon cast status` shows the requested
+offset and whether it is pending. The JSON fields are `subtitle_offset_ms`
+and `subtitle_offset_pending`.
+
+Changing the offset leaves the video playing and the original file intact.
+To apply the new timing now, run `rimokon cast stop` followed by
+`rimokon cast resume`. In the Linux Cast window, press **Stop**, then
+**Play**. Rimokon resumes from the saved position if you have played at
+least 30 seconds and more than a minute remains. Near the beginning or
+end it starts over.
+
+If you prefer to keep watching, the offset takes effect on the next load.
+A seek in a converted stream reloads the captions. A direct seek does not.
+Use `rimokon cast restart` to play from the beginning. Each new queue item
+starts with its own timing, initially zero.
+
+`rimokon cast recent` lists confirmed plays by time, TV and title. Add
+`--json` for the same list with opaque IDs. Recording is **off by default**.
+On this computer, `rimokon cast recent enable` keeps up to 128 plays for
+30 days. Each TV in a broadcast gets an entry when playback is confirmed.
+The private file in `$XDG_STATE_HOME/cast/recent/` (normally
+`~/.local/state/cast/recent/`) can contain original paths and links,
+including private parameters. The list omits those references. Entries
+expire on access.
+
+- `rimokon cast recent remove ID` removes one entry.
+- `rimokon cast recent clear` clears the list without changing recording.
+- `rimokon cast recent disable` stops recording and keeps the list.
+  Add `--purge` to erase it too.
+
+These commands leave saved resume positions alone.
 
 ### Cast local music
 
@@ -192,6 +272,34 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 
 `rimokon status` shows it (`sleep:   off in 32 min`), and so does `rimokon status --json`, as `sleep_at` (when, with the time zone) and `sleep_in` (seconds left) on the TV. While it runs, the Omarchy panel, the Mac menu-bar app and the phone remote say *Off in 32 min* and can cancel it.
 
+### Recurring schedules (Linux)
+
+A computer running a systemd user manager can run an action at the same local time each day, on weekdays or on weekends. For example, turn the living-room TV off at 23:00 every weekday:
+
+```sh
+rimokon schedule add weekdays 23:00 --zone Europe/London -t '=living' off
+rimokon schedule add daily 08:00 --zone Europe/London -s '=kitchen' vol 20
+rimokon schedule add weekends 20:00 --zone Europe/London -t '=living' scene movie
+rimokon schedule list
+rimokon schedule list --json
+rimokon schedule disable ID
+rimokon schedule remove ID
+```
+
+`daily`, `weekdays` and `weekends` use a 24-hour clock. `--zone` pins a named time zone, or Rimokon uses the computer's named zone when it can identify it. If it cannot, supply `--zone`, such as `UTC` or `Europe/London`. Changing the computer's time zone later does not move existing schedules. A skipped local time at the spring daylight-saving change is skipped. A repeated local time in autumn runs once at its first occurrence.
+
+Use exact saved device names. `-t '=living' vol 20` sets the TV's own volume. Use `-s '=kitchen'` for the named speaker, including one linked to a TV. The default TV, prefixes and temporary address overrides are never used. Devices need a saved address, and HDMI-CEC needs an explicit adapter. A scheduled scene uses the explicit target on each line or the target given when adding the schedule. A scene without a root target needs explicit targets in all its actions. Rimokon pins each receiver's name, kind and identity, and the contents of all scenes it runs, including nested scenes. A TV with the same known MAC can move to a new address. If either MAC is unknown, the address must agree. The schedule remembers a MAC learned later at the original address. HDMI-CEC must keep its adapter and logical target. The worker checks these identities and scene contents each minute and again before an occurrence. If the receiver or scene changes, the schedule needs review. If the settings file or a scene is missing, the result is `unavailable`. The schedule stays on. Restore the file for the next occurrence. The missed action will not run late. An unsupported saved record is also marked needs review; other schedules keep running. Remove it by ID and add it again after checking the receiver or scene.
+
+The permitted unattended actions are `on`, `off`, `mute`, `unmute`, absolute `vol N` (0–100), TV media `play`, `pause`, `stop`, `wait-tv [seconds]` (up to 60 seconds), and `app NAME` for apps in Rimokon's catalog on LG, Samsung or Android TV. Actions must be supported by the selected device. For speakers use volume or mute. Scenes may contain these commands and nested named scenes. Their explicit `wait-tv` steps must total no more than two minutes. Arbitrary text, links, casting, app parameters and shell commands cannot be scheduled. Pair the TV before scheduling it.
+
+The schedules are kept privately in `$XDG_STATE_HOME/rimokon/schedule` (normally `~/.local/state/rimokon/schedule`). If your folders still have the old name, `rimokon settings move` keeps the schedules enabled and leaves the old name as a link. If a scheduled command is running, wait two minutes and try the move again. The `rimokon-schedule.timer` systemd user timer invokes Rimokon once a minute. Each store is bound to its settings and state folders while any schedule is enabled. Adding a schedule refreshes the worker's executable and PATH in that same profile. To switch profiles, review and disable or remove all the store's schedules first. If the worker unit is missing while schedules are enabled, review and disable those schedules before creating a new worker.
+
+The worker evaluates the current occurrence and allows up to 60 seconds of start jitter. If the computer is asleep, off, logged out without a running user manager, or busy past that grace, the occurrence is skipped. A second command delayed beyond that minute by a long first one is marked `missed`. Future occurrences still run. Rimokon records each claim before sending actions, prevents simultaneous schedule workers, and does not retry a failed or uncertain action. An interrupted claim appears as `claimed` in the last result and is not replayed. A claim dated more than one civil day in the future is ignored, so correcting a badly set clock does not block future occurrences. Failed occurrences and schedules requiring review write a warning with their ID and result to `rimokon logs`. A scene stops before its next action after two minutes of wall time, including time the computer spent asleep. Disabling or removing stops future occurrences. An already claimed action may finish.
+
+A successful scheduled off cancels a matching sleep timer that was present before the off action. It leaves other TVs, other settings profiles and any newly replaced timer alone. Older sleep timers without a profile are matched by their saved TV identity. If off was delivered but the matching timer could not be revoked, the schedule reports `off delivered; sleep timer cleanup failed` and logs the schedule ID. Check the listed target and cancel its sleep timer manually if needed. The off action is not replayed.
+
+This suits a computer that stays on. For always-on automation, triggers or more complex conditions consider [Home Assistant](https://github.com/eyadsibai/rimokon/issues/49). Recurring schedules currently require Linux and systemd; the schedule list is available as JSON for future desktop and web integration. macOS acceptance is pending before those UI changes.
+
 ### See the TV's screen from the laptop
 
 On an LG TV, or an Android TV with [network debugging](#android-tv-network-debugging-adb), `rimokon shot` saves a screenshot to `~/Pictures` (`rimokon shot - | wl-copy` copies it instead), and `rimokon peek` opens a window that follows the TV's screen at about one frame a second (it needs `mpv` with `--input-ipc-client` support). The camera and eye buttons at the top of the Remote window do the same. The TV hides protected video (Netflix, Prime Video, live TV, HDMI inputs) from both, so those come out black.
@@ -200,11 +308,86 @@ On an LG TV, or an Android TV with [network debugging](#android-tv-network-debug
 
 Run `rimokon test-screen` with the TV already on. Rimokon generates full-screen white, greys, red, green, blue, black and a moving gradient using FFmpeg. Type `next` or `prev` and press Enter to step through the patterns manually. The solid colours stay paused on the TV and the moving gradient plays for 30 seconds. Type `stop`, close stdin or press Ctrl-C to finish.
 
-The patterns help you look for burn-in, image retention, uneven areas and dead or stuck pixels. Rimokon cannot see what the physical panel displays and does not diagnose or repair it. This works with TVs that can receive DLNA or Google Cast video. Rimokon restores the previous app or input when the TV can report it (LG and supported Android TVs), but cannot restore the exact playback position or an unknown app. The other TVs stop the pattern and need you to select the previous input or app yourself. If another sender's video or a changed foreground app has replaced the pattern, Rimokon ends the check without interrupting it. If the TV no longer reports which video or app is active, Rimokon reports that uncertainty and only stops a pattern whose media URI it can still confirm.
+The patterns help you look for burn-in, image retention, uneven areas and dead or stuck pixels. Rimokon cannot see what the physical panel displays and does not diagnose or repair it. This works with TVs that can receive DLNA or Google Cast video. Rimokon restores the previous app or input when the TV can report it (LG and supported Android TVs), but cannot restore the exact playback position or an unknown app. If you stop the check while a pattern is still loading and the TV shows an app that Rimokon can't place, it stops the pattern and leaves that app on. The other TVs stop the pattern and need you to select the previous input or app yourself. If another sender's video or a changed foreground app has replaced the pattern, Rimokon ends the check without interrupting it. If the TV no longer reports which video or app is active, Rimokon reports that uncertainty and only stops a pattern whose media URI it can still confirm.
 
 Finish any cast and run `rimokon cast quit` first. The check uses the same casting port and holds the caster's service lock while it runs. It leaves the saved queue and your resume positions alone, and stops serving the patterns and removes its temporary files when you stop it.
 
 On LG, `rimokon test-screen --panel-care` opens the TV's settings so you can find the OLED or panel-care page, if your model provides it. You decide whether to run that TV's own panel-care operation.
+
+### Show a full-screen message
+
+Choose a TV that's on and can play videos over DLNA or Google Cast.
+Rimokon shows the picture for 15 seconds by default. Set `--for` to a
+duration from `5s` to `10m`. Press Ctrl-C or run `message --clear` for the
+same TV to finish early. Clearing when no message is active does nothing.
+
+If the TV reports standby or its picture is off, or Rimokon can't reach
+the receiver before sending, the command exits with code 3 and tells you
+how to turn the TV or picture on. For a plain DLNA TV or Chromecast,
+use the TV's own remote. A separate receiver may have no way to tell
+whether its display is on. Exit 1 can mean the TV received the message
+but didn't confirm it. Check before sending it again.
+
+If another device answers at a saved LG address, Rimokon stops before
+sending the pairing key or the picture. Check the TV's address and run
+`rimokon setup` to confirm it.
+
+```sh
+rimokon -t living message "Dinner is ready!"
+rimokon -t living message --for 20s --size large "العشاء جاهز"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon -t living message --stdin
+rimokon -t living message --clear
+```
+
+The TV fetches a short silent video from this computer. FFmpeg needs libass
+and libx264. Homebrew's normal FFmpeg has no libass, so on a Mac also run
+`brew install ffmpeg-full`. Rimokon finds it by itself when Homebrew's `bin`
+folder is on the PATH. The casting port must be reachable from the TV. Rimokon
+stops serving the temporary video when the message ends.
+
+If Rimokon is already casting a film to this TV, it asks you to choose
+whether to interrupt it. Run `rimokon -t living message --over "Dinner is ready!"`
+to pause a single film, show the picture and continue from the saved place.
+A film you already paused stays paused. If playback cannot restart, check
+the TV and use `rimokon cast resume`. End a broadcast before showing a
+message, since pausing it would interrupt the other TVs too. Wait for a
+film playing on another TV to end first.
+
+Rimokon tries to bring back the previous app or input on LG and supported
+Android TVs. You may need to press Play again or select the input yourself.
+The app to restore is the one open when the picture finishes rendering.
+If someone opens another app while the TV is loading the message, Rimokon
+leaves it alone and exits with code 1. Switching away after the message
+appears is fine. The command never asks the TV to turn on.
+
+#### Preview a full-screen message
+
+Save a 1920×1080 PNG on this computer with FFmpeg and libass. No TV connection
+or settings are required. English, Arabic and mixed sentences use the bundled
+rounded fonts. Long text wraps, then gets smaller to fit. The preview drops
+a standalone dash where a line breaks, keeping dashes within a line.
+Rimokon refuses text that still overflows.
+
+```sh
+rimokon message --save dinner.png "Dinner is ready!"
+rimokon message --save dinner-ar.png --size large --font rounded "العشاء جاهز"
+rimokon message --save bedtime.png --size medium --color '#BCDCCB' --background '#3A1238' "Bedtime in 10 minutes"
+printf '%s\n' 'العشاء جاهز — Dinner is ready' | rimokon message --save mixed.png --stdin
+```
+
+Use `--size small|medium|large` (large by default), `--font rounded` (default),
+the name of an installed font (requires the fontconfig `fc-match` command),
+or a `.ttf`, `.otf` or `.ttc` file (up to 32 MiB, the first face of a
+collection). Choose text and background colours in `#RRGGBB` format, with a
+contrast ratio of at least 4.5:1. The default text is plum on mint. The bundled
+rounded typefaces match the remote. Baloo Bhaijaan 2 renders Arabic punctuation
+and digits at the same weight as the letters. Other glyphs may use a system
+font. The preview accepts at most 1,200 characters and 24 explicit lines.
+Tabs wrap as four ordinary spaces. Excessively wide unbroken gaps are refused
+if they cannot be measured safely at a readable size.
+Use `--stdin` to keep the original text out of the process list. Subtitle
+text and private renderer diagnostics are temporary. An existing PNG
+or link is never overwritten.
 
 ### Android TV: network debugging (ADB)
 
@@ -242,9 +425,23 @@ Android TV has no pointer, so in the Remote window (on Linux and the Mac) the to
 
 The Info key (ⓘ, and `rimokon tv key info`) is a long press of OK on an Android TV, as on Google's own remotes, which have no Info key: Google TV uses it for the details and actions of what's selected. `rimokon tv key KEYCODE_INFO` sends Android's own Info key, which few apps act on. Over HDMI-CEC the Remote window greys its Info key out, as no TV is documented to act on it.
 
+### Holding a remote key
+
+On Android TV, hold an arrow to move through a list, or hold OK, Home or Back for the app's long-press action. For example, `rimokon key --hold 1s ENTER` holds OK for one second. Choose a duration up to 30 seconds. Ctrl-C releases the key early. Samsung also supports `rimokon key --hold`.
+
+The Remote window, on Linux and on the Mac, handles holds with the mouse and keyboard. On a TV without long presses, an arrow or the TV's volume buttons repeat while held. In Kitty or another terminal that supports the Kitty keyboard protocol's key-up events, run `RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote` for Android TV. A quick press sends one tap. The first keyboard repeat starts a hold, and letting go or leaving the window ends it. Other terminals keep the usual taps. Volume changes remain separate steps, each subject to the TV's volume limits.
+
+An Android TV pipe lists the keys it can hold in the ready line's `hold_keys` array. Send `hold ENTER` and then `release ENTER` through the **same** pipe. Close the pipe to cancel. After a disconnect, start with a new press. Rimokon never retries a hold on a different connection.
+
 ### Closing an app (LG)
 
 `rimokon close netflix` closes an app. If it was on screen and Rimokon opened it (`rimokon app`, `rimokon youtube`, or a link with `rimokon open`) over another app or an HDMI input, the TV goes back to that one, as long as that was in the last 12 hours. That is best effort: if the TV didn't say what was on when the app opened, or won't reopen it, it stays at Home. Otherwise the TV shows its Home screen, as it does when you close an app with the remote. `rimokon close --home netflix` doesn't go back, so the TV stays on Home. Closing an app that runs in the background leaves what's on screen as it is, with or without `--home`. Rimokon keeps what was on before in `~/.local/state/rimokon/lg-previous.json`, readable only by you.
+
+### YouTube playback on LG
+
+Use `rimokon youtube <url-or-id>` to play a video. If Rimokon can't reconnect to a running YouTube app, it can stop and reopen the app. If YouTube quits on its own just before that stop, Rimokon goes ahead and opens it again within the original time limit.
+
+If the TV shows “Who's watching?”, choose an account on the TV. Sound can start behind the picker. Rimokon leaves the choice to you because remote keys could affect a video that's already playing.
 
 ### YouTube search on the TV (LG)
 
@@ -292,6 +489,12 @@ systemctl --user daemon-reload && systemctl --user enable --now rimokon-mpris.se
 ```
 
 LG, Samsung and Android TVs don't say whether an app is playing or paused, so for apps the player's state follows the keys you press; casting reports the real position, and seeking works.
+
+### Casting web links
+
+For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream. Each cookie stays within the original media host and port, subject to its domain, path, expiry and HTTPS restrictions. The usual HTTP-to-HTTPS upgrade on standard ports is allowed. A site's page host or another CDN host cannot receive these cookies just because it belongs to the link. This also applies to redirects and HLS entries. If segments on a different host require the same cookie, playback will still fail. Rimokon keeps the cookies in the private relay, off ffmpeg's command line, the cast status and logs.
+
+When yt-dlp's usual choice is segmented DASH, Rimokon asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Rimokon reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Rimokon reports that it cannot play the link.
 
 ### From Jellyfin or Plex
 
@@ -343,6 +546,10 @@ When the TV can play the file as it is, it fetches it from the server itself, so
   <img src="../assets/web-remote.png" width="260" alt="Rimokon's remote on a phone, in pale green: the TV's name and power, what's casting, round arrow keys, the speaker's volume and scenes">
 </p>
 
+With YouTube open, tap **Search YouTube** in the playback row to focus the search box. On an LG showing HDMI, tap **Inputs** and pick an input by the name the TV gives it. Rimokon asks for the list when you open it. A change of TV or app closes the picker. If the TV can't identify the app or input, the usual playback keys stay in place.
+
+When you have only a speaker, the phone shows the level and mute controls the speaker reports. With a Sonos, you can also play or pause. A speaker linked to a TV keeps the volume controls while playback stays on the TV. A cast has its own card above the arrows.
+
 - Only the link opens it: it carries a key, kept in `~/.local/state/rimokon/web-token` (in `~/.local/state/beam` if you had Beam and haven't [renamed the folders](configuration.md#the-new-name-rimokon)). `rimokon web --new-token` makes a new one and signs every phone out, even while `rimokon web` is already running in another terminal: the running server takes the new key on the next request, and the command prints the new link. Open it and add the page to the home screen again.
 - It listens on this machine's address on your network, port 8770 (`--port` to change it, `--host` for another address; with `--host 0.0.0.0` it listens on every network and the link uses this machine's address on yours). If ufw is on, allow your network, e.g. `sudo ufw allow from <subnet> to any port 8770 proto tcp` with your actual network subnet. On a Mac, allow `rimokon`'s incoming connections when macOS asks.
 - `rimokon -t bedroom web` keeps the page on one TV; otherwise it follows the current TV and can switch.
@@ -369,7 +576,28 @@ Scripts can use the same endpoint, `POST /cast` with the key in the `X-Rimokon-T
 
 Rimokon comes with an [agent skill](../skills/rimokon/SKILL.md), so you can ask an AI agent instead of typing: *"put the movie scene on"*, *"bedroom TV to 15"*, *"find the new Veritasium video and play it on the living room TV"*. The skill teaches the agent Rimokon's commands, how to find your TVs, speakers and scenes, and which commands to ask you about first (forgetting a TV, the firewall, the wireless screen). It doesn't give the agent anything new: it runs the same `rimokon` commands you would, on your machine.
 
-In Claude Code:
+Run `rimokon agents install`. It finds the agents you use by their config folders and installs the skill from your copy of Rimokon. It needs no download, TV or setup. You can also name just the agents you want:
+
+```sh
+rimokon agents install claude codex
+rimokon agents status
+rimokon agents remove claude
+```
+
+| Name | Where the skill goes |
+| --- | --- |
+| `claude` (Claude Code) | `~/.claude/skills/rimokon/SKILL.md` |
+| `codex`, `gemini`, `opencode` (or `shared`) | One copy in `~/.agents/skills/rimokon/SKILL.md` |
+
+**Removing the shared copy for one removes it for all three.** If you have an older copy in a tool's own folder, Rimokon points it out and leaves it alone. You may see the skill twice.
+
+Without names, Rimokon looks for `~/.claude` and, for the shared copy, `~/.agents/skills`, `~/.codex`, `~/.gemini` or `$XDG_CONFIG_HOME/opencode` (normally `~/.config/opencode`). Naming an agent lets it create that skills folder. If your skills folder is a link to your dotfiles, the output shows the real location. A linked `rimokon` folder or `SKILL.md` stays yours.
+
+`rimokon agents` is the same as `rimokon agents status`. After an upgrade, run `rimokon agents install` again. `rimokon doctor` flags outdated copies. Rimokon checks the file against its installation marker before updating or removing it. It leaves edited and manually installed skills in place. Move your copy aside first if you want the bundled one instead. If Rimokon recognises a skill from before v0.13, it mentions it and leaves it in place.
+
+For Claude Desktop, Cursor and VS Code, `rimokon agents install` prints the [MCP configuration](#any-mcp-app-rimokon-mcp) with the full program path. To see a single example, run `rimokon agents install cursor` (or `claude-desktop` or `vscode`). Copy the server entry into your app's configuration yourself. Rimokon never edits the app's settings.
+
+If you prefer the Claude Code plugin:
 
 ```text
 /plugin marketplace add eyadsibai/rimokon
@@ -388,7 +616,16 @@ printf '%s\n' "Your attention is needed" | rimokon -t living notify --stdin
 
 The stdin message must be one non-blank line of up to 160 Unicode characters. Rimokon acts when the line ends, even if stdin stays open, and refuses additional input already buffered with the line. Ordinary Unicode spaces, joiners and direction marks are allowed. Control characters, line and paragraph separators, and bidi embeddings, overrides and isolates are refused. The argument form keeps its existing message text, including longer and multi-line messages. For an argument message beginning with an option, put `--` before it. Use fixed text suitable for a shared screen. Never include secrets or file contents. Stdin keeps it out of the process arguments, and Rimokon keeps notification text out of its logs.
 
-The TV must already be paired. Rimokon refuses if it reports that it is off, in standby or has its screen off. A TV that does not answer the power-state query can still display a message. Neither form wakes or pairs the TV automatically. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Rimokon closes the connection without accepting it and leaves the pairing file untouched. A failed notification exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
+The TV must already be paired. If it's off, in standby, has its picture off or can't be reached, the message isn't shown: the command says so, names the command that turns the TV on, and ends with exit code 3. A TV that's fully off can't be told from one that's off the network. With `--wake` the message turns the TV on (below). A TV that does not answer the power-state query can still display a message. Neither form pairs the TV, or turns it on without `--wake`. The stdin form connects only to the exact saved address, without a connection retry or discovery. The ordinary argument form uses the usual LG host resolution, including `LGTV_HOST`, a confirmed address change and the normal connection retry. If webOS has forgotten a saved key, it may display a pairing prompt. Rimokon closes the connection without accepting it and leaves the pairing file untouched. Any other failure exits 1, and an unsupported TV kind or an inexact stdin target exits 2. The stdin form requires the exact configured TV name on the command line (`-t NAME` or `-t =NAME`).
+
+#### Turn the TV on for a message (LG)
+
+`rimokon notify --wake "Dinner is ready"` and `rimokon alert --wake "Dinner is ready"` turn the TV on if it's off, wait until it's ready (up to a minute), and show the message once. If only the picture is off, they turn the picture on. The TV stays on afterwards.
+
+- It works at any hour, as `rimokon on` does. The quiet hours limit the volume, which a message doesn't change.
+- The TV must be paired, and turning on needs what `rimokon on` needs: Turn on via Wi-Fi in the TV's settings, and a connection made before while the TV was on.
+- If the TV doesn't turn on, the message isn't shown, and the command ends with exit code 3. If you stop the command while it waits, the message isn't shown, but the TV may still turn on.
+- Put `--wake` before the message of an alert. To show the text `--wake` itself, put `--` before it.
 
 #### Show an alert with an OK button (LG)
 
@@ -401,9 +638,9 @@ rimokon alert --for 30s "The washing machine is done"
 printf '%s\n' "Your attention is needed" | rimokon -t living alert --stdin --for 30s
 ```
 
-Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen, and never discover, wake or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Rimokon closes the connection without accepting it or rewriting keys. The one button only closes the window; it says OK in Arabic for Arabic text or an Arabic message locale. The message must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with a dash.
+Use the exact configured TV name for a named target. If a scene has the same name, use `-t NAME`. The ordinary form uses the configured default when no TV is named. The stdin form requires an explicit exact name. Both use the saved address and pairing key, refuse a known off screen unless you give `--wake`, and never discover or pair a TV. If the TV has forgotten its key, a pairing prompt may appear. Rimokon closes the connection without accepting it or rewriting keys. The one button only closes the window; it says OK in Arabic for Arabic text or an Arabic message locale. The message must be a non-blank line of up to 160 Unicode characters. Give `--` before a message that begins with a dash.
 
-With `--for`, keep the command running. It closes only its own window when the time is over, and tries to if interrupted. If someone has pressed OK before that, the command still ends well. If the TV disconnects or doesn't confirm the close, the command reports that the alert may still be open. Close it on the TV. Use text suitable for everyone who can see the screen. Send the message on stdin to keep it out of the computer's process list; Rimokon doesn't log it. It works on an LG only; for any other TV the command says so. Invalid or missing exact targets and unsupported TV kinds exit 2. Other refusals exit 1.
+With `--for`, keep the command running. It closes only its own window when the time is over, and tries to if interrupted. If someone has pressed OK before that, the command still ends well. If the TV disconnects or doesn't confirm the close, the command reports that the alert may still be open. Close it on the TV. Use text suitable for everyone who can see the screen. Send the message on stdin to keep it out of the computer's process list; Rimokon doesn't log it. It works on an LG only; for any other TV the command says so. If the TV is off, has its picture off or can't be reached, the command says so and ends with exit code 3, as `rimokon notify` does. Invalid or missing exact targets and unsupported TV kinds exit 2. Other failures exit 1.
 
 Use `rimokon -t living explain alert --stdin` to inspect the intended alert without reading its text or contacting the TV. The plan remains incomplete until pairing and the screen can be checked. What a real LG does with alerts, and what hasn't been tried yet, is in the [by-hand checks](testing-on-a-real-tv.md#lg-alerts).
 
@@ -482,6 +719,7 @@ rimokon <tv> <command>         the same, naming the TV first: rimokon bedroom vo
 
 rimokon version | --version   installed Rimokon version
 rimokon setup [ip]             find the TVs and speakers on the network, pair, name and save them
+rimokon setup --yes [ip]       accept the LG Developer Mode renewal timer offer
 rimokon settings migrate [--print]  convert a plain config from before v0.11.0
 rimokon settings move          give the settings, state and cache folders their new name, rimokon
 rimokon tvs | speakers         what's set up (* marks the TV commands go to)
@@ -492,6 +730,7 @@ rimokon forget <tv>            remove a TV, its pairing key and its sleep timer
 rimokon discover [--json]      just list the TVs and speakers found on the network
 rimokon adapters [--json]      list this computer's HDMI-CEC adapters (Linux)
 rimokon status [--json]        TV power/app/volume + speaker volume (--json: for the bar widget)
+rimokon status --all [--json]  every configured TV and speaker, without waking or pairing
 rimokon doctor [--json]        check the whole setup and say what to fix (changes nothing)
 rimokon on | off               turn the TV on (Wake-on-LAN where it needs it) or off
 rimokon tv <args>              the remote: on, off, key, app, input, youtube, ... (rimokon tv --help)
@@ -511,13 +750,18 @@ rimokon app [<name|id>] [--params JSON]
                                list the TV's apps
 rimokon close [--home] <app>   close an app; when it was on screen, go back to what was on
                                before rimokon opened it (--home: stay on the Home screen)
+rimokon input --json           list the input IDs, labels and what is connected (LG)
+rimokon input --exact <id>     switch by the exact input ID (LG)
 rimokon input [<n|name>]       list the TV's inputs, or switch to one (rimokon input 2: HDMI 2)
 rimokon key <key>...           press remote keys: up, down, left, right, enter, back, home, ...
 rimokon key --hold <duration> <key>
                                hold one key on a supported TV
-rimokon notify <message>       show a toast on the TV (LG)
+rimokon notify [--wake] <message>
+                               show a toast on the TV (LG)
                                -t <tv> notify --stdin reads one line (up to 160 characters)
-rimokon alert [--for <duration>] <message>
+                               exits 3 if the TV is off or can't be reached (alert too)
+                               --wake turns the TV on first, if it's off (alert too)
+rimokon alert [--for <duration>] [--wake] <message>
                                a small window with an OK button, low on the screen (LG)
                                --stdin requires an explicit exact TV name
 rimokon sonos <command>        Sonos control: volume [N], relative_volume N, mute [on|off],
@@ -532,7 +776,7 @@ rimokon remote                 a remote in this terminal: arrows, OK, back, home
 rimokon remote --window [--toggle]
                                the remote in a window of its own (Linux, with Quickshell);
                                --toggle closes it when it's open, and --window --check says
-                               whether it can open here
+                               whether it can open here; with -s NAME it's for a speaker
 rimokon pipe                   one connection driven from stdin, for the bar widget: keys,
                                pointer and text in, what changes on the TV out as JSON lines
 rimokon cast <file|dir|url>... play videos on the TV, with subtitles, in a queue that resumes
@@ -560,8 +804,11 @@ rimokon headless [on|off|toggle]
                                toggle just the virtual Hyprland `TV` monitor
 rimokon devmode [renew|status|fetch|set <tok>|gui]
                                LG Developer Mode session renewal & webOS Dev Manager
+rimokon devmode install moonlight
+                               install verified Moonlight over LG Developer Mode SSH
 rimokon wait-tv [secs]         wait until the TV answers (default 40s)
 rimokon firewall [remove]      let the TV reach this machine for casting (asks for sudo)
+                               and for the wireless screen, once it has been used
 rimokon <scene>                run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
 rimokon scenes                 list scenes
 rimokon mpris                  on Linux, show TV playback and casting as a media player (MPRIS), so

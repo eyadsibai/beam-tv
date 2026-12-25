@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -19,10 +20,12 @@ type item struct {
 	Src, Kind, Title string // Kind: file, url or library
 	Server           string // which server a library's is from: the library's name may later mean another
 	Transcode, Subs  bool
+	delay            subtitleOffset
 	Duration         int // seconds, 0 when unknown
 
-	hd    bool // a Cast device didn't play it above 1080p
-	noApp bool // nor did its YouTube app take it
+	hd           bool // a Cast device didn't play it above 1080p
+	noApp        bool // nor did its YouTube app take it
+	afterMessage bool // only the automatic resume must leave a sleeping TV alone
 }
 
 // prepared is a video ready to send.
@@ -150,6 +153,10 @@ func (p *preparer) prepareFor(ctx context.Context, it item, link *found, target 
 	case "library":
 		v, err = p.fromLibrary(ctx, it, target, asked, resume, dir, encoder, note)
 	case "url":
+		if link.qualityNotice != "" {
+			note(link.qualityNotice)
+			rimokonlog.LogSafe("cast", "WARN", link.qualityNotice, "")
+		}
 		v = p.link(it, link, target, resume, encoder)
 	default:
 		v, err = p.file(ctx, it, target, resume, dir, encoder, note)

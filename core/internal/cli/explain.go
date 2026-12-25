@@ -1,14 +1,16 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv"
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/planning"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const explainHelp = `rimokon explain [--json] <command...>
@@ -95,11 +97,17 @@ func (b *beam) makeExplainPlan(args []string, positional string) (planning.Plan,
 	if inner.wantTV != b.wantTV {
 		positional = ""
 	}
+	// The name as it was typed: what's in outer is already matched to a TV, or from the environment
+	own := beam{}
+	if own.options(args); !own.explicitTVSet {
+		inner.explicitTV = cmp.Or(positional, b.explicitTV)
+	}
 	return inner.explainWords(words, snapshot, positional)
 }
 
 // explainWords uses the ordinary parsers, config selectors and routing
-// predicate. It never calls a driver constructor, dispatch, exportSnapshot,
+// predicate. It opens a driver only to ask where it works (supportedHere): that touches no TV,
+// file or network. It never calls dispatch, exportSnapshot,
 // a scene runner or a child command.
 func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, outerName string) (planning.Plan, int) {
 	plan := planning.New("unknown")
@@ -113,7 +121,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		if name, ok := config.TVNamed(words[0], s); ok {
 			wantTV = words[0]
 			positional = true
-			b.wantTV, words = name, words[1:]
+			b.explicitTV, b.wantTV, words = words[0], name, words[1:]
 		}
 	}
 	if isCommand(words[0]) {
@@ -124,12 +132,17 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Incomplete("this command depends on local settings or runtime state")
 		return plan, 0
 	}
+	l := classify(words)
+	if l.private && !b.namesTVExactly(s) {
+		plan.Refuse(errPrivateTV.Error())
+		return plan, 2
+	}
 	tv, err := config.ResolveTV(b.wantTV, s)
 	if err != nil {
 		plan.Refuse(selectionError("TV", err))
 		return plan, 2
 	}
-	sp, spWhy, err := planning.SpeakerChoice(b.wantSp, tv, s)
+	speaker, err := b.speakerFor(l, snapshot, tv)
 	if err != nil {
 		plan.Refuse(selectionError("speaker", err))
 		return plan, 2
@@ -138,7 +151,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if tv != nil {
 		kind = tv.Value("kind")
 	}
-	if !tvKinds[kind] {
+	if !knownKind(kind) {
 		plan.Refuse("the selected TV has an unknown kind")
 		return plan, 1
 	}
@@ -150,23 +163,15 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	if positional && tv != nil && wantTV != tv.Value("name") {
 		selection = "prefix"
 	}
-	o, rest := parse(words)
-	tool := tvForm(words) && !tvOnOff(words)
-	audioCommand := o == opVol || o == opMute || o == opUnmute
-	standalone := false
-	wantSp := planning.SpeakerWant(b.wantSp, s)
-	if !tool && (o == opStatusJSON || audioCommand) {
-		if speaker := planning.StandaloneSpeaker(snapshot, b.wantTV, wantSp, tv, sp); speaker != nil {
-			sp, spWhy, standalone = speaker, "first_speaker", true
-		}
-	}
-	_, hasSpeaker := speakerOf(sp)
-	if audioCommand && sp != nil && !hasSpeaker && (standalone || strings.HasPrefix(wantSp, "=")) {
+	o, rest, tool := l.op, l.rest, l.tool
+	sp, spWhy, standalone := speaker.picked, speaker.why, speaker.standalone
+	if speaker.noAddress(l) {
 		plan.Refuse("the selected speaker has no address")
 		return plan, 1
 	}
+	_, hasSpeaker := speakerOf(sp)
 	if standalone && o == opStatusJSON && !hasSpeaker {
-		kind := or(sp.Value("kind"), "sonos")
+		kind := or(sp.Value("kind"), config.DefaultSpeakerKind)
 		if _, ok := speakerVoices[kind]; !ok {
 			kind = "unknown"
 		}
@@ -182,7 +187,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	defaultLG := kind == ""
 	if defaultLG {
-		kind = "lg"
+		kind = config.DefaultKind
 	}
 	if o == opDevmode && b.wantTV == "" && len(rest) > 0 && rest[0] == "renew" {
 		names, tvs := config.TVs(s)
@@ -196,26 +201,20 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 			return plan, 0
 		}
 	}
-	if words[0] == "cast" || words[0] == "seek" || words[0] == "gui" || tool && len(words) > 1 && words[1] == "cast" {
+	if l.caster || tool && l.verb() == "cast" {
 		plan.Incomplete("casting targets depend on the caster's options and media capabilities")
 		return plan, 0
 	}
-	if o == opYoutubeSearch && (!slices.Contains(rest, "--on-tv") || kind != "lg") {
+	if l.searchesHere(kind) {
 		plan.Incomplete("search depends on the local search provider")
 		return plan, 0
 	}
-	if screenForm(words) {
+	if l.screen {
 		plan.Targets = append(plan.Targets, planning.TVTarget(snapshot, tv, selection, kind))
 		plan.Incomplete("wireless screen setup and availability depend on local and TV state")
 		return plan, 0
 	}
-	verb := words[0]
-	if tvForm(words) {
-		verb = ""
-		if len(words) > 1 {
-			verb = words[1]
-		}
-	}
+	verb := l.verb()
 	if tool {
 		o, rest = parseTool(kind, words[1:])
 	}
@@ -234,7 +233,7 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		return plan, 1
 	}
 	// Execution opens the default LG driver without configured Name/Host
-	// when the settings did not name a kind.
+	// when the settings have neither a kind nor an address.
 	if defaultLG {
 		tv = nil
 		selection = "discovery"
@@ -248,6 +247,13 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	}
 	voice := voiceOf(kind)
 	if tool || reachesTool(o) {
+		// First where the kind works, as dispatch does. (Another kind than LG's is refused a notice before.)
+		if err := supportedHere(kind); err != nil && !l.notifying && o != opToolHelp && o != opStatus {
+			target.Capability = "unsupported"
+			plan.Targets = append(plan.Targets, target)
+			plan.Refuse(err.Error())
+			return plan, 1
+		}
 		if cant, _, refused := voice.refuses(verb); refused {
 			target.Capability = "unsupported"
 			plan.Targets = append(plan.Targets, target)
@@ -262,6 +268,9 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		target.Capability = "unsupported"
 		plan.Targets = append(plan.Targets, target)
 		plan.Refuse("the selected TV kind does not support this command")
+		if l.notifying { // settle refuses it, for every kind alike
+			return plan, 2
+		}
 		return plan, 1
 	}
 	if o == opTVUnknown || o == opNone && tool || o == opAppsAll && voice.noAppList {
@@ -277,13 +286,16 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 	case opVol, opMute, opUnmute, opOn, opOff, opStatus, opStatusJSON, opTVStatus, opToolStatus:
 		target.Capability = "supported"
 		if kind == "androidtv" {
-			if androidtv.HasIdentityFiles() {
+			if is, _ := pair.Paired(kind, ""); is {
 				plan.Incomplete("the Android TV's pairing must be verified at execution")
 			} else {
 				plan.Incomplete("the Android TV remote needs pairing")
 			}
 		}
 	default:
+		if _, wake := wakeOption(l.rest); wake && o == opNotify {
+			plan.Notes = append(plan.Notes, wakeNote)
+		}
 		plan.Incomplete("command capability depends on the selected TV and its runtime state")
 	}
 	if target.AddressSource == "unconfigured" {
@@ -307,6 +319,19 @@ func (b *beam) explainWords(words []string, snapshot config.DispatchSettings, ou
 		plan.Targets = append(plan.Targets, speaker)
 	}
 	return plan, 0
+}
+
+// supportedHere is why a kind's driver doesn't work on this system (device.Supporter), nil when it does.
+// A variable for the tests alone.
+var supportedHere = func(kind string) error {
+	drv, err := device.Open(device.Config{Kind: kind})
+	if err != nil {
+		return nil // the kind's own refusal says it
+	}
+	if s, ok := drv.(device.Supporter); ok {
+		return s.Supported()
+	}
+	return nil
 }
 
 func knownTVVerb(verb string) bool {

@@ -52,6 +52,27 @@ func TestCastPlanMisplacedFlagNeverDispatches(t *testing.T) {
 	}
 }
 
+// A scene behind a TV's name isn't a cast to plan: it's refused, and nothing of it runs (#749).
+func TestCastPlanNeverRunsASceneBehindATVsName(t *testing.T) {
+	h := newCastPlan(t)
+	forbidOfflineProbe(h)
+	must(t, os.MkdirAll(h.Path("config/beam/scenes"), 0o700))
+	h.File("config/beam/scenes/movie-night", "use other\n", 0o600)
+	before := explainFiles(t, h)
+	for _, args := range [][]string{{"box", "movie-night", "--plan"}, {"-t", "box", "movie-night", "--plan"}, {"movie-night", "--plan"}} {
+		if r := h.Beam(args...); r.Code != 2 || r.Out != "" || !strings.Contains(r.Err, "--plan is only accepted") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, r.Code, r.Out, r.Err)
+		}
+	}
+	if !reflect.DeepEqual(before, explainFiles(t, h)) {
+		t.Error("the scene ran: the current TV changed")
+	}
+	h.Beam("box", "movie-night")
+	if reflect.DeepEqual(before, explainFiles(t, h)) {
+		t.Error("the scene does nothing without --plan either, so this test would miss it")
+	}
+}
+
 func TestCastPlanRefusesSceneCollision(t *testing.T) {
 	h := newCastPlan(t)
 	forbidOfflineProbe(h)

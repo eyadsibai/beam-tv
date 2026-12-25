@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
 )
 
@@ -48,6 +48,7 @@ const timingHolds = 5 * time.Second
 // timing watches a cast's position: beam cast status beside the TV's own word (#666).
 type timing struct {
 	r       *runner
+	player  *dlna.Player // the TV's
 	began   time.Time
 	sent    atomic.Bool // beam cast has answered: there's a service to ask
 	playing atomic.Bool // cast status has said so once
@@ -58,6 +59,7 @@ type timing struct {
 	checks  []timingCheck
 	asked   []timingCommand // what do ran
 	logged  []int           // how long each log was as it began
+	ended   float64         // when it was last sampled
 	told    bool            // the logs have been printed
 }
 
@@ -183,45 +185,12 @@ func castTiming(actions func(context.Context, *timing) error) func(context.Conte
 	})
 }
 
-// castStarts casts n times in a row, each with a service of its own, and says how long each took to
-// play. One that doesn't isn't the last: the next may.
-func castStarts(n int) func(context.Context, *runner, io.Writer) error {
-	return timed(func(ctx context.Context, r *runner, diagnostic io.Writer) error {
-		var failed []error
-		for i := range n {
-			var played float64
-			m, err := timeCast(ctx, r, diagnostic, true, func(ctx context.Context, m *timing) error {
-				played = m.now()
-				return m.r.pause(ctx, timingHolds)
-			})
-			if ctx.Err() != nil {
-				return errors.Join(append(failed, ctx.Err())...)
-			}
-			name := fmt.Sprintf("start %d", i+1)
-			if err != nil {
-				fmt.Fprintf(diagnostic, "e2e: %s: WRONG: %s\n", name, r.hidden(err.Error()))
-				failed = append(failed, fmt.Errorf("%s: %w", name, err))
-				continue
-			}
-			clock := "the TV's clock didn't move"
-			for _, s := range saying(m.tv, "PLAYING") {
-				if s.second > 0 {
-					clock = fmt.Sprintf("the TV's clock moved by %.1f s", s.at)
-					break
-				}
-			}
-			fmt.Fprintf(diagnostic, "e2e: %s: ok: cast status said playing after %.1f s; %s\n", name, played, clock)
-		}
-		return errors.Join(failed...)
-	})
-}
-
 // timed is a journey that runs only when RIMOKON_E2E_RUN names it. Its casters log what the TV says as
 // a cast starts (CAST_DEBUG).
 func timed(run func(context.Context, *runner, io.Writer) error) func(context.Context, *runner, io.Writer) error {
 	return func(ctx context.Context, r *runner, diagnostic io.Writer) error {
 		if r.intent.run == nil {
-			return skipped{"set RIMOKON_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 8 minutes)"}
+			return skipped{"set RIMOKON_E2E_RUN=timing to authorize the checks of cast status against the TV's own clock (about 12 minutes)"}
 		}
 		r.env["CAST_DEBUG"] = "1"
 		defer delete(r.env, "CAST_DEBUG")
@@ -244,7 +213,7 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, r.castCleanup(ctx)) }()
-	m = &timing{r: r, logged: r.logged(), began: time.Now()}
+	m = &timing{r: r, player: player, logged: r.logged(), began: time.Now()}
 	err = m.sample(ctx, player, func(ctx context.Context, m *timing) error {
 		if _, err := r.okWithin(ctx, 120*time.Second, "cast", video); err != nil {
 			return err
@@ -256,6 +225,7 @@ func timeCast(ctx context.Context, r *runner, diagnostic io.Writer, explains boo
 		m.playing.Store(true)
 		return then(ctx, m)
 	})
+	m.ended = m.now()
 	m.print(diagnostic)
 	if err == nil {
 		err = stopCast(ctx, r)

@@ -19,44 +19,9 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
-	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/webserve"
 )
-
-// escape is xml.sax.saxutils.escape: &, < and >.
-func escape(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
-}
-
-// truncateUTF8 keeps a title under ~128 bytes of UTF-8: LG's player ignores longer ones.
-func truncateUTF8(text string, max int) string {
-	if len(text) <= max {
-		return text
-	}
-	return py.RStrip(py.DecodeIgnore([]byte(text[:max-3]))) + "…"
-}
-
-func didlVideoMetadata(title, url, mime, subsURL string) string {
-	return didlVideo(title, url, "http-get:*:"+mime+":*", subsURL)
-}
-
-func didlVideo(title, url, protocol, subsURL string) string {
-	class := "object.item.videoItem"
-	if strings.HasPrefix(protocol, "http-get:*:audio/") {
-		class = "object.item.audioItem"
-	}
-	sub := ""
-	if subsURL != "" {
-		sub = `<res protocolInfo="http-get:*:text/srt:*">` + escape(subsURL) + `</res>` +
-			`<sec:CaptionInfoEx sec:type="srt">` + escape(subsURL) + `</sec:CaptionInfoEx>`
-	}
-	return `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" ` +
-		`xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ` +
-		`xmlns:sec="http://www.sec.co.kr/">` +
-		`<item id="0" parentID="-1" restricted="1"><dc:title>` + escape(truncateUTF8(title, 110)) + `</dc:title>` +
-		`<upnp:class>` + class + `</upnp:class>` +
-		`<res protocolInfo="` + protocol + `">` + escape(url) + `</res>` + sub + `</item></DIDL-Lite>`
-}
 
 func isFile(path string) bool {
 	st, err := os.Stat(path)
@@ -75,19 +40,6 @@ func findSubs(path string) string {
 		return found[0]
 	}
 	return ""
-}
-
-// findTime is how long localIPFor looks host up for (a var for tests).
-var findTime = 10 * time.Second
-
-// localIPFor is the address this machine reaches host from (no packet is sent).
-func localIPFor(ctx context.Context, host string) (string, error) {
-	c, err := netdial.Dialer{Timeout: findTime}.DialContext(ctx, "udp4", net.JoinHostPort(host, "9"))
-	if err != nil {
-		return "", fmt.Errorf("can't reach %s: %s", host, reasonFor(err))
-	}
-	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).IP.String(), nil
 }
 
 // ---------- the HTTP server the TV fetches from ----------
@@ -157,6 +109,9 @@ func dieBySignal(sig os.Signal) {
 	os.Exit(130)
 }
 
+// play starts the TV's player, which has wait to answer (a var for tests).
+var play = (*dlna.Player).Play
+
 // cast is dlna cast: it serves the file on port and plays it on the TV at host until the
 // TV stops or a signal stops it. A signal before the cast starts ends the process as the
 // signal would (dieBySignal).
@@ -200,7 +155,7 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	if mime == "" {
 		mime = "video/mp4"
 	}
-	myIP, err := localIPFor(ctx, host)
+	myIP, err := dlna.Facing(ctx, host)
 	if err != nil {
 		return err
 	}
@@ -212,7 +167,7 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 		subsURL = base + "/subtitles.srt"
 	}
 	clients := map[string]bool{"127.0.0.1": true, "::1": true, myIP: true}
-	for a := range hostAddresses(ctx, host) {
+	for _, a := range dlna.Addresses(ctx, host) {
 		clients[a] = true
 	}
 	srv := &server{path: path, mime: mime, subs: subs, subsURL: subsURL, clients: clients}
@@ -226,19 +181,16 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	}
 	go (&http.Server{Handler: srv, ReadHeaderTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0)}).Serve(ln)
 
-	didl := didlVideoMetadata(name, url, mime, subsURL)
-	ctrl, err := findService(ctx, host, AVT, port)
+	player, err := dlna.FindPlayer(ctx, host, port)
 	if err != nil {
 		return err
 	}
-	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second) // clear a session an earlier run left stuck
-	if _, err := soap(ctx, ctrl, AVT, "SetAVTransportURI", []arg{{"InstanceID", "0"}, {"CurrentURI", escape(url)},
-		{"CurrentURIMetaData", escape(didl)}}, 10*time.Second); err != nil {
+	if err := player.LoadFile(ctx, dlna.Video{Title: name, URL: url, MIME: mime, Subs: subsURL}); err != nil {
 		return err
 	}
 	// LG holds the Play request ~30s while its player opens, then answers 500 and plays
 	// anyway, so don't wait on the reply; watch the transport state instead.
-	go soap(ctx, ctrl, AVT, "Play", []arg{{"InstanceID", "0"}, {"Speed", "1"}}, 60*time.Second)
+	go play(player, ctx, 60*time.Second)
 	with := ""
 	if subs != "" {
 		with = " with subtitles " + filepath.Base(subs)
@@ -253,7 +205,7 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	followCtx, stopFollow := context.WithCancel(ctx)
 	defer stopFollow()
 	go func() {
-		follow(followCtx, o, ctrl, host, srv, tty, port)
+		follow(followCtx, o, player, host, srv, tty, port)
 		close(done)
 	}()
 	select {
@@ -270,16 +222,16 @@ func cast(ctx context.Context, host, path, subs string, port int) error {
 	// delayed transport or position request cannot follow the Stop action.
 	stopFollow()
 	<-done
-	soap(ctx, ctrl, AVT, "Stop", []arg{{"InstanceID", "0"}}, 10*time.Second)
+	player.StopWithin(ctx, 10*time.Second)
 	io.WriteString(stdout, "\nstopped.\n")
 	return nil
 }
 
 // follow waits for the TV to play the file, then prints its position until it stops.
-func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty bool, port int) {
+func follow(ctx context.Context, o *out, player *dlna.Player, host string, srv *server, tty bool, port int) {
 	playing := false
 	for i := 0; i < 60 && ctx.Err() == nil; i++ {
-		if srv.fetched.Load() && transportState(ctx, ctrl) == "PLAYING" {
+		if srv.fetched.Load() && player.State(ctx) == "PLAYING" {
 			o.print("playing on the TV.\n")
 			playing = true
 			break
@@ -300,21 +252,18 @@ func follow(ctx context.Context, o *out, ctrl, host string, srv *server, tty boo
 	// for a few seconds in a row, we're done.
 	idle := 0
 	for ctx.Err() == nil {
-		state := transportState(ctx, ctrl)
+		state := player.State(ctx)
 		switch {
 		case state == "PLAYING" || state == "PAUSED_PLAYBACK" || state == "TRANSITIONING":
 			playing, idle = true, 0
-			pos, posOK, total, totalOK := position(ctx, ctrl)
-			if !totalOK {
-				total = 0
-			}
+			pos, posOK, total := player.Position(ctx)
 			if posOK {
 				if tty {
 					shown := "?"
 					if total != 0 {
-						shown = hms(total)
+						shown = dlna.HMS(total)
 					}
-					o.print(fmt.Sprintf("\r%s / %s  %s  ", hms(pos), shown,
+					o.print(fmt.Sprintf("\r%s / %s  %s  ", dlna.HMS(pos), shown,
 						strings.ReplaceAll(py.Lower(state), "_playback", "")))
 				} else {
 					o.print(fmt.Sprintf("position %d %d %s\n", pos, total, state))

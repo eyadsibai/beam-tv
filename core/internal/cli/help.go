@@ -18,7 +18,7 @@ var helpText string
 //go:embed help-all.txt
 var allHelpText string
 
-const devmodeUsage = "usage: rimokon devmode [renew [--quiet] | status | fetch | set <token> | gui]"
+const devmodeUsage = "usage: rimokon devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]"
 
 func (b *beam) help() int {
 	fmt.Fprint(b.stdout, helpText)
@@ -136,6 +136,9 @@ func (b *beam) commandHelp(words []string) (int, bool) {
 		fmt.Fprint(b.stdout, mcpHelp)
 	case "mpris":
 		fmt.Fprint(b.stdout, mpris.Help)
+	case "message":
+		b.logAs = "-"
+		fmt.Fprint(b.stdout, messageHelp())
 	case "logs", "log", "settings", "devmode", "menu", "wait-tv":
 		return b.helpWithUsage(topic), true
 	case "cast":

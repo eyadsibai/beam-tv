@@ -30,13 +30,18 @@ import (
 type fakeDIAL struct {
 	mu       sync.Mutex
 	running  bool
-	started  bool // DIAL launched it
-	fresh    bool // its current run began with a DIAL launch (not over SSAP)
-	refuse   bool // DELETE answers 403
+	started  bool   // DIAL launched it
+	fresh    bool   // its current run began with a DIAL launch (not over SSAP)
+	refuse   bool   // DELETE answers 403
+	goneOn   string // request that answers 404; on DELETE the app has just exited
 	screen   string
 	reattach bool
 	noScreen bool // never names a screen (an app stuck starting)
 	errors   int  // requests to answer 503
+	noPOST   bool // a launch answers 503
+	after    int  // how many requests after each launch answer 503
+	stale    int  // for so many looks it says "stopped", with the screen it had before
+	stays    bool // DELETE is answered, but it runs on
 	log      []string
 }
 
@@ -50,12 +55,20 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/apps/YouTube":
+		if d.goneOn == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		state, extra := "stopped", ""
 		if d.running {
 			state = "running"
 			screen := ""
 			if d.screen != "" {
 				screen = "<screenId>" + d.screen + "</screenId>"
+			}
+			if d.stale > 0 {
+				d.stale--
+				state, screen = "stopped", "<screenId>old</screenId>"
 			}
 			extra = `<link rel="run" href="run"/><additionalData>` + screen + `</additionalData>`
 		}
@@ -64,6 +77,15 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`<options allowStop="true"/><state>%s</state>%s</service>`, state, extra)
 	case r.Method == http.MethodPost && r.URL.Path == "/apps/YouTube":
 		d.log = append(d.log, "POST")
+		if d.goneOn == http.MethodPost {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if d.noPOST {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		d.errors = d.after
 		if !d.running {
 			d.fresh = true
 		}
@@ -78,8 +100,15 @@ func (d *fakeDIAL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
+		if d.goneOn == http.MethodDelete {
+			d.running, d.started, d.fresh, d.screen = false, false, false, ""
+			d.goneOn = ""
+		}
 		if !d.running {
 			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if d.stays {
 			return
 		}
 		d.running, d.started, d.fresh, d.screen = false, false, false, ""
@@ -195,7 +224,14 @@ func TestCloseKeepsTheRefusalOtherwise(t *testing.T) {
 	}
 }
 
+// The simulated app changes state on a request, not a timer. Keep the same
+// number of polls before a restart and the same deadlines relative to it.
+const testDialTick = 125 * time.Millisecond
+
 func fastYoutube(t *testing.T) {
+	oldTick := dialTick
+	dialTick = testDialTick
+	t.Cleanup(func() { dialTick = oldTick })
 	oldR, oldS := reattach, ytSettle
 	reattach, ytSettle = 2, 0
 	launchedMu.Lock()
@@ -257,10 +293,10 @@ func TestYoutubeScreenIsBoundedByItsDeadline(t *testing.T) {
 	d := &fakeDIAL{running: true, noScreen: true}
 	serveDIAL(t, d)
 	start := time.Now()
-	if _, err := youtubeScreen("127.0.0.1", 4*time.Second); err == nil || !strings.Contains(err.Error(), "didn't give a screen id") {
+	if _, err := youtubeScreen("127.0.0.1", 4*testDialTick); err == nil || !strings.Contains(err.Error(), "didn't give a screen id") {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 7*time.Second {
+	if took := time.Since(start); took > 7*testDialTick {
 		t.Errorf("took %v", took)
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "DELETE", "POST"}) {
@@ -274,8 +310,12 @@ func TestYoutubeScreenDoesntStopWhenTheReattachWaitOutlastsTheDeadline(t *testin
 	reattach = 10
 	d := &fakeDIAL{running: true, noScreen: true}
 	serveDIAL(t, d)
-	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+	start := time.Now()
+	if _, err := youtubeScreen("127.0.0.1", 2*testDialTick); err == nil {
 		t.Fatal("no error")
+	}
+	if took := time.Since(start); took > 5*testDialTick {
+		t.Errorf("took %v, past its deadline", took)
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST"}) {
 		t.Errorf("DIAL got %q", got)
@@ -288,10 +328,10 @@ func TestYoutubeScreenDoesntStopAnAppItJustLaunched(t *testing.T) {
 	fastYoutube(t)
 	d := &fakeDIAL{noScreen: true}
 	serveDIAL(t, d)
-	if _, err := youtubeScreen("127.0.0.1", 2*time.Second); err == nil {
+	if _, err := youtubeScreen("127.0.0.1", 2*testDialTick); err == nil {
 		t.Fatal("no error")
 	}
-	if _, err := youtubeScreen("127.0.0.1", 3*time.Second); err == nil {
+	if _, err := youtubeScreen("127.0.0.1", 3*testDialTick); err == nil {
 		t.Fatal("no error")
 	}
 	if got := d.requests(); !reflect.DeepEqual(got, []string{"POST", "POST"}) {
@@ -501,7 +541,9 @@ func TestAWokenTVIsOnForASearchByItsPower(t *testing.T) {
 	serveDIALOn(t, &fakeDIAL{errors: 1000000}, host) // DIAL answers 503
 	oldPower, oldWait, oldEvery, oldRetry := peekPower, wakeWait, wakeEvery, dialRetryWait
 	t.Cleanup(func() { peekPower, wakeWait, wakeEvery, dialRetryWait = oldPower, oldWait, oldEvery, oldRetry })
-	wakeWait, wakeEvery, dialRetryWait = 2*time.Second, 20*time.Millisecond, time.Millisecond
+	// The fake advances one power state per request. Leave fifty chances
+	// to get through the longest script (three answers), even under load.
+	wakeWait, wakeEvery, dialRetryWait = 500*time.Millisecond, 10*time.Millisecond, time.Millisecond
 	t.Setenv("BEAM_TEST_NO_WOL", "1")
 	t.Setenv("LGTV_HOST", host)
 	for _, c := range []struct {

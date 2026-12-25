@@ -53,10 +53,10 @@ timezone="UTC"
 quiet_hours=[{from="00:00",to="12:00",max=25},{from="12:00",to="00:00",max=25}]
 `)
 	p := h.started()
-	p.send("key KEYCODE_VOLUME_UP", "key LEFT")
+	p.send("key KEYCODE_VOLUME_UP", "key VOLUMEUP", "key VOLUMEUP", "key LEFT")
 	h.Until("following safe key", func() bool { return len(h.keys()) > 0 })
 	h.wantKeys("DPAD_LEFT")
-	if got := p.finish(); !strings.Contains(got, "volume limit is 25 right now") {
+	if got := p.finish(); strings.Count(got, "volume limit is 25 right now") != 3 {
 		t.Fatalf("pipe refusal = %q", got)
 	}
 }
@@ -148,14 +148,18 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 `
 	h.ConfigTOML(valid)
 	p.send("key VOLUMEUP", "key RIGHT")
-	h.Until("new cap applied", func() bool { return len(h.keys()) >= 5 || p.Ended() })
+	h.Until("new cap applied", func() bool {
+		return len(h.keys()) >= 5 && strings.Contains(p.Err(), "volume limit is 20 right now") || p.Ended()
+	})
 	h.wantKeys("VOLUME_MUTE", "DPAD_LEFT", "VOLUME_DOWN", "DPAD_UP", "DPAD_RIGHT")
 	if !strings.Contains(p.Err(), "volume limit is 20 right now") {
 		t.Errorf("new cap wasn't applied: %s", p.Err())
 	}
 	h.ConfigTOML(invalid)
 	p.send("key VOLUMEUP", "key HOME")
-	h.Until("last valid rule remains effective", func() bool { return len(h.keys()) >= 6 || p.Ended() })
+	h.Until("last valid rule remains effective", func() bool {
+		return len(h.keys()) >= 6 && strings.Count(p.Err(), "volume limit is 20 right now") >= 2 || p.Ended()
+	})
 	h.wantKeys("VOLUME_MUTE", "DPAD_LEFT", "VOLUME_DOWN", "DPAD_UP", "DPAD_RIGHT", "HOME")
 	if p.Ended() {
 		t.Fatalf("pipe ended after invalid settings: %s", p.Err())
@@ -166,5 +170,99 @@ quiet_hours=[{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]
 	const refusal = "androidtv pipe: key: volume limit is 20 right now; this output has no safely bounded volume increase\n"
 	if got, want := p.finish(), warning+refusal+warning+refusal; got != want {
 		t.Errorf("stderr: %q, want %q", got, want)
+	}
+}
+
+// androidLimit is the TV with a limit of 50 all day.
+func androidLimit(t *testing.T) *home {
+	h := newTV(t)
+	h.ConfigTOML("default='living'\n" + h.table("living", line{}) + `
+[volume_limits]
+timezone="UTC"
+[volume_limits.tv.living]
+quiet_hours=[{from="00:00",to="12:00",max=50},{from="12:00",to="00:00",max=50}]
+app_startup={"com.netflix.ninja"=30}
+`)
+	return h
+}
+
+// Within a limit the TV is turned up a key at a time, by what it says after each (#789).
+func TestVolumePolicyAndroidTurnsUpWithinTheLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tv    to
+		args  []string
+		level int
+		said  string
+	}{
+		{"up", nil, []string{"vol", "up"}, 6, ""},
+		{"key", nil, []string{"key", "VOLUMEUP"}, 6, ""},
+		{"a level, steps of 1", nil, []string{"vol", "10"}, 10, "10\n"},
+		{"the limit, steps of 2", to{"volume_step": 2}, []string{"vol", "50"}, 47, "47\n"},
+		{"the limit, steps of 7", to{"volume_step": 7}, []string{"vol", "50"}, 40, "40\n"},
+		{"each level on the way", to{"volume_step": 4, "volume_glide": true}, []string{"vol", "50"}, 45, "45\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := androidLimit(t)
+			h.sim.Set(to{"volume": 5})
+			h.sim.Set(tc.tv)
+			h.Beam(tc.args...).Want(0, tc.said, "")
+			if got := *h.state().Volume; got != tc.level {
+				t.Errorf("the TV is at %d, want %d", got, tc.level)
+			}
+		})
+	}
+}
+
+func TestVolumePolicyAndroidStopsTurningUp(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tv    to
+		level int
+		err   string
+	}{
+		{"too near the limit", to{"volume": 41}, 41, "volume limit is 50 right now, and the volume is 41"},
+		{"a press goes too far", to{"volume": 5, "volume_step": 12}, 17, "from 5 to 17, further than the 10 allowed for"},
+		{"a late report", to{"volume": 5, "volume_delay": 1.5}, 6, "no louder level was reported in time"},
+		{"no report", to{"volume": 5, "volume_delay": 600}, 6, "no louder level was reported in time"},
+		{"no key taken", to{"volume": 5, "refuse_keys": true}, 5, "no louder level was reported in time"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := androidLimit(t)
+			h.sim.Set(tc.tv)
+			h.Beam("vol", "45").WantMatch(1, "^$", "(?s).*"+tc.err+".*")
+			if got := *h.state().Volume; got != tc.level {
+				t.Errorf("the TV is at %d, want %d", got, tc.level)
+			}
+		})
+	}
+}
+
+// The loudest the TV goes may be below the number and the limit.
+func TestVolumePolicyAndroidAsLoudAsItGoes(t *testing.T) {
+	h := androidLimit(t)
+	h.sim.Set(to{"max": 15, "volume": 12})
+	h.Beam("vol", "40").Want(0, "15\n", "")
+	h.wantKeys("VOLUME_UP", "VOLUME_UP", "VOLUME_UP")
+}
+
+// An app's startup volume must be reached exactly, so it isn't tried with keys.
+func TestVolumePolicyAndroidAppStartupStaysStrict(t *testing.T) {
+	h := androidLimit(t)
+	h.sim.Set(to{"volume": 5})
+	h.Beam("app", "Netflix").WantMatch(1, "^$", ".*volume limit is 50 right now.*\n")
+	h.wantKeys()
+	h.wantLaunches()
+}
+
+func TestVolumePolicyAndroidPipeTurnsUp(t *testing.T) {
+	h := androidLimit(t)
+	h.sim.Set(to{"volume": 38})
+	p := h.started()
+	p.send("key VOLUMEUP", "key VOLUMEUP", "key VOLUMEUP", "key VOLUMEUP", "key LEFT")
+	h.Until("the key after them", func() bool { return len(h.keys()) >= 4 || p.Ended() })
+	h.wantKeys("VOLUME_UP", "VOLUME_UP", "VOLUME_UP", "DPAD_LEFT")
+	if got := p.finish(); strings.Count(got, "volume limit is 50 right now, and the volume is 41") != 1 {
+		t.Errorf("pipe refusal = %q", got)
 	}
 }

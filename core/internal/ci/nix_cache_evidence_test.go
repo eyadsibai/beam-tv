@@ -55,7 +55,7 @@ if [[ "$#" -ge 8 && "$1 $2 $3 $4 $5 $6" == "--user --map-root-user --net -- sh -
 fi
 if [[ "$#" -ge 5 && "$1" == --user && "$2" == --map-user=* && "$3" == --map-group=* && "$4" == -- ]]; then
   printf 'drop\n' >>"$RECEIPT"
-  [[ $(<"$RESERVATION") == 47984,47989,47990,48010 ]] || exit 93
+  [[ $(<"$RESERVATION") == 36866,47984,47989,47990,48010 ]] || exit 93
   shift 4
   exec "$@"
 fi
@@ -80,7 +80,7 @@ exit "$PAYLOAD_STATUS"
 			if (tc.code < 0 && result.code == 0) || (tc.code >= 0 && result.code != tc.code) {
 				t.Errorf("own-network status: %+v; want %d", result, tc.code)
 			}
-			if tc.probe != 0 && !strings.Contains(result.err, "Sunshine's ports aren't kept free") {
+			if tc.probe != 0 && !strings.Contains(result.err, "the reserved ports aren't kept free") {
 				t.Errorf("missing unavailable namespace explanation: %q", result.err)
 			}
 			if got := packagingRead(t, receipt); got != tc.want {
@@ -136,7 +136,7 @@ func TestNixCheckedArtifactRequiresOwnNetwork(t *testing.T) {
 }
 
 func TestNixCachedCheckedArtifactStillRuns(t *testing.T) {
-	step := nixStep(t, nixJob(t), "Build and run")
+	step := proofStep(t, nixJob(t), "nix build .#default")
 	script := ciWorkflowScript(t, step)
 	const buildCommand = "nix build .#default\n"
 	if !strings.HasPrefix(script, "set -o pipefail\n"+buildCommand) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -81,7 +82,7 @@ func TestToolCastFollowsAndFinishes(t *testing.T) {
 	h := newTool(t)
 	vid := h.video("a b.beamtest")
 	h.playback(false, playbackFrame{"PLAYING", "0:00:03", "0:00:40"}, playbackFrame{"PAUSED_PLAYBACK", "0:00:05", "0:00:40"}, playbackFrame{"TRANSITIONING", "NOT_IMPLEMENTED", "0:00:40"}, playbackFrame{"PLAYING", "7", "0:00:00"})
-	h.dlna("cast", vid).Want(0, "casting a b.beamtest. Ctrl-C to stop.\nplaying on the TV.\nposition 3 40 PLAYING\nposition 5 40 PAUSED_PLAYBACK\nposition 7 0 PLAYING\nfinished.\n", "")
+	h.dlna("cast", vid).Did("casting a b.beamtest. Ctrl-C to stop.\nplaying on the TV.\nposition 3 40 PLAYING\nposition 5 40 PAUSED_PLAYBACK\nposition 7 0 PLAYING\nfinished.\n", "")
 	names := h.actionNames()
 	if len(names) < 2 || !slices.Equal(names[:2], []string{"Stop", "SetAVTransportURI"}) || slices.Contains(names[2:], "Stop") {
 		t.Errorf("action order %q", names)
@@ -324,4 +325,37 @@ func (h *toolHome) checkServer(path string) {
 	get("GET", "/subtitles.srt", "bytes=0-1", 200, subsHeaders, subtitlePayload)
 	get("HEAD", "/x.srt", "", 200, subsHeaders, "")
 	get("POST", path, "", 501, nil, "")
+}
+
+// Only the TV, by its own address, and this computer get the file: nobody else on the network.
+func TestToolCastServesOnlyTheTV(t *testing.T) {
+	if contract.OneLoopback() {
+		t.Skip("the TV, this computer and a stranger need three loopback addresses")
+	}
+	h := newTool(t)
+	h.playback(true, playbackFrame{"PLAYING", "0:00:01", "0:00:40"})
+	p := h.startCast(h.video("c.mp4"), false)
+	stranger := contract.Loopback(t)
+	for stranger == h.r.host {
+		stranger = contract.Loopback(t)
+	}
+	for _, c := range []struct {
+		who, from string
+		status    int
+		body      string
+	}{{"the TV", h.r.host, 200, videoPayload}, {"this computer", "127.0.0.1", 200, videoPayload}, {"a stranger", stranger, 403, ""}} {
+		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
+			DialContext: (&net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(c.from)}}).DialContext}}
+		resp, err := client.Get(h.base() + "/c.mp4")
+		must(t, err)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		must(t, err)
+		if resp.StatusCode != c.status || (string(body) == videoPayload) != (c.body != "") {
+			t.Errorf("%s got %d and %q, want %d and %q", c.who, resp.StatusCode, body, c.status, c.body)
+		}
+	}
+	p.Signal(syscall.SIGTERM)
+	p.Wait()
+	h.wantLastStop()
 }

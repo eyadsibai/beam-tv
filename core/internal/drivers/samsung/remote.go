@@ -2,6 +2,7 @@ package samsung
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -9,11 +10,13 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
@@ -63,12 +66,10 @@ func (e *remoteErr) Error() string { return e.why }
 
 func (e *remoteErr) Unwrap() error { return e.kind }
 
-// ErrPairPromptTimeout means the TV showed a prompt and received no answer.
-var ErrPairPromptTimeout = fmt.Errorf("pairing prompt timed out: %w", device.ErrNotPaired)
-
 // channel is an open remote WebSocket, read by a goroutine of its own.
 type channel struct {
 	conn *ws.Conn
+	link *keypress.Link // what's on its way on conn
 	msgs chan string
 	done chan struct{}
 	err  error // why reading stopped, once done is closed
@@ -76,6 +77,7 @@ type channel struct {
 
 func (c *channel) read() {
 	defer close(c.done)
+	defer c.link.End()
 	for {
 		m, err := c.conn.Recv()
 		if err != nil {
@@ -170,7 +172,12 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	if s.ch != nil {
 		return s.ch, nil
 	}
+	defer keypress.Opening(ctx)()
 	h, err := s.d.address()
+	saysNothing := false
+	if s.pairInto == "" { // pairing is with whichever TV is there
+		h, saysNothing, err = s.d.whereNow(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -199,9 +206,12 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		}
 	case device.PairIfNeeded:
 		token, _ = pair.Load(tokenFile)
+		if token == "" && !pair.MayAsk(ctx) {
+			return nil, &remoteErr{device.ErrNotPaired, "not paired"}
+		}
 	}
 	rimokonlog.NoteSecret(token)
-	c, issued, err := s.connectRemote(ctx, h, token, tokenFile)
+	c, issued, err := s.connectRemote(ctx, h, saysNothing, token, tokenFile)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +219,7 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 		// Some TVs close the socket that raised the prompt as soon as they issue a
 		// token. Start the command on one authenticated connection after pairing.
 		c.close()
-		c, _, err = s.connectRemote(ctx, h, issued, tokenFile)
+		c, _, err = s.connectRemote(ctx, h, saysNothing, issued, tokenFile)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +228,9 @@ func (s *session) open(ctx context.Context) (*channel, error) {
 	return c, nil
 }
 
-func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string) (*channel, string, error) {
+// connectRemote connects to the TV at h, showing it token. saysNothing: what's there doesn't say which TV it
+// is, so the neighbour table is asked once the connection is there, before the request with the token goes.
+func (s *session) connectRemote(ctx context.Context, h string, saysNothing bool, token, tokenFile string) (*channel, string, error) {
 	q := url.Values{"name": {clientName}}
 	if token != "" {
 		q.Set("token", token)
@@ -231,13 +243,17 @@ func (s *session) connectRemote(ctx context.Context, h, token, tokenFile string)
 	if token == "" {
 		dial, wait = pairDialWait, pairWait
 	}
+	cfg := tlsConfig(h)
+	if saysNothing {
+		cfg.VerifyConnection = func(tls.ConnectionState) error { return s.d.notAStranger(h) }
+	}
 	dctx, cancel := context.WithTimeout(ctx, dial)
-	conn, err := ws.DialURL(dctx, u, tlsConfig(h))
+	conn, err := ws.DialURL(dctx, u, cfg)
 	cancel()
 	if err != nil {
 		return nil, "", dialErr(err)
 	}
-	c := &channel{conn: conn, msgs: make(chan string, 256), done: make(chan struct{})}
+	c := &channel{conn: conn, link: keypress.NewLink(conn.NetConn()), msgs: make(chan string, 256), done: make(chan struct{})}
 	go c.read()
 	issued, err := s.handshake(ctx, c, wait, tokenFile)
 	if err != nil {
@@ -253,6 +269,8 @@ func dialErr(err error) error {
 	var he ws.HandshakeError
 	var ue *url.Error
 	switch {
+	case errors.Is(err, errDoesntSay):
+		return errDoesntSay
 	case errors.Is(err, ws.ErrBadURL) || errors.As(err, &ue): // never the URL, which holds the token
 		return &remoteErr{device.ErrCantDo, "the TV's address isn't one Rimokon can connect to"}
 	case errors.As(err, &he):
@@ -262,6 +280,8 @@ func dialErr(err error) error {
 			return &remoteErr{device.ErrNoAnswer, s}
 		}
 		return &remoteErr{device.ErrNoAnswer, "timed out"}
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return &remoteErr{errPortShut, osText(err)}
 	}
 	return &remoteErr{device.ErrUnreachable, osText(err)}
 }
@@ -273,6 +293,9 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 	end := time.Now().Add(wait)
 	for {
 		raw, err := c.next(ctx, time.Until(end))
+		if errors.Is(err, device.ErrNoAnswer) {
+			return "", &remoteErr{errNoWord, err.Error()}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -312,9 +335,9 @@ func (s *session) handshake(ctx context.Context, c *channel, wait time.Duration,
 			}
 			return "", nil
 		case "ms.channel.timeOut":
-			return "", &remoteErr{ErrPairPromptTimeout, said(msg)}
+			return "", &remoteErr{device.ErrPairPromptTimeout, said(msg)}
 		case "ms.channel.unauthorized":
-			return "", &remoteErr{device.ErrNotPaired, said(msg)}
+			return "", &remoteErr{errDenied, said(msg)}
 		}
 		return "", &remoteErr{device.ErrRefused, said(msg)}
 	}
@@ -404,9 +427,14 @@ func (s *session) sendKey(ctx context.Context, cmd, code string) (*channel, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	err = c.send(remoteKey(cmd, code))
-	s.lastKey = time.Now()
-	return c, err
+	var sent *channel // nil: it wasn't tried
+	err = c.link.Send(ctx, func() error {
+		sent = c
+		err := c.send(remoteKey(cmd, code))
+		s.lastKey = time.Now()
+		return err
+	})
+	return sent, err
 }
 
 func remoteKey(cmd, code string) *jsonv.Object {
@@ -419,7 +447,7 @@ func (s *session) keyErr(err error) error {
 	if !errors.As(err, &re) {
 		return err // nil, or no TV set up (said as it is)
 	}
-	h, _ := s.d.address()
+	h := s.d.now()
 	return device.Wrap(re.kind, fmt.Sprintf("TV at %s didn't take the key press (%s). Is it on and paired?", h, re.why), err)
 }
 

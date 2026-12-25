@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/apps"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
@@ -46,6 +47,14 @@ func favouritesJSON(t *testing.T, args ...string) favouriteList {
 	return got
 }
 
+// pairLiving pairs living, as a person does: apps --json doesn't.
+func pairLiving(t *testing.T) {
+	t.Helper()
+	if code, _, errs, _ := runBeam(t, "tv", "status"); code != 0 {
+		t.Fatalf("rimokon tv status, to pair: exit %d, %q", code, errs)
+	}
+}
+
 // savedHost is the address the list saved for living was asked at.
 func savedHost(t *testing.T) any {
 	t.Helper()
@@ -72,6 +81,7 @@ func TestAppsFromALiveLG(t *testing.T) {
 	if err := os.WriteFile(cache.file(), []byte("[]"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	pairLiving(t)
 	got := favouritesJSON(t)
 	if got.TV != "living" || got.Kind != "lg" || !got.Checked {
 		t.Errorf("tv %q, kind %q, checked %v", got.TV, got.Kind, got.Checked)
@@ -100,6 +110,7 @@ func TestAppsFromLGTVHost(t *testing.T) {
 	sim := lgSim(t)
 	sandbox(t, "default = 'living'\napps = ['Netflix']\n[tv.living]\nkind = 'lg'\nhost = '"+lgNowhere+"'\n")
 	t.Setenv("LGTV_HOST", sim.Host())
+	pairLiving(t)
 	got := favouritesJSON(t)
 	if !got.Checked || len(got.Apps) != 1 || got.Apps[0].ID != "netflix" || !got.Apps[0].Available {
 		t.Errorf("at LGTV_HOST: %+v", got)
@@ -110,5 +121,22 @@ func TestAppsFromLGTVHost(t *testing.T) {
 	t.Setenv("LGTV_HOST", "")
 	if got := favouritesJSON(t); got.Checked {
 		t.Errorf("the TV set up was given the list of the one at LGTV_HOST: %+v", got)
+	}
+}
+
+// The variable that gives a kind's TV another address says whose list it is: it's never the list
+// saved for the TV set up.
+func TestAppCacheIsForTheTVAtTheOtherAddress(t *testing.T) {
+	for kind, variable := range map[string]string{"lg": "LGTV_HOST", "samsung": "SAMSUNGTV_HOST"} {
+		sandbox(t, "default = 'den'\napps = ['Netflix']\n[tv.den]\nkind = '"+kind+"'\nhost = '127.250.250.250'\n")
+		cache := appsCache{name: "den", kind: kind, host: "127.250.250.251"}
+		if err := os.MkdirAll(filepath.Dir(cache.file()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cache.write([]apps.Listed{{ID: "a", Name: "Netflix"}})
+		t.Setenv(variable, cache.host)
+		if got := favouritesJSON(t); !got.Checked {
+			t.Errorf("%s=%s: %+v; want the list saved for the TV there", variable, cache.host, got)
+		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
@@ -24,16 +24,16 @@ import (
 const maxReply = 256 * 1024
 
 // dial connects to the speaker (a var, so tests can hold it to loopback).
-var dial speakerutil.Dial = netdial.Dialer{}.DialContext
+var dial speaker.Dial = netdial.Dialer{}.DialContext
 
 // get is GET /YamahaExtendedControl/v1/<path>: its JSON object, which must say
 // response_code 0 (spec section 3). ctx bounds the whole exchange.
 func (s *Speaker) get(ctx context.Context, path string) (*jsonv.Object, error) {
-	host, err := speakerutil.CheckHost(s.host)
+	host, err := speaker.CheckHost(s.host)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(kind error, what string, err error) error { return speakerutil.Fail(kind, host+" "+what, err) }
+	fail := func(kind error, what string, err error) error { return speaker.Fail(kind, host+" "+what, err) }
 	late := func(err error) error { return fail(device.ErrNoAnswer, "didn't answer in time (MusicCast)", err) }
 	odd := fail(device.ErrBadReply, "answered something that isn't MusicCast", nil)
 
@@ -43,8 +43,8 @@ func (s *Speaker) get(ctx context.Context, path string) (*jsonv.Object, error) {
 	}
 	req.Host = hostHeader(host, s.port)
 	addr := net.JoinHostPort(host, strconv.Itoa(s.port))
-	var seen speakerutil.FirstLine
-	tr := speakerutil.Transport(ctx, func(ctx context.Context, network, _ string) (net.Conn, error) {
+	var seen speaker.FirstLine
+	tr := speaker.Transport(ctx, func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return dial(ctx, network, addr) // not the URL's: a link-local address's %zone has no place there
 	}, &seen)
 	defer tr.CloseIdleConnections() // and a lookup that outlived ctx
@@ -64,19 +64,19 @@ func (s *Speaker) get(ctx context.Context, path string) (*jsonv.Object, error) {
 		return nil, late(ctx.Err())
 	}
 	if err != nil {
-		if speakerutil.TimedOut(err) {
+		if speaker.TimedOut(err) {
 			return nil, late(err)
 		}
 		why, ok := broken(err, &seen)
 		if !ok {
 			return nil, odd
 		}
-		return nil, speakerutil.Fail(device.ErrNoAnswer, fmt.Sprintf("can't reach %s (MusicCast): %s", host, why), err)
+		return nil, speaker.Fail(device.ErrNoAnswer, fmt.Sprintf("can't reach %s (MusicCast): %s", host, why), err)
 	}
 	if len(body) > maxReply {
 		return nil, fail(device.ErrBadReply, "sent an answer that's too long (MusicCast)", nil)
 	}
-	reply := speakerutil.JSONObject(body)
+	reply := speaker.JSONObject(body)
 	code, isBool, ok := wholeNumber(reply.Get("response_code"))
 	if !ok {
 		return nil, odd
@@ -96,9 +96,9 @@ func (s *Speaker) get(ctx context.Context, path string) (*jsonv.Object, error) {
 // refused"), or http.client's, which for a reply that isn't HTTP are the first line of it;
 // no more than 200 characters. False for a reply that began as HTTP and that Go can't read
 // (a malformed header, a chunk cut short).
-func broken(err error, seen *speakerutil.FirstLine) (string, bool) {
+func broken(err error, seen *speaker.FirstLine) (string, bool) {
 	for _, e := range []error{seen.Lost(), err} {
-		if why, ok := speakerutil.Why(e); ok {
+		if why, ok := speaker.Why(e); ok {
 			return why, true
 		}
 	}
@@ -107,11 +107,11 @@ func broken(err error, seen *speakerutil.FirstLine) (string, bool) {
 	case line == "":
 		return "Remote end closed connection without response", true
 	case strings.Contains(err.Error(), "headers exceeded") && !strings.HasSuffix(line, "\n"):
-		return fmt.Sprintf("got more than %d bytes when reading status line", speakerutil.StatusLineLimit), true
+		return fmt.Sprintf("got more than %d bytes when reading status line", speaker.StatusLineLimit), true
 	case strings.HasPrefix(line, "HTTP/") && !strings.Contains(err.Error(), "malformed HTTP"):
 		return "", false
 	}
-	if why := textfmt.Head(speakerutil.Printable(line), 200); why != "" {
+	if why := textfmt.Head(speaker.Printable(line), 200); why != "" {
 		return why, true
 	}
 	return "BadStatusLine", true

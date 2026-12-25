@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
@@ -68,6 +69,8 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 			why = "No response from the Android TV within " + jsonv.FloatRepr(stepTimeout.Seconds()) + " seconds"
 		case errors.Is(err, remotev2.ErrPairingClosed):
 			why = "Connection has been lost"
+		case errors.Is(err, syscall.ECONNREFUSED):
+			why = "connection refused"
 		}
 		return device.Wrap(device.ErrUnreachable, fmt.Sprintf("can't reach an Android TV at %s (%s). Is it on?", h, why), err)
 	}
@@ -107,7 +110,7 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 			return "", ctx.Err()
 		}
 		if !errors.Is(err, remotev2.ErrWrongCode) {
-			return "", device.Wrap(device.ErrRefused, "the TV closed the pairing; try again: "+d.beam("pair"), err)
+			return "", d.ended(err)
 		}
 		fmt.Fprintln(out, "that code didn't match; try again")
 		p.Close() // as androidtv: a new pairing, and a new code on the TV
@@ -131,10 +134,27 @@ func (d *Driver) PairWithCode(ctx context.Context, address string, in io.Reader,
 	if err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV couldn't be saved: "+err.Error(), err)
 	}
+	if err := replaceFingerprint(ctx, saved, p.Peer().Key); err != nil {
+		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's fingerprint couldn't be saved: "+osText(err), err)
+	}
 	if err := config.SaveTVMAC(saved, "androidtv", h, mac); err != nil {
 		return "", device.Wrap(device.ErrCantDo, "paired, but the TV's MAC address couldn't be saved: "+err.Error(), err)
 	}
 	return "paired.", nil
+}
+
+// ended is the TV ending the pairing once it has the code. Only status 402 says the code was
+// wrong; another one, or no answer in time, isn't explained.
+func (d *Driver) ended(err error) error {
+	said, why := "the TV closed the pairing", device.ErrPairClosed
+	var status *remotev2.StatusError
+	switch {
+	case errors.As(err, &status) && status.Status == remotev2.StatusBadSecret:
+		said, why = "the TV didn't take that code", device.ErrPairCode
+	case status != nil || errors.Is(err, remotev2.ErrNoResponse):
+		why = nil
+	}
+	return device.Wrap(device.ErrRefused, said+"; try again: "+d.beam("pair"), errors.Join(err, why))
 }
 
 // readLine is a line typed in reply to a prompt, as Python's input(): without its line
@@ -187,14 +207,14 @@ func (d *Driver) Identity(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	c, err := d.client()
+	if _, err := d.client(); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	p, err := remotev2.Ask(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)), 0)
 	if err != nil {
 		return ""
 	}
-	c.StepTimeout = stepTimeout
-	_, mac, err := c.PeerIdentity(ctx, net.JoinHostPort(d.host, strconv.Itoa(pairPort)))
-	if err != nil {
-		return ""
-	}
-	return mac
+	return p.MAC
 }

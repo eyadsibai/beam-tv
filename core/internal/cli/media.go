@@ -55,9 +55,10 @@ func (c *command) pair(ctx context.Context, args []string) int {
 		return 2
 	}
 	if p, ok := c.drv.(device.Pairer); ok {
-		pair := p.Pair
+		pair, address := p.Pair, ""
 		if len(args) > 0 {
-			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, args[0], out) }
+			address = args[0]
+			pair = func(ctx context.Context, out io.Writer) (string, error) { return a.PairAt(ctx, address, out) }
 		}
 		// Ctrl-C, a SIGTERM or a SIGHUP ends the pairing, so its own clean-up runs (the
 		// file it pairs into, which may hold the new token), then beam. The next signals wait
@@ -72,7 +73,7 @@ func (c *command) pair(ctx context.Context, args []string) int {
 			if ctx.Err() != nil { // ended by the signal, not the TV
 				return c.stopped(ctx)
 			}
-			return c.say(err)
+			return c.cantPairWith(ctx, address, err)
 		}
 		fmt.Fprintln(c.stdout, line)
 		return 0
@@ -82,7 +83,7 @@ func (c *command) pair(ctx context.Context, args []string) int {
 	}
 	s, err := c.drv.Connect(ctx, device.PairAgain)
 	if err != nil {
-		return c.say(err)
+		return c.cantPairWith(ctx, "", err)
 	}
 	s.Close()
 	fmt.Fprintln(c.stdout, "paired.")
@@ -119,13 +120,13 @@ func (c *command) pairWithCode(ctx context.Context, p device.CodePairer, args []
 		if ctx.Err() != nil { // ended by the signal, not the TV
 			return c.stopped(ctx)
 		}
-		return c.say(err)
+		return c.cantPairWith(ctx, address, err)
 	}
 	fmt.Fprintln(c.stdout, line)
 	return 0
 }
 
-// devmode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui]: LG
+// devmode is beam devmode [renew [--quiet] | status | fetch | set <token> | gui | install moonlight]: LG
 // Developer Mode's session. beam devmode renew with no TV named (the weekly timer's)
 // renews every LG TV with a token saved, and the current TV when none has one.
 func (c *command) devmode(ctx context.Context, args []string) int {

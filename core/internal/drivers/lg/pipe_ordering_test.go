@@ -61,12 +61,12 @@ func TestPipeDropsGatheredGridWhenForegroundChanges(t *testing.T) {
 			fmt.Fprintln(p.input, "text pending")
 			ids := pipeRequests(t, p, "insertText")
 			pipeForeground(t, p, "cdp-30", "Plex")
-			// Separate writes to the pipe imply the reader delivered each of
-			// the preceding two lines through the unbuffered lines channel.
-			// Receiving the second line proves the first selected the grid.
+			// The third write returns once the two lines before it wait for the pipe. When it has
+			// taken the second, the first has selected the grid.
 			for _, line := range []string{"text x", "text y", "key RIGHT"} {
 				fmt.Fprintln(p.input, line)
 			}
+			waitUntil(t, "the pipe to gather the batch", p.taken)
 			pipeForeground(t, p, "amazon", "Prime Video")
 			if returnToOriginal {
 				pipeForeground(t, p, "cdp-30", "Plex")
@@ -118,7 +118,7 @@ func TestPipeDoesNotRetryGridAfterForegroundChanges(t *testing.T) {
 func seekFixture(q urlopen.Form) *pipeState {
 	p := &pipeState{out: bufio.NewWriter(&bytes.Buffer{}), lookupTitle: func(string) (string, string) { return "fixture title", "fixture channel" }}
 	link := &youtubeLink{q: q}
-	p.yt.link, p.yt.id, p.yt.rate = link, "fixture-video", 1
+	p.yt.link, p.yt.stopTick, p.yt.id, p.yt.rate = link, make(chan struct{}), "fixture-video", 1
 	p.ytEvent(link, "nowPlaying", obj("videoId", p.yt.id, "state", "2", "currentTime", "20", "duration", "100"))
 	return p
 }
@@ -497,4 +497,11 @@ func TestPipeSeekWaitingForLinkLockSurvivesFreshSameVideoReport(t *testing.T) {
 	if p.yt.position != 33 || !p.yt.reported {
 		t.Errorf("sending after a fresh report changed the position to %g, reported=%t", p.yt.position, p.yt.reported)
 	}
+}
+
+// shotRequest is the id of a request for a screenshot, if text is one.
+func shotRequest(text string) (id string, ok bool) {
+	var req struct{ ID, URI string }
+	ok = json.Unmarshal([]byte(text), &req) == nil && strings.HasSuffix(req.URI, "/executeOneShot")
+	return req.ID, ok
 }

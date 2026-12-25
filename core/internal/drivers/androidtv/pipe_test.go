@@ -19,6 +19,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/drivers/androidtv/remotev2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 func TestDpad(t *testing.T) {
@@ -111,13 +112,20 @@ type piping struct {
 
 func pipeTo(t *testing.T, d *Driver) *piping {
 	t.Helper()
+	return pipeUntil(t, bg, d)
+}
+
+// pipeUntil is pipeTo, ended by ctx too.
+func pipeUntil(t *testing.T, ctx context.Context, d *Driver) *piping {
+	t.Helper()
 	p := &piping{t: t, done: make(chan error, 1)}
 	d.PromptTo(&p.errs)
 	p.s = open(t, d)
 	r, w := io.Pipe()
 	p.in = w
-	go func() { p.done <- p.s.Pipe(bg, r, &p.out) }()
-	t.Cleanup(func() { w.Close(); p.s.Close() })
+	lines, stop := keypress.New(func(cmd string) { t.Errorf("%s: dropped", cmd) }).Lines(r)
+	go func() { p.done <- p.s.Pipe(ctx, lines, &p.out) }()
+	t.Cleanup(func() { w.Close(); stop(); p.s.Close() })
 	return p
 }
 
@@ -138,7 +146,7 @@ func (p *piping) ends() error {
 	}
 }
 
-const readyLine = `{"ready": true, "keyboard": true, "pad": "dpad"}` + "\n"
+const readyLine = `{"ready": true, "keyboard": true, "pad": "dpad", "hold_keys": ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "HOME", "BACK"]}` + "\n"
 
 func TestPipe(t *testing.T) {
 	sim, d := aTV(t, nil)
@@ -267,7 +275,7 @@ func TestPipeEnds(t *testing.T) {
 	p.send("del 1000000000")
 	eventually(t, "a few", func() bool { return len(pressed(sim)) > 2 })
 	sim.Close()
-	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed")
+	says(t, p.ends(), device.ErrUnreachable, "the connection to the TV closed; what you typed last wasn't sent")
 	if got := p.errs.String(); got != "" { // beam says how it ended
 		t.Errorf("said %q", got)
 	}
@@ -287,9 +295,7 @@ func TestPipeEnds(t *testing.T) {
 	defer s.Close()
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
-	r, w := io.Pipe()
-	defer w.Close()
-	if err := s.Pipe(ctx, r, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := s.Pipe(ctx, make(chan keypress.Line), io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
 	if s.ev.on != nil || s.ev.live {
@@ -521,4 +527,9 @@ func TestALinkRefusedLate(t *testing.T) {
 	if said.String() != "androidtv: the TV reported an error (it refused remote_app_link_launch_request)\n" {
 		t.Errorf("said %q", said.String())
 	}
+}
+
+// pressesTo are a terminal remote's presses, whose dropped ones are said to out.
+func pressesTo(out io.Writer) *keypress.Presses {
+	return keypress.New(func(string) { fmt.Fprintln(out, keypress.ErrLate) })
 }

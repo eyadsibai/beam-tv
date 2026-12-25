@@ -19,8 +19,10 @@ More
   screen     the TV as a wireless extra screen
   library    cast from Jellyfin or Plex
   scenes     run several commands at once
+  schedule   run recurring actions (Linux)
   web        a remote for your phone
   notify     show a message on the TV (LG)
+  agents     add Rimokon’s skill to your AI agents
   mcp        let AI apps control the TV
   logs       what Rimokon did, for bug reports
   explain    show where a command would go

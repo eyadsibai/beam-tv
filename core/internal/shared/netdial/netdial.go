@@ -44,6 +44,14 @@ type Dialer struct {
 
 // DialContext connects to addr, as net.Dialer's does.
 func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	c, err := d.dial(ctx, network, addr)
+	if limit, ok := ctx.Value(limitKey{}).(time.Duration); ok && err == nil {
+		AnsweredWithin(c, limit) // one that can't be limited is used all the same
+	}
+	return c, err
+}
+
+func (d Dialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	plain := net.Dialer{Timeout: d.Timeout, LocalAddr: d.LocalAddr, ControlContext: d.ControlContext}
 	switch network {
 	case "unix", "unixgram", "unixpacket": // these addresses are paths, even with a colon
@@ -73,7 +81,12 @@ func (d Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn
 
 // DialTLS connects to addr and does the TLS handshake, as tls.Dialer does.
 func DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
-	raw, err := Dialer{}.DialContext(ctx, network, addr)
+	return Dialer{}.DialTLS(ctx, network, addr, cfg)
+}
+
+// DialTLS is DialTLS with d's connection; d.Timeout doesn't count the handshake.
+func (d Dialer) DialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+	raw, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}

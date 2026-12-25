@@ -47,12 +47,13 @@ var (
 // can't close (#147).
 var dialApps = map[string]string{youtubeApp: "YouTube"}
 
-// dialWait is how long youtubeScreen takes at most; reattach how many seconds a running
+// dialWait is how long youtubeScreen takes at most; reattach how many polls a running
 // app launched over DIAL again has to name its screen; ytSettle how long a just-started one
 // gets to reach YouTube before it's told what to play (tests shorten them).
 var (
 	dialWait = 45 * time.Second
 	reattach = 10
+	dialTick = time.Second // one poll per second, faster in tests
 	ytSettle = 5 * time.Second
 )
 
@@ -121,84 +122,9 @@ var (
 
 // youtubeScreen starts the YouTube app if needed and returns its lounge screen id. It
 // gives up after about wait in all, the requests' own timeouts included.
-//
-// A YouTube started on the TV (its launcher, lgtv app) and then left in the background
-// says "running" over DIAL without a screen id. Launched over DIAL again it re-attaches
-// and names one; if it still doesn't within reattach seconds, it's stopped over DIAL and
-// started afresh (#148). Only one that was running before: never one this process
-// launched over DIAL moments ago, which may only be starting.
 func youtubeScreen(host string, wait time.Duration) (string, error) {
-	deadline := time.Now().Add(wait)
-	left := func() time.Duration { return time.Until(deadline) }
-	timeout := func() time.Duration { return max(500*time.Millisecond, min(5*time.Second, left())) }
-	didLaunch := false
-	launch := func() error {
-		didLaunch = true
-		if _, err := urlopen.Text(dialURL(host, "YouTube"), []byte{}, ytOrigin, timeout()); err != nil {
-			return err
-		}
-		launchedMu.Lock()
-		launched[host] = time.Now()
-		launchedMu.Unlock()
-		return nil
-	}
-	// poll is the screen id once the app runs with one; "" at until
-	poll := func(until time.Time) (string, error) {
-		for time.Now().Before(until) {
-			time.Sleep(max(0, min(time.Second, time.Until(until))))
-			st, screen, err := dialYoutubeIn(host, timeout())
-			if err != nil {
-				return "", err
-			}
-			if st == "running" && screen != "" {
-				return screen, nil
-			}
-		}
-		return "", nil
-	}
-	screen, err := func() (string, error) {
-		st, screen, err := dialYoutubeIn(host, timeout())
-		if err != nil || st == "running" && screen != "" {
-			return screen, err
-		}
-		launchedMu.Lock()
-		last, ok := launched[host]
-		launchedMu.Unlock()
-		stoppable := st == "running" && (!ok || time.Since(last) > dialWait)
-		if err := launch(); err != nil {
-			return "", err
-		}
-		until := deadline
-		if stoppable {
-			until = time.Now().Add(time.Duration(reattach) * time.Second)
-			if until.After(deadline) {
-				until = deadline
-			}
-		}
-		if screen, err = poll(until); err != nil || screen != "" || !stoppable || left() <= 0 {
-			return screen, err
-		}
-		if err := dialStop(host, "YouTube", timeout()); err != nil { // the TV answers DIAL, but won't stop it
-			return "", youtubeError{fmt.Sprintf("couldn't stop the TV's YouTube app over DIAL to start it again (%v)", err)}
-		}
-		for left() > 0 {
-			now, _, err := dialYoutubeIn(host, timeout())
-			if err != nil {
-				return "", err
-			}
-			if now != "running" {
-				break
-			}
-			time.Sleep(max(0, min(time.Second, left())))
-		}
-		if left() <= 0 {
-			return "", nil
-		}
-		if err := launch(); err != nil {
-			return "", err
-		}
-		return poll(deadline)
-	}()
+	s := &youtubeStart{host: host, deadline: time.Now().Add(wait)}
+	screen, err := s.screen()
 	var ye youtubeError
 	if errors.As(err, &ye) {
 		return "", ye
@@ -209,10 +135,116 @@ func youtubeScreen(host string, wait time.Duration) (string, error) {
 	if screen == "" {
 		return "", youtubeError{"the TV's YouTube app didn't give a screen id"}
 	}
-	if didLaunch {
+	if s.launched {
 		time.Sleep(ytSettle) // let the app reach YouTube before it's told what to play
 	}
 	return screen, nil
+}
+
+// youtubeStart is one go at having the YouTube app on host name its screen, by deadline.
+type youtubeStart struct {
+	host     string
+	deadline time.Time
+	launched bool // it launched the app, or tried to
+}
+
+func (s *youtubeStart) left() time.Duration { return time.Until(s.deadline) }
+
+// timeout is how long one request may take.
+func (s *youtubeStart) timeout() time.Duration {
+	return max(500*time.Millisecond, min(5*time.Second, s.left()))
+}
+
+// screen is the app's screen id, "" when it named none in time.
+//
+// A YouTube started on the TV (its launcher, lgtv app) and then left in the background
+// says "running" over DIAL without a screen id. Launched over DIAL again it re-attaches
+// and names one; if it still doesn't within the reattach window, it's stopped over DIAL and
+// started afresh (#148). Only one that was running before: never one this process
+// launched over DIAL moments ago, which may only be starting.
+func (s *youtubeStart) screen() (string, error) {
+	st, screen, err := dialYoutubeIn(s.host, s.timeout())
+	if err != nil || st == "running" && screen != "" {
+		return screen, err
+	}
+	launchedMu.Lock()
+	last, ok := launched[s.host]
+	launchedMu.Unlock()
+	stoppable := st == "running" && (!ok || time.Since(last) > dialWait)
+	if err := s.launch(); err != nil {
+		return "", err
+	}
+	until := s.deadline
+	if stoppable {
+		until = time.Now().Add(time.Duration(reattach) * dialTick)
+		if until.After(s.deadline) {
+			until = s.deadline
+		}
+	}
+	if screen, err = s.poll(until); err != nil || screen != "" || !stoppable || s.left() <= 0 {
+		return screen, err
+	}
+	if err := s.stop(); err != nil {
+		return "", err
+	}
+	if s.left() <= 0 {
+		return "", nil
+	}
+	if err := s.launch(); err != nil {
+		return "", err
+	}
+	return s.poll(s.deadline)
+}
+
+// launch starts the app over DIAL, or has one that runs re-attach.
+func (s *youtubeStart) launch() error {
+	s.launched = true
+	if _, err := urlopen.Text(dialURL(s.host, "YouTube"), []byte{}, ytOrigin, s.timeout()); err != nil {
+		return err
+	}
+	launchedMu.Lock()
+	launched[s.host] = time.Now()
+	launchedMu.Unlock()
+	return nil
+}
+
+// poll is the screen id once the app runs with one; "" at until.
+func (s *youtubeStart) poll(until time.Time) (string, error) {
+	for time.Now().Before(until) {
+		time.Sleep(max(0, min(dialTick, time.Until(until))))
+		st, screen, err := dialYoutubeIn(s.host, s.timeout())
+		if err != nil {
+			return "", err
+		}
+		if st == "running" && screen != "" {
+			return screen, nil
+		}
+	}
+	return "", nil
+}
+
+// stop stops the app over DIAL, and waits until it no longer runs, or the deadline.
+func (s *youtubeStart) stop() error {
+	if err := dialStop(s.host, "YouTube", s.timeout()); err != nil {
+		// The app may have exited since the last poll. Only a missing
+		// run on DELETE means it has already stopped.
+		var response urlopen.HTTPError
+		if errors.As(err, &response) && response.Code == http.StatusNotFound {
+			return nil
+		}
+		return youtubeError{fmt.Sprintf("couldn't stop the TV's YouTube app over DIAL to start it again (%v)", err)}
+	}
+	for s.left() > 0 {
+		now, _, err := dialYoutubeIn(s.host, s.timeout())
+		if err != nil {
+			return err
+		}
+		if now != "running" {
+			break
+		}
+		time.Sleep(max(0, min(dialTick, s.left())))
+	}
+	return nil
 }
 
 // ---------- playing a video, and seeing that it plays ----------
@@ -480,8 +512,9 @@ func (d *Driver) wokenUp(ctx context.Context, host string, foreground bool) bool
 var wakeWait, wakeEvery = 60 * time.Second, 2 * time.Second
 
 var errNoAnswerOff = errors.New("the TV doesn't answer; is it on?")
-var errDidntWake = errors.New("the TV didn't turn on; is Turn on via Wi-Fi on in its settings " +
-	"(General > Devices > TV Management)?")
+var errDidntWake = errors.New("the TV didn't turn on; " + wifiHint)
+
+const wifiHint = "is Turn on via Wi-Fi on in its settings (General > Devices > TV Management)?"
 
 const wakingUp = "the TV is off: turning it on"
 
@@ -526,11 +559,7 @@ func wakeForYoutube(ctx context.Context, c tvConf, host string, say func(string)
 // registration rewrites the key file), as webOS has no registration that can't prompt.
 const keyFresh = 7 * 24 * time.Hour
 
-func keyRecentlyTaken(c tvConf) bool {
-	keyfile, err := c.keyFile()
-	if err != nil {
-		return false
-	}
+func keyRecentlyTaken(keyfile string) bool {
 	st, err := os.Stat(keyfile)
 	return err == nil && time.Since(st.ModTime()) < keyFresh
 }
@@ -546,13 +575,21 @@ func peekForeground(ctx context.Context, c tvConf, host string, wait time.Durati
 // peekForeground does: "" for each it doesn't say. A power state it said before the wait
 // ran out is kept, as the Python lgtv did.
 func peekTV(ctx context.Context, c tvConf, host, port string, wait time.Duration, power, app bool) (string, string) {
-	if ctx.Err() != nil || !keyRecentlyTaken(c) {
+	if ctx.Err() != nil {
+		return "", ""
+	}
+	keyfile, err := c.keyFile()
+	if err != nil || !keyRecentlyTaken(keyfile) {
 		return "", ""
 	}
 	return peekOn(ctx, &TV{conf: c, host: host, port: port, say: io.Discard}, wait, power, app)
 }
 
 func peekOn(ctx context.Context, tv *TV, wait time.Duration, power, app bool) (string, string) {
+	return peekWithRegistration(ctx, tv, wait, power, app, func() error { return tv.register(true) })
+}
+
+func peekWithRegistration(ctx context.Context, tv *TV, wait time.Duration, power, app bool, register func() error) (string, string) {
 	type answer struct{ power, app string }
 	result := make(chan answer, 1)
 	var mu sync.Mutex
@@ -571,7 +608,7 @@ func peekOn(ctx context.Context, tv *TV, wait time.Duration, power, app bool) (s
 		stopOnCancel := context.AfterFunc(ctx, tv.ws.Abort)
 		defer stopOnCancel()
 		var a answer
-		if ctx.Err() == nil && !time.Now().After(deadline) && tv.register(true) == nil && !time.Now().After(deadline) {
+		if ctx.Err() == nil && !time.Now().After(deadline) && register() == nil && !time.Now().After(deadline) {
 			if power {
 				if p, err := tv.call("ssap://com.webos.service.tvpower/power/getPowerState", nil); err == nil && py.Truthy(p.Get("state")) {
 					a.power = py.Str(p.Get("state"))

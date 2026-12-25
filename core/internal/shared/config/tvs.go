@@ -37,7 +37,7 @@ func ParseTV(value string) *Dict {
 func FormatTV(tv *Dict) string {
 	kind := tv.Value("kind")
 	if kind == "" {
-		kind = "lg"
+		kind = DefaultKind
 	}
 	fields := []string{kind, tv.Value("host")}
 	for _, k := range tv.Keys() {
@@ -54,7 +54,24 @@ func FormatTV(tv *Dict) string {
 	return strings.Join(out, " ")
 }
 
-// TVs are the TVs set up, by name, each with "name" first.
+// formatLearned is FormatTV for the learned file. A TV whose kind nobody has given says none there either:
+// its address is a field then, as the first plain word is the kind.
+func formatLearned(tv *Dict) string {
+	if tv.Value("kind") != "" && !tv.kindTaken {
+		return FormatTV(tv)
+	}
+	var out []string
+	for _, k := range tv.Keys() {
+		if k != "kind" && k != "name" && tv.Value(k) != "" {
+			out = append(out, k+"="+tv.Value(k))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// TVs are the TVs set up, by name, each with "name" first. One with an address and no kind, as
+// only a file written by hand has, is an LG at that address (KindTaken). One with neither stays
+// without a kind: like no TV at all, it's the LG that's found.
 func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 	tvs = map[string]*Dict{}
 	for _, k := range s.Keys() {
@@ -63,6 +80,10 @@ func TVs(s *Dict) (names []string, tvs map[string]*Dict) {
 			tv := NewDict()
 			tv.Set("name", name)
 			tv.Update(s.Record(k))
+			if tv.Value("kind") == "" && tv.Value("host") != "" {
+				tv.Set("kind", DefaultKind)
+				tv.kindTaken = true
+			}
 			names = append(names, name)
 			tvs[name] = tv
 		}
@@ -77,7 +98,7 @@ func ParseSpeaker(value string) *Dict {
 	if len(words) == 1 && !strings.Contains(words[0], "=") {
 		if _, ok := SpeakerKinds[py.Lower(words[0])]; !ok {
 			out := NewDict()
-			out.Set("kind", "sonos")
+			out.Set("kind", DefaultSpeakerKind)
 			out.Set("host", words[0])
 			return out
 		}
@@ -336,7 +357,7 @@ func ResolveSpeaker(want string, tv *Dict, s *Dict, onlyIfOne bool) (*Dict, erro
 				}
 			}
 			if kind == "" {
-				kind = "sonos"
+				kind = DefaultSpeakerKind
 			}
 			d := NewDict()
 			d.Set("name", "")

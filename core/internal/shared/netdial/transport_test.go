@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/netdial"
+	"github.com/eyadsibai/rimokon/core/internal/sim/simtest"
 )
 
 // A name's second address is tried in time when the first never answers, through a real
@@ -18,11 +19,11 @@ import (
 // whose only limit is the request's, and one with a Dialer's own Timeout, as the others have.
 func TestSecondAddress(t *testing.T) {
 	netdial.UseDNS(t, &netdial.DNS{})
-	_, port, _ := net.SplitHostPort(netdial.Hanging(t)) // 127.0.0.1's
-	l, err := net.Listen("tcp4", "127.0.0.2:"+port)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var port string
+	l := simtest.SamePort(t, "127.0.0.2", func() string {
+		_, port, _ = net.SplitHostPort(netdial.Hanging(t)) // 127.0.0.1's
+		return port
+	})
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "7") }))
 	s.Listener.Close()
 	s.Listener = l
@@ -33,7 +34,7 @@ func TestSecondAddress(t *testing.T) {
 	const limit = 2 * time.Second
 	for name, tr := range map[string]func(context.Context) *http.Transport{
 		"a speaker's": func(ctx context.Context) *http.Transport {
-			return speakerutil.Transport(ctx, netdial.Dialer{}.DialContext, &speakerutil.FirstLine{})
+			return speaker.Transport(ctx, netdial.Dialer{}.DialContext, &speaker.FirstLine{})
 		},
 		"its own": func(context.Context) *http.Transport {
 			return &http.Transport{DialContext: netdial.Dialer{Timeout: limit}.DialContext, DisableKeepAlives: true}

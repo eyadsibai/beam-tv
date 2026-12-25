@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const (
@@ -604,4 +605,89 @@ func TestStopStartsNothing(t *testing.T) {
 	h.upgrade()
 	h.ok("nothing is playing\n", "stop")
 	none("an upgrade and stop")
+}
+
+// An old service that's ending by itself hangs up on hello without a word, and by the time it's looked
+// at its lock and its socket are gone. It can play nothing, so an add goes to a new one (#799).
+func TestAddAsAnOldServiceEnds(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	if err := os.MkdirAll(h.run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("unix", socketIn(h.run))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		first, err := l.Accept()
+		if err != nil {
+			return
+		}
+		first.Read(make([]byte, 4096))
+		l.Close() // nothing of it is left as it hangs up; nobody has its lock
+		first.Close()
+	}()
+	var said bytes.Buffer
+	c := h.client(&said)
+	var service *exec.Cmd
+	c.start = func(*os.File) *exec.Cmd {
+		service = h.command("daemon")
+		service.Env = append(service.Environ(), pair.NoAsking) // as when rimokon web starts it
+		return service
+	}
+	answer, err := c.send("add", []any{h.path("a.mp4")}, nil, nil)
+	if err != nil || answer.Get("ok") != true || said.Len() > 0 {
+		t.Fatalf("add: %v, %v; it said %q", answer, err, said.String())
+	}
+	if queue, _ := py.AsObject(answer.Get("state")).Get("queue").([]any); len(queue) != 1 {
+		t.Errorf("the queue has %d videos, want the one added", len(queue))
+	}
+	if slices.Contains(service.Env, pair.NoAsking) { // it stays, for what people type too
+		t.Error("the service would never have a TV ask whether to pair")
+	}
+}
+
+// One that says nothing and stays may be playing for all anybody knows: an add is refused, and it isn't
+// told to end. With no lock held, that takes no 8 s to say.
+func TestAddToASilentServiceThatStays(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	f := h.fake(func(string) string { return "" })
+	c := h.client(io.Discard)
+	c.heldWait = time.Hour
+	started := false
+	c.start = func(*os.File) *exec.Cmd { started = true; return exec.Command("true") }
+	_, err := c.send("add", []any{addedVideo}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "can't confirm what the previous background service is playing; nothing was added") || started {
+		t.Errorf("add: %v; started one: %t", err, started)
+	}
+	if got := requested(f); len(got) != 0 {
+		t.Errorf("it was told %q", got)
+	}
+}
+
+// macOS may not say which process a service was that has hung up already. Once another client has put a
+// new one in its place, which answers, the silent one has gone (#799).
+func TestASilentServiceThatAnotherHasReplaced(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	h.ok("", "resync")
+	pid := h.pid()
+	c := h.client(io.Discard)
+	c.heldWait = time.Hour
+	went := make(chan bool, 1)
+	go func() { went <- c.hasLeft(&other{silent: true}) }()
+	select {
+	case left := <-went:
+		if !left {
+			t.Error("it's still there, it says")
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("it waits on for the new one to go")
+	}
+	if h.pid() != pid {
+		t.Error("the new one was stopped")
+	}
 }

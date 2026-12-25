@@ -17,15 +17,18 @@ import (
 
 const tries = 3
 
+// ToPair is what Setup.Screen is told to turn the screen on for a TV that isn't paired yet.
+const ToPair = "pair"
+
 // Pair pairs Moonlight on the TV with Sunshine: Beam opens Moonlight, the user types the PIN
 // the TV shows, and Beam gives it to Sunshine. It says what went wrong, but for an error.
 func (s *Setup) Pair(ctx context.Context) (paired bool, err error) {
 	s.conf = sunshineConf(s.Sunshine)
 	a := &api{port: s.webPort(), cert: s.confFile("cert", "credentials/cacert.pem")}
-	s.say("opening Moonlight on the TV (rimokon screen on)...")
-	if !s.Screen(ctx, "on") {
+	s.say("opening Moonlight on the TV (" + s.cmd("screen on") + ")...")
+	if !s.Screen(ctx, ToPair) {
 		if ctx.Err() == nil {
-			s.say("rimokon screen pair: rimokon screen on didn't start; see what it said above")
+			s.say("rimokon screen pair: " + s.cmd("screen on") + " didn't start; see what it said above")
 		}
 		return false, ctx.Err()
 	}
@@ -61,14 +64,14 @@ func (s *Setup) Pair(ctx context.Context) (paired bool, err error) {
 			return false, err
 		case done:
 			s.say("paired: Sunshine knows the TV as "+name+". On the TV, pick Desktop to start;",
-				"from now on, rimokon screen on opens Moonlight straight into the stream.")
+				"from now on, "+s.cmd("screen on")+" opens Moonlight straight into the stream.")
 			return true, nil
 		case i < tries-1:
 			s.say("Sunshine didn't take it: the PIN was wrong, or Moonlight stopped waiting. " +
 				"In Moonlight on the TV, pick this computer again for a new PIN.")
 		}
 	}
-	s.say("not paired; run rimokon screen pair to try again")
+	s.say("not paired; run " + s.cmd("screen pair") + " to try again")
 	return false, nil
 }
 
@@ -121,7 +124,7 @@ func (s *Setup) login(ctx context.Context, a *api) error {
 			s.say("Sunshine turned those down; try again")
 		}
 	}
-	return failf("%v. Forgot them? Stop Sunshine (rimokon screen off), then: sunshine --creds <username> <password>", errBadLogin)
+	return failf("%v. Forgot them? Stop Sunshine (%s), then: sunshine --creds <username> <password>", errBadLogin, s.cmd("screen off"))
 }
 
 func (s *Setup) makeLogin(ctx context.Context, a *api) error {
@@ -130,7 +133,7 @@ func (s *Setup) makeLogin(ctx context.Context, a *api) error {
 	if yes, err := s.yes(ctx, "make one now?"); err != nil {
 		return err
 	} else if !yes {
-		return failf("%v: open https://localhost:47990 to make one, then: rimokon screen pair", errNoLogin)
+		return failf("%v: open https://localhost:47990 to make one, then: %s", errNoLogin, s.cmd("screen pair"))
 	}
 	def := userName()
 	name, err := s.ask(ctx, "  username ["+def+"]: ")

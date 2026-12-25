@@ -37,7 +37,10 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("androidtv", New) }
+func init() {
+	device.Register("androidtv", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true,
+		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField})
+}
 
 // clientName is the name this machine pairs under, in its certificate and on the TV.
 const clientName = "Beam"
@@ -73,6 +76,7 @@ type Driver struct {
 	fields map[string]string // its line's k=v fields
 	stderr io.Writer         // where what the TV reported goes (Prompter); nil: nowhere
 	dbg    *adbTV            // the TV over adb, once it has answered (adbDevice)
+	at     spot
 }
 
 // New is the driver for an Android TV as set up.
@@ -92,7 +96,7 @@ func (d *Driver) Info() device.Info { return d.info }
 func (d *Driver) PromptTo(w io.Writer) { d.stderr = w }
 
 // override is ANDROIDTV_HOST: an Android TV given by address, for this command.
-func override() string { return os.Getenv("ANDROIDTV_HOST") }
+func override() string { return config.OtherAddress("androidtv") }
 
 // elsewhere says whether ANDROIDTV_HOST points at another TV than the one set up.
 func (d *Driver) elsewhere() bool { return override() != "" && override() != d.host }
@@ -111,10 +115,10 @@ func (d *Driver) address() (string, error) {
 var portRe = regexp.MustCompile(`^[0-9]{1,5}$`)
 
 // ports are the remote's and the pairing's ports for the TV at h: 6466 and 6467, unless
-// the TV set up at h has api_port= and pair_port= on its line (an empty one is unset).
+// the TV set up at h, or found there, has api_port= and pair_port= on its line (an empty one is unset).
 func (d *Driver) ports(h string) (api, pair int, err error) {
 	api, pair = apiPort, pairPort
-	if d.host != h {
+	if now, _ := d.now(); h != d.host && (h != now || override() != "") {
 		return api, pair, nil
 	}
 	for _, p := range []struct {
@@ -137,18 +141,6 @@ func (d *Driver) ports(h string) (api, pair int, err error) {
 // The client's identity: one for every Android TV.
 func certFile() string { return config.SecretFile("androidtv-cert.pem") }
 func keyFile() string  { return config.SecretFile("androidtv-key.pem") }
-
-// HasIdentityFiles reports whether the two regular identity files exist. It
-// does not read the private key or verify that the TV still knows this remote.
-func HasIdentityFiles() bool {
-	for _, path := range []string{certFile(), keyFile()} {
-		st, err := os.Stat(path)
-		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
-			return false
-		}
-	}
-	return true
-}
 
 // tighten makes the keys folder and the identity's files this user's alone, when they
 // were left readable by others (made by hand, or by an old version).
@@ -230,25 +222,36 @@ func (d *Driver) Connect(ctx context.Context, _ device.PairMode) (device.Session
 	return d.open(ctx)
 }
 
-// ConnectForStatus is Connect for beam status (device.StatusConnector), within statusConnectWait.
+// ConnectForStatus is Connect for beam status (device.StatusConnector), within statusConnectWait. It's
+// asked every few seconds, so it never looks for the TV elsewhere.
 func (d *Driver) ConnectForStatus(ctx context.Context) (device.Session, error) {
-	return d.openIn(ctx, statusConnectWait)
-}
-
-// open connects to the TV, within connectWait.
-func (d *Driver) open(ctx context.Context) (*session, error) { return d.openIn(ctx, connectWait) }
-
-// openIn connects to the TV, as androidtv's TV(): the address, the certificate, the ports;
-// then the connection, within wait; then the device check; then a moment's pause.
-func (d *Driver) openIn(ctx context.Context, wait time.Duration) (*session, error) {
-	h, err := d.address()
+	h, err := d.now()
 	if err != nil {
 		return nil, err
 	}
-	return d.openAt(ctx, h, wait)
+	return d.openAt(ctx, h, statusConnectWait)
+}
+
+// open connects to the TV, within connectWait, wherever it is now (find).
+func (d *Driver) open(ctx context.Context) (s *session, err error) {
+	err = d.find(ctx, func(h string, wait time.Duration) (err error) {
+		s, err = d.openTo(ctx, h, h, connectWait, wait)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*session, error) {
+	return d.openTo(ctx, h, h, wait, 0)
+}
+
+// openTo connects to the TV at h, as androidtv's TV(): the certificate, the ports; then the connection
+// within wait, and which TV it is; then a moment's pause. addr is where to connect: h, or the address
+// a session found for that name. The TV has dialWait to take the connection (0: wait).
+func (d *Driver) openTo(ctx context.Context, h, addr string, wait, dialWait time.Duration) (*session, error) {
 	tighten()
 	c, err := d.client()
 	if err != nil {
@@ -258,14 +261,17 @@ func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*ses
 	if err != nil {
 		return nil, err
 	}
-	s := &session{d: d, host: h, audioSettings: &device.AudioPolicySettings{}}
-	s.audioSettings.Prime()
+	s := &session{d: d, host: h, audioSettings: device.KeptAudioSettings()}
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: connecting", h)
-	r, err := c.Connect(cctx, net.JoinHostPort(h, strconv.Itoa(api)), s.event)
+	c.DialWait, c.Check = dialWait, func(p remotev2.Peer) error { return d.theTV(h, p) }
+	r, err := c.Connect(cctx, net.JoinHostPort(addr, strconv.Itoa(api)), s.event)
 	if err != nil { // (the error is the network's or TLS's own words: nothing of the user's)
 		rimokonlog.LogSafe("beam-core", "DEBUG", "androidtv: the connection failed", err.Error())
+	}
+	if other := (anotherTV{}); errors.As(err, &other) {
+		return nil, other
 	}
 	if errors.Is(err, remotev2.ErrNotPaired) {
 		return nil, device.Wrap(device.ErrNotPaired, "the TV doesn't know this machine any more; pair again: "+d.beam("pair"), err)
@@ -277,31 +283,12 @@ func (d *Driver) openAt(ctx context.Context, h string, wait time.Duration) (*ses
 		return nil, unreachable(h, why(h, api, err), err)
 	}
 	s.r = r
-	if err := d.sameDevice(h, r); err != nil {
-		r.Close()
-		return nil, err
-	}
+	d.learn(ctx, h, r.Peer().Key)
+	d.at.mu.Lock()
+	d.at.met = true
+	d.at.mu.Unlock()
 	sleep(ctx, startPause)
 	return s, nil
-}
-
-// sameDevice refuses a connection where another device answers at the TV's address: the
-// MAC address in its certificate isn't the one saved at pairing. It can only refuse:
-// with no MAC saved for the TV at h, or none in the certificate, it lets it be. It may be
-// the right TV all the same: androidtv pair <ip> could save one TV's MAC on another's line.
-// That looks no different from two TVs that swapped addresses, so whoever runs it decides.
-func (d *Driver) sameDevice(h string, r *remotev2.Remote) error {
-	if h != d.host {
-		return nil
-	}
-	saved := config.NormMAC(d.fields["mac"])
-	_, mac := r.Peer()
-	got := config.NormMAC(mac)
-	if saved == "" || got == "" || saved == got {
-		return nil
-	}
-	return device.Errorf(device.ErrNotPaired, fmt.Sprintf("a different device answers at %s than the one saved for %s. "+
-		"If it's the right TV, pair it again with: %s", h, or(d.info.Name, "this TV"), d.beam("pair")))
 }
 
 // sleep waits d, or until ctx ends.
@@ -315,9 +302,10 @@ func sleep(ctx context.Context, d time.Duration) {
 }
 
 // remember saves the TV's address, as status did, unless ANDROIDTV_HOST is in use: that
-// one command is about another TV, which mustn't replace or add to the one set up.
+// one command is about another TV, which mustn't replace or add to the one set up. Where the TV was
+// found is saved already (find).
 func (d *Driver) remember(h string) {
-	if override() != "" {
+	if override() != "" || d.followed(h) {
 		return
 	}
 	if err := config.SaveTVConf("androidtv", h, ""); err != nil && !rimokonlog.NotSaved("androidtv", err) {

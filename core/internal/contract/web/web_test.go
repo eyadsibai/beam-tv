@@ -92,11 +92,15 @@ func standIn(args []string) int {
 		in := bufio.NewReader(os.Stdin)
 		for {
 			line, err := in.ReadString('\n')
-			if line != "" {
+			if front, rest, ok := strings.Cut(line, " "); ok { // @7:850 key UP
+				line = rest
 				note(call{Pipe: line})
 				if stop, err := os.ReadFile(filepath.Join(dir, "pipe-breaks-at")); err == nil && line == string(stop) {
 					return 1
 				}
+				id, _, _ := strings.Cut(front[1:], ":")
+				_, silent := os.Stat(filepath.Join(dir, "pipe-not-sent"))
+				fmt.Printf("{\"id\": %s, \"sent\": %t}\n", id, silent != nil)
 			}
 			if err != nil {
 				break
@@ -159,7 +163,7 @@ var buttons = []object{{"id": "netflix", "label": "Netflix"}, {"id": "amazon", "
 
 func defaultAnswers() map[string]any {
 	return map[string]any{
-		"beam status --json": object{"tv": object{"id": "living", "backend": "lg", "on": true}, "tvs": []any{}, "scenes": []any{}},
+		"beam status --json --remote-controls": object{"tv": object{"id": "living", "backend": "lg", "on": true}, "tvs": []any{}, "scenes": []any{}},
 		"beam tvs --json": []object{
 			{"name": "living", "kind": "lg", "host": "127.0.0.20", "current": true},
 			{"name": "bedroom", "kind": "lg", "host": "127.0.0.30", "current": false},
@@ -389,20 +393,12 @@ func (w *remote) scene(names ...string) {
 	}
 }
 
-func freeAddress(t *testing.T, host string) string {
-	t.Helper()
-	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
-	must(t, err)
-	address := l.Addr().String()
-	must(t, l.Close())
-	return address
-}
-
 type startWeb struct {
-	host, address string
-	stub, link    bool
-	oneWord       bool // --host=HOST and --port=PORT
-	before, env   []string
+	host        string
+	inConfig    bool // the port, and not on the command line
+	stub, link  bool
+	oneWord     bool // --host=HOST and --port=PORT
+	before, env []string
 }
 
 func (w *remote) start(opts startWeb) {
@@ -411,30 +407,40 @@ func (w *remote) start(opts startWeb) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	w.address = opts.address
-	if w.address == "" {
-		w.address = freeAddress(w.t, host)
-	}
-	_, port, err := net.SplitHostPort(w.address)
-	must(w.t, err)
-	args := append(slices.Clone(opts.before), "web", "--host", host)
-	if opts.oneWord {
-		args = append(slices.Clone(opts.before), "web", "--host="+host)
-	}
-	if opts.address == "" && opts.oneWord {
-		args = append(args, "--port="+port)
-	} else if opts.address == "" {
-		args = append(args, "--port", port)
-	}
 	home := w.Home.With(opts.env...)
-	if opts.link {
-		// The caller used PATH's symlink, as when a package moves the install.
-		w.proc = home.Script("exec beam " + strings.Join(args, " "))
-	} else {
-		w.proc = home.Start(args...)
+	w.proc, w.address = home.WebOnFreePort(host, func(port string) *contract.Process {
+		args := append(slices.Clone(opts.before), "web", "--host", host)
+		if opts.oneWord {
+			args = append(slices.Clone(opts.before), "web", "--host="+host)
+		}
+		switch {
+		case opts.inConfig:
+			w.File("config/beam/config.toml", config+"[web]\nport = "+port+"\n", 0o600)
+		case opts.oneWord:
+			args = append(args, "--port="+port)
+		default:
+			args = append(args, "--port", port)
+		}
+		var p *contract.Process
+		if opts.link {
+			// The caller used PATH's symlink, as when a package moves the install.
+			p = home.Script("exec beam " + strings.Join(args, " "))
+		} else {
+			p = home.Start(args...)
+		}
+		p.CloseInput()
+		return p
+	})
+	w.comesUp()
+	if opts.stub {
+		w.standIn()
 	}
+}
+
+// comesUp waits for w.proc to answer at w.address, and keeps its token.
+func (w *remote) comesUp() {
+	w.t.Helper()
 	p := w.proc
-	p.CloseInput()
 	w.t.Cleanup(func() {
 		if !p.Ended() {
 			p.Signal(syscall.SIGTERM)
@@ -454,9 +460,6 @@ func (w *remote) start(opts startWeb) {
 		return r.StatusCode == 200
 	})
 	w.rememberToken()
-	if opts.stub {
-		w.standIn()
-	}
 }
 
 func (w *remote) rememberToken() {

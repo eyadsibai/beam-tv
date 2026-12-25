@@ -12,13 +12,14 @@ Rimokon comes with a remote app for Linux: a floating **remote** (touchpad, butt
 | `rimokon cast --window` | Opens the caster (so does `rimokon gui`) |
 | `rimokon remote --window --toggle` | Opens the remote, or closes it when it's open |
 | `rimokon -t bedroom remote --window` | Opens it for another TV (so does `rimokon bedroom remote --window`). A remote that's already open asks first |
-| `rimokon remote --window --check` | Says whether it can open here, and if not, why |
+| `rimokon -s kitchen remote --window` | Opens it for a speaker: its volume, mute and, on a Sonos, Play and Pause. A remote that's already open asks first |
+| `rimokon remote --window --check` | Says whether the app and Quickshell are here, and if not, what to do. It doesn't look for the Qt modules that Debian and Ubuntu need too |
 
-The app needs [Quickshell](https://quickshell.org) (the `qs` command): it runs on Arch (`pacman -S quickshell`), on Omarchy (which has it already), with Nix, and anywhere else Quickshell is installed. The AUR, Nix and Homebrew (on Linux) packages ship the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. A remote for Ubuntu, Debian and Fedora is planned separately ([#162](https://github.com/eyadsibai/rimokon/issues/162)); there, `rimokon web` (the remote in a phone's browser) and `rimokon remote` in a terminal work today.
+The app needs [Quickshell](https://quickshell.org) (the `qs` command): Omarchy has it already, on Arch it's `pacman -S quickshell`, and [here's how to get it on Ubuntu, Debian and Fedora](install.md#ubuntu-debian-fedora). Every Linux package of Rimokon has the app in `share/rimokon/apps/linux`, without Quickshell itself; a source checkout runs it from `apps/linux`. Where there's no Quickshell, `rimokon web` (the remote in a browser) and `rimokon remote` in a terminal work too. An app that doesn't need Quickshell is planned ([#162](https://github.com/eyadsibai/rimokon/issues/162)).
 
-The windows use icon glyphs from a Nerd Font. Omarchy includes one. On other desktops, installing a Nerd Font (for example, `ttf-jetbrains-mono-nerd` on Arch) lets fontconfig find the icons; it is optional for the app.
+The windows use icon glyphs from a Nerd Font. Omarchy includes one. On other desktops, install one too (for example, `ttf-jetbrains-mono-nerd` on Arch), or you'll see empty boxes in place of the icons.
 
-Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Rimokon's own look. The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time, and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
+Inside Omarchy the windows follow the current theme (its colours, type, corners and controls), so they look like the rest of the desktop; elsewhere they have Rimokon's own colours: light or dark as GNOME or KDE is set, and dark on a desktop that doesn't tell Qt which (Sway, for example). The D-pad and the keys are round, and keys that belong together sit in one pill, everywhere. One copy of the app runs at a time, and the app quits when its last window closes. On a Mac, `--window` points to the Mac app instead.
 
 The app controls one TV: the one the command named, else the default (`rimokon use`), and its windows are headed with that TV's name. It stays on that TV when the default changes later. Asking for a window shows it in the running copy. With `--toggle`, an already open window closes even if you name another TV. Asking to open for another TV doesn't move the app at once: with the remote on the den TV, `rimokon -t bedroom remote --window` shows the remote asking *Switch Remote from den to bedroom?*, and it stays on den until you accept. A window that opens for the question connects to no TV and wakes none until it is answered. Accepting closes the den connection, lets go of anything still held there (pointer mode, a press on the touchpad, a volume not yet sent goes to den), and takes keys again once bedroom answers. `rimokon` says which happened: `the remote is controlling bedroom`, or `the remote asks whether to switch from den to bedroom; it stays on den until you accept`. A copy of the app from an older Rimokon can't be told which TV to use, so `rimokon` says so and exits with an error instead of showing it on the wrong TV; close its windows and run the command again.
 
@@ -30,13 +31,17 @@ If an LG TV drops the connection used for buttons and the touchpad, the remote r
 
 On an Android TV, which has no pointer, the remote's touchpad moves the focus instead: swipe for arrow keys, click for OK, scroll a row at a time ([more](using-beam.md#the-touchpad-on-an-android-tv)). With the TV's [network debugging](using-beam.md#android-tv-network-debugging-adb) on, the screenshot and live-view buttons work too, the panel names what's playing, and the remote shows its title and position.
 
+Hold an arrow, with the mouse or on the keyboard, to move through a list: it goes once when you press it and repeats after 400 ms. The TV's volume buttons repeat too, in single steps, so each stays within your [volume limits](configuration.md#volume-limits). On Android TV, holding an arrow, OK, Home or Back is a real long press on the TV ([more](using-beam.md#holding-a-remote-key)). Let go of the key or drag off the button to stop. A hold also ends when the window loses focus or closes, when the connection drops, when the Remote changes to another TV, and when you go to the text box. A key held for 30 seconds is let go.
+
 ## On the Omarchy bar
 
 On [Omarchy](https://omarchy.org) (4.6 or newer), the `eyad.rimokon` plugin puts the TV on the bar: a widget with its panel (power, volume, the TV picker, the TV as a screen, the sleep timer), whose **Remote** opens the remote app above, plus a **TV** submenu in the Omarchy menu.
 
 The panel is headed with the name of the TV it controls. Picking another TV in it changes only what the panel controls, and the TV its **Remote** and caster open on (a running remote asks before switching, as above); every action goes to the TV it was started for, a volume change still being sent included. If a room is removed, an action already accepted for it fails instead of matching a similarly named room. **Make default** under the picker makes the picked TV the one `rimokon` and new windows start on (`rimokon use`). A title set in the widget's settings shows under the TV's name, as a note.
 
-With only speakers set up, the panel controls the first configured speaker's volume and mute. TV power, remote and screen controls are unavailable until a TV is set up or an explicit TV host answers. While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
+With more than one TV or speaker set up, the panel and the Remote have a button for each. A speaker's button gives you that speaker on its own: its volume, mute and, on a Sonos, Play and Pause. The TV's controls are hidden meanwhile, and the default TV and its linked speaker stay as they are. In the panel, **Remote** then opens the Remote on that speaker. An open Remote asks before it changes to another TV or speaker, and the caster stays on its TV. With only speakers set up, both start on the first one. On a speaker the Remote's window is only as tall as its controls, and it has a TV's height again when you go back to one. A tiled window, or one you made taller, keeps its height, with the speaker's controls in the middle. If a speaker is taken out of your settings, its controls stay off until you pick another speaker or TV: nothing goes to another speaker in its place.
+
+While the Remote is open on LG, the TV’s own volume and mute reach the panel immediately for that same TV; a linked speaker’s level still comes from the speaker.
 
 If the remote loses its connection while typing, it keeps the draft in the text box and pauses live typing. Check and clear the search field on the TV, copy any text you want to keep, and click **Start fresh** after the remote reconnects. Typing resumes from an empty box. Text typed before the remote first connects is not lost: it waits in the box and is typed on the TV once the connection is ready.
 
@@ -68,11 +73,11 @@ omarchy plugin enable eyad.rimokon
 
 Upgrading the older widget? After updating Rimokon, run `rimokon --widget-migrate`. The migration preserves its place and settings, including when the new widget was already added in its default position. If both widgets have custom settings or positions, disable the one you do not want before running the migration. Its `omarchy-shell eyad.beam` shortcuts remain accepted by the new plugin.
 
-The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom.
+The widget is a single icon, so it fits a vertical bar (at the left or right) as well as one at the top or bottom. Click it for the panel, right-click it to ask the TV again. Scroll over it to change the volume, 2 for each notch, and middle-click it to mute: on the speaker picked in the panel, else the linked speaker, else the TV, as the panel's slider does. Several notches at once are sent as one change, within your [volume limits](configuration.md#volume-limits). While the TV is off or the speaker doesn't answer, scrolling and middle-clicking do nothing.
 
 While a [sleep timer](using-beam.md#a-sleep-timer) runs (`rimokon tv off --in 45m`), the panel says when the TV turns off, *Off in 32 min*, with a button to cancel it, and the widget's tooltip says so too.
 
-Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `rimokon setup` for you. Opening the standalone Remote with no TV configured shows the setup command. If you have only a speaker, its volume controls still work and you can add a TV with `rimokon setup`.
+Until a TV is set up, the widget's panel offers **Set up your TV**, which runs `rimokon setup` for you. Opening the standalone Remote with nothing set up shows the setup command. If you have only a speaker, the panel and the Remote control it, and you can add a TV with `rimokon setup`.
 
 ### <a name="keys-the-menu-and-the-media-keys"></a>Keys and the menu
 
@@ -91,7 +96,7 @@ Anything the widget does can be bound the same way, with `omarchy-shell eyad.rim
 | `remote` / `caster` | Open (or close) the remote / open the caster window (both run `rimokon ... --window`) |
 | `toggle` / `open` / `close` | The bar panel |
 | `togglePower` | TV on or off |
-| `volumeUp` / `volumeDown` / `toggleMute` | The linked speaker's volume: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
+| `volumeUp` / `volumeDown` / `toggleMute` | The volume of the speaker picked in the panel, else the linked speaker's: Sonos, HEOS or MusicCast (the TV's when no speaker is linked) |
 | `toggleScreen` / `mirrorScreen` / `extendScreen` / `toggleHeadless` | The TV as a wireless screen |
 | `scene <name>` | Run a scene |
 | `setup` | Run `rimokon setup` in a terminal |
@@ -107,6 +112,8 @@ The widget also puts the TV in your [media keys](using-beam.md#media-keys).
 The bar widget, remote and caster follow the language picked under *Setup > Region > Language* on Omarchy, and the desktop's language (`LANGUAGE`, `LANG`) elsewhere. They are translated into **English** and **Arabic** (right-to-left, with the touchpad, arrows and seek bars kept the way the TV sees them). Adding a language is a file in each: copy the remote app's [`i18n/en.json`](../apps/linux/i18n/en.json) and the widget's [`i18n/en.json`](../.config/omarchy/plugins/eyad.rimokon/i18n/en.json) to `i18n/<code>.json` beside them (codes as in Omarchy, e.g. `de`, `pt-BR`), translate the values, keep every `%1`, and run the tests; anything missing falls back to English.
 
 ## On a Mac: the menu-bar app
+
+Hold an arrow in the Remote with the mouse or keyboard to move through a list. On a TV without native holds, pressing an arrow sends one step immediately and starts repeating after 400 ms. On Android TV you can also hold OK, Home and Back for the TV's long-press action. Release the key or drag off the button to stop. Leaving the window, switching outputs or typing in the text box cancels a hold. The TV volume buttons repeat in individual steps so each change respects your volume limits.
 
 **Rimokon for macOS** is a native menu-bar app over the same commands. The menu bar has the TV's power, volume, scenes and a TV picker, and while a [sleep timer](using-beam.md#a-sleep-timer) runs, *Off in 32 min — Cancel*; from it open the same **Remote** (round D-pad, touchpad, typing, YouTube search, the same keys, the same [app buttons](using-beam.md#app-buttons-your-favourites)) and **Cast** (your videos with thumbnails, or a Jellyfin or Plex library's, now playing, the queue) windows.
 

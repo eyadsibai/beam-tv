@@ -9,8 +9,10 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/schedule"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/sleeptimer"
 )
@@ -68,7 +70,7 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 	case kind == "chromecast":
 		return b.die(name + " is a Google Cast device, which rimokon can't turn off")
 	case !device.Has(kind):
-		return b.die(fmt.Sprintf("TV '%s' has an unknown kind '%s' (lg, samsung, androidtv, chromecast, dlna or cec)", name, kind))
+		return b.die(fmt.Sprintf("TV '%s' has an unknown kind '%s' (%s)", name, kind, config.OneOf(config.OwnKinds)))
 	}
 	secs, err := sleeptimer.Parse(length)
 	if err != nil {
@@ -90,6 +92,8 @@ func (b *beam) sleepOf(ctx context.Context, tv *config.Dict, args []string) int 
 func (b *beam) sleepHidden(ctx context.Context, args []string) int {
 	b.logAs = "-"
 	switch {
+	case len(args) == 1 && args[0] == schedule.WorkerVerb:
+		return b.scheduleWorker(ctx)
 	case len(args) == 3 && args[0] == "fire":
 		return sleeptimer.Fire(ctx, args[1], args[2], os.Stderr)
 	case len(args) == 3 && args[0] == "wait":
@@ -218,7 +222,7 @@ func (b *beam) sleepOff(ctx context.Context, name, token string) int {
 	if err != nil {
 		return b.die(err.Error())
 	}
-	b.settings = s
+	b.settings, b.byItself = s, true
 	c := &command{beam: b, drv: drv, tv: name, kind: cfg.Kind, timer: true}
-	return c.dispatch(ctx, opOff, nil, tv, "off", true)
+	return c.dispatch(pair.ByItself(ctx), opOff, nil, tv, "off", true)
 }

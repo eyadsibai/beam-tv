@@ -1,21 +1,22 @@
 // Package dlnatv is the driver for a TV set up for casting only (kind dlna: any DLNA/UPnP
-// renderer), over internal/dlna. It's a port of the bash beam's function for it (dlna_tv),
+// renderer), over shared/dlna. It's a port of the bash beam's function for it (dlna_tv),
 // which ran the dlna tool: status, vol, mute, unmute and host, said as it said them.
 // Everything else such a TV can't do, which beam words as that function did (the dlna voice
 // in cli); beam cast is the caster's.
 package dlnatv
 
 import (
+	"cmp"
 	"context"
-	"os"
 	"strings"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
+	"github.com/eyadsibai/rimokon/core/internal/shared/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.Register("dlna", New) }
+func init() { device.Register("dlna", device.Kind{New: New}) }
 
 // Driver is one TV, as set up.
 type Driver struct {
@@ -25,11 +26,7 @@ type Driver struct {
 // New is the driver for a TV set up as BEAM_TV_<name>="dlna <host>". CAST_HOST, when set, is
 // its address instead (as the bash beam took it).
 func New(c device.Config) device.Driver {
-	host := os.Getenv("CAST_HOST")
-	if host == "" {
-		host = c.Host
-	}
-	return &Driver{name: c.Name, host: host}
+	return &Driver{name: c.Name, host: cmp.Or(config.OtherAddress("dlna"), c.Host)}
 }
 
 // Info says which TV it drives; Host is the address it reaches (CAST_HOST's, if set).

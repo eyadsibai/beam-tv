@@ -35,10 +35,10 @@ func TestDocumentedBroadcastCommands(t *testing.T) {
 	must(t, json.Unmarshal([]byte(r.Out), &st))
 	equal(t, len(list(st["group"])), 2)
 
-	f.Beam("cast", f.video("all.mkv", nil, nil), "--all").Want(0, "", "")
+	f.Beam("cast", f.video("all.mkv", nil, nil), "--all").Did("", "")
 	f.until(object{"state": "playing", "title": "all.mkv"})
 	f.groupStates(both)
-	f.Beam("-t", "bedroom", "cast", film).Want(0, "", "")
+	f.Beam("-t", "bedroom", "cast", film).Did("", "")
 	f.until(object{"state": "playing", "title": "movie.mkv"})
 	f.Until("only the bedroom TV playing", func() bool {
 		return f.tv.State().State == "STOPPED" && f.tvs["bedroom"].State().State == "PLAYING"
@@ -88,9 +88,9 @@ func TestDocumentedLibraryCommands(t *testing.T) {
 	t.Cleanup(f.server.Close)
 	f.add()
 	f.Beam("cast", "--library", "jf:m…").Want(1, "", "cast: not a library item: jf:m… (see: rimokon library search)\n")
-	f.Beam("cast", "--library", "jf:m1").Want(0, "", "")
+	f.Beam("cast", "--library", "jf:m1").Did("", "")
 	f.until(object{"state": "playing", "src": "library:jf:m1"})
-	f.Beam("cast", "--folder", "--library", "jf:e2").Want(0, "", "")
+	f.Beam("cast", "--folder", "--library", "jf:e2").Did("", "")
 	state := f.until(object{"state": "playing", "src": "library:jf:e2"})
 	queue := list(state["queue"])
 	var sources []any
@@ -112,7 +112,7 @@ func TestDocumentedBroadcastFormats(t *testing.T) {
 	})
 	f.Home = f.With("NO_PROXY="+device.Host(), "no_proxy="+device.Host())
 	f.configure(tvConfig{"living", "dlna", f.tv.Host()}, tvConfig{"den", "chromecast", device.Host()})
-	f.Beam("cast", f.video("movie.avi", nil, aviProbe()), "--all").Want(0, "", "")
+	f.Beam("cast", f.video("movie.avi", nil, aviProbe()), "--all").Did("", "")
 	group := f.groupStates(object{"living": "playing", "den": "playing"})
 	equal(t, group["living"]["mode"], "stream")
 	equal(t, group["den"]["mode"], "stream")
@@ -137,16 +137,16 @@ func TestDocumentedQueueStdinCommands(t *testing.T) {
 	f := newFixture(t)
 	first := f.video("first.mp4", nil, nil)
 	second := f.video("second.mp4", nil, nil)
-	f.Input(first+"\n").Beam("cast", "--stdin").Want(0, "", "")
+	f.Input(first+"\n").Beam("cast", "--stdin").Did("", "")
 	f.until(object{"state": "playing", "title": "first.mp4"})
 	f.Input(second+"\n").Run("cast", "add", "--stdin").Want(0, "", "")
-	f.Beam("cast", "next").Want(0, "", "")
+	f.Beam("cast", "next").Did("", "")
 	f.until(object{"state": "playing", "title": "second.mp4"})
-	f.Beam("cast", "stop").Want(0, "", "")
+	f.Beam("cast", "stop").Did("", "")
 	f.until(object{"state": "stopped"})
-	f.Input(first+"\n").Run("cast", "play", "--stdin").Want(0, "", "")
+	f.Input(first+"\n").Run("cast", "play", "--stdin").Did("", "")
 	f.until(object{"state": "playing", "title": "first.mp4"})
-	f.Beam("cast", "--transcode", first).Want(0, "", "")
+	f.Beam("cast", "--transcode", first).Did("", "")
 	f.until(object{"state": "playing", "title": "first.mp4", "mode": "stream"})
 }
 
@@ -158,9 +158,9 @@ func TestDocumentedCastLinkCommands(t *testing.T) {
 		"title": "Fixture link", "duration": 100, "vcodec": "avc1.64", "acodec": "mp4a.40.2",
 		"url": f.web.URL + "/media.mp4?token=" + mediaSecret,
 	}})
-	f.Beam("cast", f.web.URL+"/watch").Want(0, "", "")
+	f.Beam("cast", f.web.URL+"/watch").Did("", "")
 	f.until(object{"state": "playing", "title": "Fixture link", "kind": "url"})
-	f.Input(f.link+"\n").Beam("cast", "--stdin").Want(0, "", "")
+	f.Input(f.link+"\n").Beam("cast", "--stdin").Did("", "")
 	f.Until("the second link to play", func() bool {
 		state := f.status()
 		return state["state"] == "playing" && state["src"] == f.link && len(f.toolRuns("yt-dlp")) >= 2

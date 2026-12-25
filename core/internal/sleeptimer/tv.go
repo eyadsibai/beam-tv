@@ -18,7 +18,7 @@ type TV struct {
 
 // TVOf is the TV of a line in the settings.
 func TVOf(tv *config.Dict) TV {
-	is := TV{Kind: cmp.Or(tv.Value("kind"), "lg"), Host: tv.Value("host"), MAC: config.NormMAC(tv.Value("mac"))}
+	is := TV{Kind: cmp.Or(tv.Value("kind"), config.DefaultKind), Host: tv.Value("host"), MAC: config.NormMAC(tv.Value("mac"))}
 	if is.Kind == "cec" { // what it's plugged into: the adapter, and which device on it
 		if is.Host == "" {
 			is.Host = "auto"

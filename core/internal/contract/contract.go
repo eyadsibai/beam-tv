@@ -86,7 +86,7 @@ func main(m *testing.M, programs Programs, external bool) {
 		os.Exit(1)
 	}
 	if external {
-		if os.Getenv("BEAM_LIVINGROOM") != "1" {
+		if os.Getenv("RIMOKON_LIVINGROOM") != "1" {
 			flag.Parse()
 			os.Exit(m.Run())
 		}

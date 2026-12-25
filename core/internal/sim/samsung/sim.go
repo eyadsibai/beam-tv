@@ -72,8 +72,10 @@ type Options struct {
 	Pairing string // what the person at the TV does with the prompt: "accept" (default), "deny", "timeout" (nothing)
 	// PromptTime is how long that person takes (0: 0.3 s)
 	PromptTime time.Duration
-	NoToken    bool // an older TV: it lets a client in once the prompt is accepted, but issues no token
-	WOL        bool // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	RemoteShut bool         // 8002 refuses connections while the rest answers (#758)
+	NoToken    bool         // an older TV: it lets a client in once the prompt is accepted, but issues no token
+	WOL        bool         // hear Wake-on-LAN on UDP 9 and 7, on every address (scripts/tv-emulator's network only)
+	Gate       *simkit.Gate // stands before its ports, the control port (which is DLNA's) too
 }
 
 // Defaults for Options' empty fields.
@@ -274,7 +276,7 @@ func start(opts Options) (s *Sim, err error) {
 		if err != nil {
 			return nil, err
 		}
-		taken, ls = append(taken, l), append(ls, l)
+		taken, ls = append(taken, l), append(ls, opts.Gate.Listener(l))
 	}
 	cert, err := simkit.Certificate(opts.Host)
 	if err != nil {
@@ -303,7 +305,12 @@ func start(opts Options) (s *Sim, err error) {
 	}
 	s.tls, s.cert, s.api = ls[1], cert, api
 	s.server.Serve(ls[0], nil, api)
-	s.server.Serve(ls[1], &cert, api)
+	if opts.RemoteShut {
+		s.tls = nil
+		ls[1].Close()
+	} else {
+		s.server.Serve(ls[1], &cert, api)
+	}
 	s.server.Serve(ls[2], nil, append(simkit.Routes{
 		{Methods: "GET", Path: "/dmr", Handle: s.whenOn(s.description)},
 		{Methods: "POST", Path: "/upnp/control/RenderingControl1", Handle: s.whenOn(s.renderingControl)},
@@ -581,7 +588,7 @@ func (s *Sim) openTLS(after time.Duration) {
 		return
 	default:
 	}
-	if s.tls != nil {
+	if s.tls != nil || s.opts.RemoteShut {
 		return
 	}
 	l, err := simkit.Listen(s.opts.Host, wssPort)

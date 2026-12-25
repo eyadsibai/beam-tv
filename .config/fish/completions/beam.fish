@@ -186,7 +186,8 @@ complete -c __beam_lg -n '__fish_seen_subcommand_from cast' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from screen' -a 'off on'
 complete -c __beam_lg -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
 complete -c __beam_lg -n 'test (count (commandline -opc)) -eq 2; and __fish_seen_subcommand_from gridtype' -l replace -d 'Clear the search box first'
-complete -c __beam_lg -n '__fish_seen_subcommand_from devmode' -a 'renew status fetch set gui'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode; and not __fish_seen_subcommand_from install' -a 'renew status fetch set gui install'
+complete -c __beam_lg -n '__fish_seen_subcommand_from devmode; and __fish_seen_subcommand_from install' -a moonlight
 complete -c __beam_lg -n '__fish_seen_subcommand_from shot' -F
 complete -c __beam_lg -n '__fish_seen_subcommand_from open youtube ytsearch' -l stdin -d 'Read it from stdin'
 complete -c __beam_lg -n '__fish_seen_subcommand_from ytsearch' -l on-tv -d 'Show the results on the TV'
@@ -302,7 +303,7 @@ function __beam_sleep_args
 end
 
 # beam cast <file|dir|url>... plays; beam cast pause, next, ... are cast's own
-set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart remove move clear stop status resync quit
+set -g __beam_cast_cmds play add pause resume toggle seek next prev jump restart sub-offset recent remove move clear stop status resync quit
 
 # beam cast <one of those> ...: the command wins even over a file of that name (./name plays it)
 function __beam_cast_sub
@@ -356,6 +357,16 @@ complete -c beam -n __beam_needs_command -a shot -d 'A screenshot of the TV'
 complete -c beam -n __beam_needs_command -a peek -d "Watch the TV's screen in a window"
 complete -c beam -n __beam_needs_command -a test-screen -d 'Show patterns for a visual screen check'
 complete -c beam -n '__beam_at test-screen' -l panel-care -d 'Open LG TV settings'
+complete -c beam -n __beam_needs_command -a message -d 'Show a full-screen message or save a preview'
+complete -c beam -n '__beam_at message' -l for -x -d 'Duration from 5s to 10m'
+complete -c beam -n '__beam_at message' -l clear -d 'End this message early'
+complete -c beam -n '__beam_at message' -l over -d 'Pause and resume a single film'
+complete -c beam -n '__beam_at message' -l save -r -F -d 'Save the PNG'
+complete -c beam -n '__beam_at message' -l size -r -a 'small medium large'
+complete -c beam -n '__beam_at message' -l font -r -F -a rounded
+complete -c beam -n '__beam_at message' -l color -r -d 'Text colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l background -r -d 'Background colour (#RRGGBB)'
+complete -c beam -n '__beam_at message' -l stdin -d 'Read message text from stdin'
 complete -c beam -n __beam_needs_command -a play -d Play
 complete -c beam -n __beam_needs_command -a pause -d Pause
 complete -c beam -n __beam_needs_command -a stop -d Stop
@@ -376,16 +387,24 @@ complete -c beam -n __beam_needs_command -a devmode -d 'LG Developer Mode'
 complete -c beam -n __beam_needs_command -a wait-tv -d 'Wait until the TV answers'
 complete -c beam -n __beam_needs_command -a firewall -d 'Let the TV reach this machine'
 complete -c beam -n __beam_needs_command -a scenes -d 'List scenes'
+complete -c beam -n __beam_needs_command -a schedule -d 'Recurring actions (Linux)'
 complete -c beam -n __beam_needs_command -a mpris -d 'The TV as a media player for media keys'
 complete -c beam -n __beam_needs_command -a menu -d 'The TV submenu in the Omarchy menu'
 complete -c beam -n __beam_needs_command -a web -d 'A remote for phones on your network'
+complete -c beam -n __beam_needs_command -a agents -d 'Install the Rimokon skill for AI agents'
+complete -c beam -n '__beam_at agents 0' -a 'install status remove'
+complete -c beam -n '__beam_at agents; and contains -- (__beam_args)[2] install remove' -a 'claude codex gemini opencode shared claude-desktop cursor vscode'
 complete -c beam -n __beam_needs_command -a mcp -d 'An MCP server, for AI apps to control the TV'
 complete -c beam -n __beam_needs_command -a youtube -d 'Play a YouTube video, or search YouTube'
 complete -c beam -n __beam_needs_command -a '(__beam_scenes)' -d Scene
 
+complete -c beam -n '__beam_at schedule 0' -a 'add list disable remove'
+complete -c beam -n '__beam_at schedule 1; and contains add (commandline -opc)' -a 'daily weekdays weekends'
+complete -c beam -n '__beam_at schedule; and contains list (commandline -opc)' -l json -d 'As JSON'
 complete -c beam -n '__beam_at use 0; or __beam_at forget 0' -a '(__beam_tvs)'
 complete -c beam -n '__beam_at link 0' -a '(__beam_speakers) none'
 complete -c beam -n '__beam_at discover; or __beam_at adapters; or __beam_at doctor; or __beam_at status' -l json -d 'As JSON'
+complete -c beam -n '__beam_at status' -l all -d 'Every configured TV and speaker'
 complete -c beam -n '__beam_at apps' -l json -d 'As JSON'
 complete -c beam -n '__beam_at apps' -l refresh -d 'Ask the TV again'
 complete -c beam -n '__beam_at apps' -l all -d 'Every app installed on the TV'
@@ -394,7 +413,9 @@ complete -c beam -n '__beam_at headless' -a '(__beam_delegate tv-screen keep)'
 # beam app, close, input, key, notify, alert, open, type, gridtype: as beam tv <command>
 complete -c beam -n '__beam_at app; or __beam_at close; or __beam_at input; or __beam_at key; or __beam_at notify; or __beam_at alert; or __beam_at open; or __beam_at type; or __beam_at gridtype' -a '(__beam_delegate (__beam_tv_tool) keep)'
 complete -c beam -n '__beam_at shot 0' -F -a '-' -d 'A PNG to stdout'
-complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui'
+complete -c beam -n '__beam_at devmode 0' -a 'renew status fetch set gui install'
+complete -c beam -n '__beam_at devmode 1; and __fish_seen_subcommand_from install' -a moonlight
+complete -c beam -n '__beam_at setup' -l yes -d 'Accept the LG renewal timer offer'
 complete -c beam -n '__beam_at firewall 0' -a remove
 complete -c beam -n '__beam_at menu 0' -a 'install remove'
 complete -c beam -n '__beam_at web' -l port -x -d 'Port to listen on'

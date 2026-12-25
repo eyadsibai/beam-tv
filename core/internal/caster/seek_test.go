@@ -96,7 +96,7 @@ var followers = []struct {
 		k := newTable(t)
 		tv := playingTo12(t, k, kind)
 		k.after(graceLoad)
-		tv.length, k.length, tv.at = 7200, 7200, from
+		tv.length, k.on.length, tv.at = 7200, 7200, from
 		k.after(0)
 		k.after(time.Second)
 		tv.at++
@@ -119,13 +119,13 @@ var followers = []struct {
 		g := &broadcast{now: func() time.Time { return now }, ctx: context.Background(), changed: func() {}, formats: map[bool]*format{false: {}},
 			log: func(string, string) {}}
 		screen := &stage{say: looked{state: "PLAYING"}, at: from, length: 7200}
-		m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", mode: "direct", at: from, seen: now, length: 7200}
+		m := &member{g: g, tv: tv{screen: screen, lg: kind == "lg"}, kind: kind, via: "dlna", state: "playing", on: memberOn{mode: "direct", length: 7200}, pos: memberPosition{at: from, seen: now}}
 		g.members = []*member{m}
 		m.look()
 		now = now.Add(time.Second)
 		screen.at++
 		m.look()
-		g.from, m.jump = to, true
+		g.from, m.order.jump = to, true
 		if err := m.catchUp(); err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +144,7 @@ var followers = []struct {
 					if forward(where) {
 						by += m.where()
 					}
-					g.from, m.jump = by, true
+					g.from, m.order.jump = by, true
 				} else {
 					g.paused, g.pauses = cmd == "pause", g.pauses+1
 				}
@@ -200,10 +200,9 @@ func throughSeek(t *testing.T, f follower, to float64, says said, from, first, a
 }
 
 // Through a seek, status goes by the TV as soon as its clock is seen to run from the new place, and
-// comes into step with one that starts late (#666): it never goes back; the queue's is within a
-// second of the TV's own, and shows none for longer than 1.5 s, or 1.6 when the LG itself showed one
-// for longer. It may be two behind for a moment as the LG's jumps on two. A broadcast's changes at
-// its looks as it plays, so it shows a second for two of them at times, and three behind a late LG.
+// comes into step with one that starts late (#666), in a broadcast too (#753): it never goes back, is
+// within a second of the TV's own, and shows none for longer than 1.5 s, or 1.6 when the LG itself
+// showed one for longer. It may be two behind for a moment as the LG's jumps on two.
 func TestStatusComesIntoStepAfterASeek(t *testing.T) {
 	type seek struct {
 		name          string
@@ -233,12 +232,8 @@ func TestStatusComesIntoStepAfterASeek(t *testing.T) {
 				for tenth := range 10 {
 					for _, apart := range []float64{1.0, 1.06, 1.2} {
 						first := 0.06 + float64(tenth)/10
-						off, stood := s.off, s.stood
-						if f.name == "broadcast" {
-							off, stood = max(0.9, s.off), max(2.7, s.stood+1.2)
-						}
-						if r := throughSeek(t, f.at(t, s.kind, s.was, s.to, s.says), s.to, s.says, s.from, first, apart); r.back > 0 || r.off > off || r.stood > stood {
-							t.Errorf("looks from %.2f, %.2f apart: %+v, want no more than %g s off, %g s at one", first, apart, r, off, stood)
+						if r := throughSeek(t, f.at(t, s.kind, s.was, s.to, s.says), s.to, s.says, s.from, first, apart); r.back > 0 || r.off > s.off || r.stood > s.stood {
+							t.Errorf("looks from %.2f, %.2f apart: %+v, want no more than %g s off, %g s at one", first, apart, r, s.off, s.stood)
 						}
 					}
 				}

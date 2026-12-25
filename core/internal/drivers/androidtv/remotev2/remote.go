@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pbwire"
 )
 
@@ -40,13 +41,20 @@ type State struct {
 	On     bool
 	App    string // the package in front
 	Volume *Volume
-	Device DeviceInfo
+	// VolumeReports counts what the TV said of its volume, the same level again too.
+	VolumeReports int
+	Device        DeviceInfo
 	// Features is what both sides do (what this client asked for, and the TV has).
 	Features int
 	// The text field's counters, which text sent to it must carry.
 	ImeCounter, FieldCounter int32
-	// FieldSeen is whether the TV has told of a text field: text only reaches one it has.
+	// FieldSeen is whether the last field status advertises an editor.
 	FieldSeen bool
+	// FieldAnnounced distinguishes a lost editor from receivers that never report one.
+	// FieldUpdated is when the last key-inject/show field status arrived, including
+	// another show of the same field during an input-method handover.
+	FieldAnnounced bool
+	FieldUpdated   time.Time
 }
 
 // EventKind says what an Event is.
@@ -93,6 +101,7 @@ func (e Event) RefusedLink() bool {
 // text to send it. Its methods may be called from any goroutine.
 type Remote struct {
 	conn         net.Conn
+	link         *keypress.Link // what's on its way on conn
 	idle         time.Duration
 	writeTimeout time.Duration // how long a message may take to go (the step timeout)
 	on           func(Event)
@@ -154,7 +163,7 @@ func (c *Client) Connect(ctx context.Context, addr string, on func(Event)) (*Rem
 
 // newRemote starts a Remote's reader on conn.
 func newRemote(conn net.Conn, idle, write time.Duration, on func(Event)) *Remote {
-	r := &Remote{conn: conn, idle: idle, writeTimeout: write, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
+	r := &Remote{conn: conn, link: keypress.NewLink(conn), idle: idle, writeTimeout: write, on: on, done: make(chan struct{}), startedCh: make(chan struct{}),
 		st: State{Features: ClientFeatures}}
 	go r.read()
 	return r
@@ -174,18 +183,13 @@ func tlsError(err error) bool {
 	return false
 }
 
-// Peer is the name and MAC address the TV's certificate on this connection gives
-// (NameAndMAC), either "" when it has none.
-func (r *Remote) Peer() (name, mac string) {
+// Peer is the TV this connection is with.
+func (r *Remote) Peer() Peer {
 	tc, ok := r.conn.(*tls.Conn)
 	if !ok {
-		return "", ""
+		return Peer{}
 	}
-	certs := tc.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return "", ""
-	}
-	return NameAndMAC(certs[0])
+	return peerOf(tc.ConnectionState().PeerCertificates)
 }
 
 // State is what the TV has said so far.
@@ -203,6 +207,9 @@ func (r *Remote) State() State {
 
 // Done is closed when the connection is over; Err then says why.
 func (r *Remote) Done() <-chan struct{} { return r.done }
+
+// Link is asked before a remote's key or text goes out.
+func (r *Remote) Link() *keypress.Link { return r.link }
 
 // Err is why the connection ended (ErrClosed, ErrIdle, or what reading failed with), or
 // nil while it's open.
@@ -230,10 +237,35 @@ func (r *Remote) LaunchApp(link string) error { return r.send(appLinkLaunch(link
 // SendText puts text in the TV's focused text field, with the cursor after it, as the
 // library's send_text: with the counters the TV last gave for the field.
 func (r *Remote) SendText(text string) error {
+	return r.sendText(text, nil)
+}
+
+// ErrEditorChanged means the editor changed before an edit was sent.
+var ErrEditorChanged = errors.New("the TV's text field changed while connecting; focus it and try again")
+
+// SendTextToField checks the last observed field status while preparing one edit.
+// A zero updated time selects the legacy fallback, allowed only while no field
+// has been announced. A changed editor is refused, and edits are never retried.
+// Connected remote typing uses SendText directly.
+func (r *Remote) SendTextToField(text string, updated time.Time) error {
+	return r.sendText(text, &updated)
+}
+
+func (r *Remote) sendText(text string, updated *time.Time) error {
 	if text == "" {
 		return errors.New("no text to send")
 	}
 	r.mu.Lock()
+	if updated != nil {
+		unchanged := r.hasFld && r.st.FieldUpdated == *updated
+		if updated.IsZero() {
+			unchanged = !r.st.FieldAnnounced
+		}
+		if !unchanged {
+			r.mu.Unlock()
+			return ErrEditorChanged
+		}
+	}
 	ime, fld := r.st.ImeCounter, r.st.FieldCounter
 	r.mu.Unlock()
 	return r.send(imeBatchEdit(ime, fld, text))
@@ -252,6 +284,7 @@ func (r *Remote) send(msg []byte) error {
 	if _, err := r.conn.Write(pbwire.AppendFrame(nil, msg)); err != nil {
 		// a write that failed (or half went) leaves the stream unusable: end it, so Done
 		// says so
+		r.link.End()
 		r.conn.Close()
 		return fmt.Errorf("%w: %v", ErrClosed, err)
 	}
@@ -274,6 +307,7 @@ func (r *Remote) read() {
 		r.mu.Lock()
 		r.err = err
 		r.mu.Unlock()
+		r.link.End()
 		r.conn.Close()
 		close(r.done)
 	}()
@@ -360,6 +394,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		r.st.App = app.String(12)
 		r.st.ImeCounter, r.st.FieldCounter = app.Int32(1), field.Int32(1)
 		r.hasIme, r.hasFld = r.st.ImeCounter != 0, r.st.FieldCounter != 0
+		r.noteEditor()
 		return nil, &Event{Kind: EventApp, App: r.st.App}
 	case m.Has(rmImeShowRequest):
 		show, ok := sub(m, rmImeShowRequest)
@@ -372,6 +407,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 				return nil, nil
 			}
 			r.st.FieldCounter, r.hasFld = field.Int32(1), true
+			r.noteEditor()
 		}
 	case m.Has(rmImeBatchEdit):
 		edit, ok := sub(m, rmImeBatchEdit)
@@ -391,6 +427,7 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		}
 		vol := Volume{Level: int(v.Uint(7)), Max: int(v.Uint(6)), Muted: v.Bool(8)}
 		r.st.Volume = &vol
+		r.st.VolumeReports++
 		return nil, &Event{Kind: EventVolume, Volume: vol}
 	case m.Has(rmStart):
 		s, ok := sub(m, rmStart)
@@ -427,6 +464,12 @@ func (r *Remote) handle(m pbwire.Message) (reply []byte, ev *Event) {
 		return nil, &Event{Kind: EventError, Refused: refused}
 	}
 	return nil, nil
+}
+
+// noteEditor records a field announcement, with r.mu held.
+func (r *Remote) noteEditor() {
+	r.st.FieldAnnounced = r.st.FieldAnnounced || r.hasFld
+	r.st.FieldUpdated = time.Now()
 }
 
 // sub is message field num of m, parsed (nil when it isn't there). ok is false when it

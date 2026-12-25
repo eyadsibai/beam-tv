@@ -67,7 +67,7 @@ func TestEmptyQueueControlsReportNothingPlaying(t *testing.T) {
 func TestSeekAcceptsMinutesAndSeconds(t *testing.T) {
 	f := newFixture(t)
 	f.play(f.video("a.mp4", nil, nil))
-	f.Beam("seek", "0:30").Want(0, "", "")
+	f.Beam("seek", "0:30").Did("", "")
 	f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 30 }})
 }
 
@@ -129,9 +129,9 @@ func TestThroughBeamFileAndCommands(t *testing.T) {
 	f := newFixture(t)
 	film := f.video("a film.mp4", nil, nil)
 	f.clockStands()
-	f.beamCast(film).Want(0, "", "")
+	f.beamCast(film).Did("", "")
 	f.until(object{"state": "playing", "title": "a film.mp4"})
-	f.beamCast("pause").Want(0, "", "")
+	f.beamCast("pause").Did("", "")
 	f.until(object{"state": "paused"})
 	f.beamCast("add", f.video("b.mp4", nil, nil)).Want(0, "", "")
 	f.beamCast("status").Want(0, "paused  0:00 / 10:00\n▶  1. a film.mp4\n   2. b.mp4\n", "")
@@ -142,7 +142,7 @@ func TestThroughBeamCommandWinsOverFile(t *testing.T) {
 	f.File("next", "not a video", 0o600)
 	f.beamCast("next").Want(1, "", "cast: nothing is playing\n")
 	equal(t, f.status()["queue"], []any{})
-	f.beamCast("./next").Want(0, "", "")
+	f.beamCast("./next").Did("", "")
 	f.until(object{"state": "playing", "title": "next"})
 }
 
@@ -158,7 +158,7 @@ func TestPlayerFilePlaysAsItIs(t *testing.T) {
 	film := f.video("a film.mp4", nil, nil)
 	f.clockStands()
 	st := f.play(film)
-	equal(t, st, object{"state": "playing", "message": "", "index": 0, "title": "a film.mp4", "src": film, "kind": "file", "position": 0, "duration": 600, "mode": "direct", "subtitles": false, "resumed_from": 0, "via": "dlna", "queue": []any{object{"title": "a film.mp4", "src": film, "kind": "file", "duration": 600}}})
+	equal(t, st, object{"state": "playing", "message": "", "waiting": false, "index": 0, "title": "a film.mp4", "src": film, "kind": "file", "position": 0, "duration": 600, "mode": "direct", "subtitles": false, "resumed_from": 0, "via": "dlna", "queue": []any{object{"title": "a film.mp4", "src": film, "kind": "file", "duration": 600}}})
 	equal(t, f.actions(), []string{"Stop", "SetAVTransportURI", "Play"})
 	if uri := f.tv.State().URI; !regexp.MustCompile(fmt.Sprintf(`^http://127\.0\.0\.1:%d/file/[\w-]{16}/a%%20film\.mp4$`, f.port)).MatchString(uri) {
 		t.Errorf("video URI %q", uri)

@@ -1,21 +1,27 @@
 package web
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
 	"github.com/eyadsibai/rimokon/core/internal/shared/command"
+	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 )
 
 const (
@@ -40,10 +46,15 @@ type Beam struct {
 	ctx     context.Context // the server's: once it's done, what runs is ended (Serve sets it)
 	running atomic.Int32    // the commands that run
 
-	mu       sync.Mutex
-	last     object // the last status, and when
-	lastAt   time.Time
-	kind, id string // the TV it was about
+	mu                    sync.Mutex
+	strip                 remotecontrol.Strip
+	source                [5]string
+	instance, sourceStamp string
+	request               uint64
+	changing              int
+	last                  object // the last status, and when
+	lastAt                time.Time
+	kind, id              string // the TV it was about
 
 	apps          []button  // the app buttons, and the TV they're for
 	appsFor       [2]string // (kind, id)
@@ -55,6 +66,9 @@ type Beam struct {
 
 	pipe     *pipe
 	pipeUsed time.Time
+
+	keys, levels *queue // what's pressed and typed, and the volume, for the TV there is (inTurn)
+	closed       bool   // Close was called: no more pipes
 }
 
 type button struct {
@@ -89,6 +103,11 @@ func (b *Beam) beam(timeout time.Duration, input string, args ...string) (ok boo
 // run is what argv printed, or the last line of why it failed. A command that takes too long is
 // ended, with the tool it runs.
 func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool, out string) {
+	return b.runWith(nil, argv, timeout, input)
+}
+
+// runWith is run with these in the command's environment too.
+func (b *Beam) runWith(env, argv []string, timeout time.Duration, input string) (ok bool, out string) {
 	b.running.Add(1)
 	defer b.running.Add(-1)
 	if b.run1 != nil {
@@ -108,7 +127,7 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	r, err := command.Run(ctx, argv, b.Env, input)
+	r, err := command.Run(ctx, argv, slices.Concat(b.Env, env), input)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return false, "the TV took too long to answer"
@@ -120,7 +139,10 @@ func (b *Beam) run(argv []string, timeout time.Duration, input string) (ok bool,
 		return true, py.Strip(r.Out)
 	}
 	if lines := py.SplitLines(py.Strip(r.Err)); len(lines) > 0 {
-		return false, lines[len(lines)-1]
+		if last := lines[len(lines)-1]; !strings.HasSuffix(last, pair.ErrDidntAsk.Error()) {
+			return false, last
+		}
+		return false, pair.ErrDidntAsk.Error()
 	}
 	return false, "exit " + strconv.Itoa(r.Code)
 }
@@ -132,9 +154,11 @@ func (b *Beam) status() object {
 		defer b.mu.Unlock()
 		return b.last
 	}
+	b.request++
+	seq, changing := b.request, b.changing != 0
 	b.mu.Unlock()
 
-	ok, out := b.beam(20*time.Second, "", "status", "--json")
+	ok, out := b.beam(20*time.Second, "", "status", "--json", "--remote-controls")
 	state := object{"error": out}
 	if ok {
 		v, _ := parse([]byte(out))
@@ -159,12 +183,41 @@ func (b *Beam) status() object {
 			return ok && b.IsCommand(name)
 		})
 	}
-	state["apps"] = b.appButtons([2]string{kind, id}, tv["reachable"] != false)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// A slow command or another phone's poll can overtake this read.
+	// Return its levels and cast just the same, without publishing a new
+	// destination, changing rooms or caching the possibly stale report.
+	if changing || seq != b.request {
+		delete(state, "contextual")
+		state["apps"] = []button{}
+		if b.appsFor == [2]string{kind, id} {
+			state["apps"] = b.apps
+		}
+		// A level press can overlap several polls. Keep existing controls
+		// only for a phone already bound to this exact room and app.
+		sp, _ := state["speaker"].(object)
+		same := kind == b.kind && id == b.id && b.source[2] == word(tv, "app") &&
+			(b.strip.Route != "speaker" || b.strip.Target == word(sp, "id"))
+		if same && b.strip.Source != "" {
+			state["keep_source"] = b.strip.Source
+		} else if !same && b.last != nil {
+			state["superseded"] = true
+		}
+		return state
+	}
+	b.bindStrip(state, tv, seq)
+	if kind == "" || b.strip.Mode == remotecontrol.SpeakerOnly {
+		state["apps"] = []button{}
+	} else {
+		state["apps"] = b.appButtons([2]string{kind, id}, tv["reachable"] != false)
+	}
 	// Another TV (picked here, on the bar or with beam use): the pipe still talks to the old one,
 	// even when both are LGs, so the next key opens a new one
 	if kind != b.kind || id != b.id {
+		if b.kind != "" {
+			b.endQueues()
+		}
 		b.closePipe()
 		b.kind, b.id = kind, id
 	}
@@ -175,13 +228,13 @@ func (b *Beam) status() object {
 // kindNow is the kind of the TV that commands go to.
 func (b *Beam) kindNow() string {
 	b.mu.Lock()
-	kind := b.kind
+	kind, changing := b.kind, b.changing != 0
 	b.mu.Unlock()
-	if kind == "" {
-		b.status()
-		b.mu.Lock()
-		kind = b.kind
-		b.mu.Unlock()
+	if kind == "" || changing {
+		// An overlapping read still identifies the TV, even when we
+		// can't install its controls or remember it for the next key.
+		tv, _ := b.status()["tv"].(object)
+		return word(tv, "backend")
 	}
 	return kind
 }
@@ -190,9 +243,7 @@ func (b *Beam) kindNow() string {
 // apps is asked in the background (a TV can take a while to list its apps) while the last answer
 // is shown: at once for another TV, once a minute after that, and when a TV that wasn't answering
 // when its list was made answers again. A cec TV has none: HDMI-CEC can't open apps.
-func (b *Beam) appButtons(tv [2]string, reachable bool) []button {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (b *Beam) appButtons(tv [2]string, reachable bool) []button { // caller holds b.mu
 	if b.appsFor != tv || b.apps == nil {
 		// A lookup that's still running for the TV before mustn't land here
 		b.appsGen++
@@ -260,7 +311,10 @@ func text(v any) string {
 func (b *Beam) forgetStatus() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// A level or a sleep timer can change without invalidating the
+	// destination of the next step already waiting in its queue.
 	b.last = nil
+	b.request++
 }
 
 // forgetTV is for when another TV was picked: the pipe to the old one closes, and plain commands
@@ -268,7 +322,8 @@ func (b *Beam) forgetStatus() {
 func (b *Beam) forgetTV() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.last = nil
+	b.invalidate()
+	b.endQueues()
 	b.closePipe()
 	b.kind, b.id = "", ""
 }
@@ -323,72 +378,98 @@ type pipe struct {
 	cmd   *exec.Cmd
 	in    *os.File
 	ended chan struct{} // closed once it has
+	said  *firstOf      // its stderr, for why it ended: read it then
+
+	asked   int                     // the number of the last line it was given
+	waiting map[int]chan pipeAnswer // the lines it hasn't answered yet, under Beam.mu
+}
+
+// firstOf keeps the first 2 KB written to it.
+type firstOf struct{ kept bytes.Buffer } // (not embedded: its ReadFrom would keep it all)
+
+func (f *firstOf) Write(b []byte) (int, error) {
+	f.kept.Write(b[:min(len(b), 2048-f.kept.Len())])
+	return len(b), nil
 }
 
 // pipeWait is how long a line may take to go into the pipe. One that stops reading fills up
 // (64 KiB), and is then taken as broken.
 const pipeWait = 2 * time.Second
 
-// sendPipe writes a line to the pipe; false when this TV has none, or it's gone. It doesn't hold
-// b.mu while it writes, so a pipe that has stopped reading holds up nothing else.
-func (b *Beam) sendPipe(line string) bool {
-	b.mu.Lock()
-	if !slices.Contains(pipeKinds, b.kind) {
-		b.mu.Unlock()
-		return false
-	}
-	if b.pipe != nil {
-		select {
-		case <-b.pipe.ended: // its end of the pipe is closed with it
-			b.closePipe()
-		default:
-		}
-	}
-	if b.pipe == nil && !b.openPipe() {
-		b.mu.Unlock()
-		return false
-	}
-	p := b.pipe
-	b.mu.Unlock()
-
-	p.in.SetWriteDeadline(time.Now().Add(pipeWait))
-	_, err := p.in.WriteString(line + "\n")
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err != nil {
-		if b.pipe == p {
-			b.closePipe()
-		}
-		return false
-	}
-	b.pipeUsed = b.clock()
-	return true
-}
-
-// openPipe starts one. What the TV reports on it isn't read: the page asks for the status.
+// openPipe starts one. Of what it says, only the answers to the lines it's given are read: the page asks
+// for the status.
 func (b *Beam) openPipe() bool {
+	if b.closed {
+		return false
+	}
 	argv := b.argv(b.TV, "tv", "pipe")
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Env = b.Env
+	why := &firstOf{}
+	c.Stderr, c.WaitDelay = why, time.Second // (something it started may still have it)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	r, w, err := os.Pipe() // (StdinPipe's has no deadline)
 	if err != nil {
 		return false
 	}
-	c.Stdin = r
-	err = c.Start()
-	r.Close()
+	said, says, err := os.Pipe()
 	if err != nil {
+		r.Close()
 		w.Close()
 		return false
 	}
-	p := &pipe{c, w, make(chan struct{})}
+	c.Stdin, c.Stdout = r, says
+	err = c.Start()
+	r.Close()
+	says.Close()
+	if err != nil {
+		w.Close()
+		said.Close()
+		return false
+	}
+	p := &pipe{cmd: c, in: w, ended: make(chan struct{}), said: why, waiting: map[int]chan pipeAnswer{}}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		b.answers(p, said)
+	}()
 	go func() {
 		c.Wait()
+		said.SetReadDeadline(time.Now().Add(time.Second)) // something it started may still have the other end
+		<-read
+		said.Close()
 		close(p.ended)
 	}()
 	b.pipe = p
 	return true
+}
+
+// answers hands out what the pipe says of the lines it was given, until it ends.
+func (b *Beam) answers(p *pipe, said io.Reader) {
+	for r := bufio.NewReader(said); ; {
+		text, err := r.ReadBytes('\n')
+		var a pipeAnswer
+		if json.Unmarshal(text, &a) == nil && a.ID != 0 {
+			b.mu.Lock()
+			if asked := p.waiting[a.ID]; asked != nil {
+				asked <- a
+				delete(p.waiting, a.ID)
+			}
+			b.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// endPipe is closePipe for p, unless there's another by now.
+func (b *Beam) endPipe(p *pipe) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pipe == p {
+		b.closePipe()
+	}
 }
 
 // closePipe ends the pipe, if there's one; the caller has b.mu. A line that's being written to it
@@ -409,7 +490,7 @@ func (b *Beam) closePipe() {
 func (b *Beam) closeIdlePipe() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.clock().Sub(b.pipeUsed) > pipeIdle {
+	if b.pipe != nil && len(b.pipe.waiting) == 0 && b.clock().Sub(b.pipeUsed) > pipeIdle {
 		b.closePipe()
 	}
 }
@@ -418,6 +499,8 @@ func (b *Beam) closeIdlePipe() {
 // (command.Stopping).
 func (b *Beam) Close() {
 	b.mu.Lock()
+	b.closed = true
+	b.endQueues()
 	b.closePipe()
 	b.mu.Unlock()
 	for end := time.Now().Add(command.Stopping + time.Second); b.running.Load() > 0 && time.Now().Before(end); {

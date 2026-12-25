@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
@@ -236,7 +237,7 @@ func CastTarget(model, kind string) Target {
 	}
 	t := Target{Cast: true}
 	switch {
-	case kind == "androidtv" || is(castUHDModels): // 4K: no limit a video is converted for
+	case device.About(kind).Cast == device.ByCastField || is(castUHDModels): // 4K: no limit a video is converted for
 	case is(cast720Models):
 		t.MaxHeight = 720
 	case is(castHDModels):

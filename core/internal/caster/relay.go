@@ -39,14 +39,16 @@ const (
 // pass through, so ffmpeg can seek. An HLS playlist's own addresses (variants, segments, keys)
 // come back rewritten to /relay/<key>/<n>, so they go through here too.
 type relay struct {
-	key     string
-	url     string
-	headers []header
-	homes   []*url.URL // its own hosts: where the media is, and the page the user gave
-	page    *Page      // that page: what's on its host may be at home
-	port    int
-	log     func(level, line string)
-	login   string // of the ffmpeg that reads it, for the relay as its proxy
+	key          string
+	url          string
+	headers      []header
+	cookieOrigin *url.URL
+	cookies      []http.Cookie
+	homes        []*url.URL // its own hosts: where the media is, and the page the user gave
+	page         *Page      // that page: what's on its host may be at home
+	port         int
+	log          func(level, line string)
+	login        string // of the ffmpeg that reads it, for the relay as its proxy
 	// Under the server's lock: the ffmpegs reading it, and whether it's to go once they've
 	// ended (ForgetRelays)
 	readers   int
@@ -81,6 +83,8 @@ type refID struct {
 func newRelay(key string, m Media, page *Page, port int) *relay {
 	r := &relay{key: key, url: m.URL, port: port, refs: map[string]*list.Element{}, ids: map[refID]*list.Element{},
 		order: list.New(), limits: [3]int{refsKept, refsBytes, entriesMax}, page: page, log: func(string, string) {}, login: secret(24)}
+	r.cookieOrigin, _ = url.Parse(m.URL)
+	r.cookies = m.cookies
 	hosts := []string{m.URL}
 	if page != nil {
 		hosts = append(hosts, page.URL)
@@ -326,7 +330,7 @@ func (f *fetched) close() {
 // fetch asks for an address, following its redirects, to the web only. own is lookup's. held is
 // told of each header held back from a server that then refused.
 func (r *relay) fetch(ctx context.Context, method, address string, own bool, byteRange string, held func(name, host string)) (*fetched, error) {
-	home, last := true, ""
+	home, cookieHome, last := true, true, ""
 	for range 11 {
 		u, err := url.Parse(address)
 		if err != nil || !IsURL(address) || u.Host == "" {
@@ -391,9 +395,14 @@ func (r *relay) fetch(ctx context.Context, method, address string, own bool, byt
 		}
 		var kept []string
 		// What was held back once stays so, wherever the redirects lead; and none leads down to HTTP
-		home = home && r.home(u) && !(last == "https" && u.Scheme == "http")
+		downgraded := last == "https" && u.Scheme == "http"
+		home = home && r.home(u) && !downgraded
+		cookieHome = cookieHome && r.cookieOrigin != nil && sameHost(r.cookieOrigin, u) && !downgraded
 		last = u.Scheme
 		req.Header, kept = r.headersFor(home)
+		if cookieHome {
+			addLinkCookies(req, u, r.cookies, time.Now())
+		}
 		if byteRange != "" {
 			req.Header["Range"] = []string{byteRange}
 		}

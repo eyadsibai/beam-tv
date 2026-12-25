@@ -32,7 +32,8 @@ import (
 //
 //	{"cmd": "hello"}   who it is, and what it's doing ("ok", "script", "build", "pid", "instance", "state", "host", "tv", "via")
 //	{"cmd": "status"}  "ok" and "state"
-//	{"cmd": "watch"}   the state, then each change of it, until one side hangs up
+//	{"cmd": "watch"}   the state, then each change of it, until one side hangs up. The service stays while
+//	                   somebody watches, but not for one with "opts": {"listens": true} (rimokon mpris)
 //	{"cmd": <any other>, "args": [...], "opts": {...}}   "ok" or "error", and "state"
 //
 // A field either side doesn't know is left alone, and a command it doesn't know is an error.
@@ -50,7 +51,7 @@ type player interface {
 
 // status is what the service says of the player.
 type status struct {
-	State *py.Object // what clients show, the queue in it
+	State *py.Object // what clients show, the queue in it, and whether that only waits ("waiting": a jump is refused)
 	Host  string     // the TV's address, "" before there is one
 	TV    string     // its name
 	Via   string     // dlna or chromecast
@@ -61,19 +62,36 @@ type status struct {
 	runs       time.Time
 	upTo       time.Duration
 	pace       float64 // seconds of it in one (seekPace)
+
+	// In a broadcast: where its leader is now, and each TV of its group in turn, as clients are shown
+	places func() (leader int, tvs []int)
+
+	waits bool // paused, but no TV has anything of it: the queue only waits to go on, and its file has all of it
 }
 
 // runOn is the furthest a status goes on from where the TV was last seen, while the next look
 // waits for the TV: as long as two slow replies, and the second between looks.
 const runOn = 5 * time.Second
 
-// as is State as of now: while it plays, where it is since the TV last said (#629).
+// as is State as of now: while it plays, where it is since the TV last said (#629). A broadcast's TVs
+// are looked at each by itself, between the service's own looks, so where they are is asked (#753).
 func (s *status) as(now time.Time) *py.Object {
+	if s.places != nil {
+		at, tvs := s.places()
+		group := slices.Clone(listed(s.State.Get("group")))
+		for i, at := range tvs {
+			group[i] = copied(py.AsObject(group[i])).Set("position", at)
+		}
+		return copied(s.State).Set("position", at).Set("group", group)
+	}
 	if s.runs.IsZero() {
 		return s.State
 	}
-	o := &py.Object{Keys: slices.Clone(s.State.Keys), Vals: maps.Clone(s.State.Vals)}
-	return o.Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
+	return copied(s.State).Set("position", int(runsOn(s.at, s.runs, s.length, now, s.upTo, s.pace)))
+}
+
+func copied(o *py.Object) *py.Object {
+	return &py.Object{Keys: slices.Clone(o.Keys), Vals: maps.Clone(o.Vals)}
 }
 
 // runsOn is where a video is at now that was at at when runs, its clock running on: up to upTo
@@ -115,6 +133,8 @@ type Service struct {
 	unlock           func()
 	player           player
 	freshForRecovery bool        // unused since startup, owned by the action goroutine
+	checked          checkedFilm // playback seen before rendering a message
+	film             *heldFilm   // held only by the action goroutine
 	recovery         addRecovery // owned by the action goroutine
 	actions          chan action
 	quit             chan struct{} // told to end: one is enough
@@ -123,7 +143,7 @@ type Service struct {
 	last             atomic.Pointer[status] // what clients are told while the player is busy
 
 	watching sync.Mutex // held while the watchers are sent a line
-	watchers []net.Conn
+	watchers []watcher
 	lastLine string
 	asked    atomic.Bool // whether a client has ever connected
 
@@ -373,6 +393,11 @@ func (s *Service) loop() {
 				} else {
 					r.Set("ok", true)
 				}
+				if p, ok := s.player.(interface{ Note() string }); ok {
+					if note := p.Note(); note != "" {
+						r.Set("note", note)
+					}
+				}
 				a.reply <- r
 			}
 			idleSince = time.Now()
@@ -381,8 +406,16 @@ func (s *Service) loop() {
 		}
 		s.safely("poll", func() error { s.player.Poll(); return nil })
 		s.publish()
-		if active(s.last.Load().doing()) {
+		st := s.last.Load()
+		on := active(st.doing()) && !st.waits // a queue that only waits is kept in its file: a new service goes on with it (#788)
+		if on {
 			idleSince = time.Now()
+		} else if time.Since(idleSince) > s.idleEnd && !s.watched() {
+			s.log.line("INFO", "idle for an hour; exiting")
+			s.end()
+			return
+		}
+		if on {
 			// A client that asks whether there's a service has the lock for a moment: look again.
 			// The video goes on while nobody else is here
 			if _, is := s.reachable(true); !is {
@@ -394,11 +427,6 @@ func (s *Service) loop() {
 				continue
 			}
 			s.log.line("INFO", "another service has taken its place; exiting")
-			s.end()
-			return
-		}
-		if time.Since(idleSince) > s.idleEnd && !s.watched() {
-			s.log.line("INFO", "idle for an hour; exiting")
 			s.end()
 			return
 		}
@@ -438,9 +466,13 @@ func (s *Service) end() {
 	s.safely("quit", func() error { s.player.End(); return nil })
 }
 
-// endUnlessOn ends the service if nothing is playing or paused. It's one of the player's commands,
-// so nothing starts between the look and the end.
-func (s *Service) endUnlessOn() error {
+// endUnlessOn ends the service if nothing is playing or paused, and it isn't past by yet (in Unix
+// milliseconds; 0 for any time). It's one of the player's commands, so nothing starts between the
+// look and the end.
+func (s *Service) endUnlessOn(by float64) error {
+	if by > 0 && float64(time.Now().UnixMilli()) > by { // it came late to this, and its client has given up
+		return refusal("it's too late to end the background service")
+	}
 	if st := s.player.Status(); active(st.doing()) {
 		return refusal("something is playing or paused")
 	}
@@ -468,6 +500,7 @@ func (s *Service) safely(what string, do func() error) (err error) {
 // publish says what the player is at now: to clients that ask, and to the watchers when it's
 // not what they were told last.
 func (s *Service) publish() {
+	s.checkFilm()
 	st := s.player.Status()
 	s.last.Store(&st)
 	line := py.Dumps(st.State, true) + "\n"
@@ -477,7 +510,7 @@ func (s *Service) publish() {
 		return
 	}
 	s.lastLine = line
-	s.watchers = slices.DeleteFunc(s.watchers, func(c net.Conn) bool { return !s.tell(c, line) })
+	s.watchers = slices.DeleteFunc(s.watchers, func(w watcher) bool { return !s.tell(w.conn, line) })
 }
 
 // tell sends a watcher a line. One that doesn't read them is hung up on, so that it can't hold
@@ -491,18 +524,25 @@ func (s *Service) tell(c net.Conn, line string) bool {
 	return true
 }
 
+// watcher is a client that's told each change of the state.
+type watcher struct {
+	conn    net.Conn
+	listens bool // no more than that: it's there whether or not anybody is about to cast
+}
+
+// watched is whether the service stays, idle, for somebody who watches.
 func (s *Service) watched() bool {
 	s.watching.Lock()
 	defer s.watching.Unlock()
-	return len(s.watchers) > 0
+	return slices.ContainsFunc(s.watchers, func(w watcher) bool { return !w.listens })
 }
 
 // watch sends a client the state from now on, until it hangs up.
-func (s *Service) watch(c net.Conn) {
+func (s *Service) watch(c net.Conn, listens bool) {
 	s.watching.Lock()
 	ok := s.tell(c, s.lastLine)
 	if ok {
-		s.watchers = append(s.watchers, c)
+		s.watchers = append(s.watchers, watcher{c, listens})
 	}
 	s.watching.Unlock()
 	if !ok {
@@ -511,7 +551,7 @@ func (s *Service) watch(c net.Conn) {
 	io.Copy(io.Discard, c) // until either side hangs up
 	s.watching.Lock()
 	defer s.watching.Unlock()
-	s.watchers = slices.DeleteFunc(s.watchers, func(w net.Conn) bool { return w == c })
+	s.watchers = slices.DeleteFunc(s.watchers, func(w watcher) bool { return w.conn == c })
 }
 
 func (s *Service) serve(c net.Conn) {
@@ -539,7 +579,7 @@ func (s *Service) serve(c net.Conn) {
 	case cmd == "status":
 		say(py.NewObject().Set("ok", true).Set("state", st.as(time.Now())))
 	case cmd == "watch":
-		s.watch(c)
+		s.watch(c, py.AsObject(req.Get("opts")).Get("listens") == true)
 	case cmd == "quit" && py.AsObject(req.Get("opts")).Get("unless_on") != true:
 		s.stop()
 		io.Copy(io.Discard, c) // it answers by ending
@@ -550,7 +590,7 @@ func (s *Service) serve(c net.Conn) {
 		}
 		do := func() error { return s.do(cmd, args, opts) }
 		if cmd == "quit" {
-			do = s.endUnlessOn
+			do = func() error { return s.endUnlessOn(number(opts.Get("by"))) }
 		}
 		reply := make(chan *py.Object, 1)
 		late := time.After(s.replyWait)

@@ -51,10 +51,11 @@ Item {
   // the same as `beam vol`.
   readonly property bool hasSonos: !!sonos.host
   // What to call it: the brand people see on the box
-  readonly property string speakerBrand: ({ heos: "HEOS", musiccast: "MusicCast" })[String(sonos.kind || "")] || "Sonos"
-  // In a speaker-only home, pin the selected speaker just as a TV is pinned.
-  readonly property string standaloneSpeaker: !target && hasSonos ? String(sonos.id || "") : ""
-  readonly property bool canControlAudio: canControlTV || (loaded && !missingCli && !migrationPending && standaloneSpeaker !== "")
+  function brandOf(kind) { return ({ heos: "HEOS", musiccast: "MusicCast" })[String(kind || "")] || "Sonos" }
+  readonly property string speakerBrand: brandOf(sonos.kind)
+  // A speaker picked, or the only kind of device there is, is pinned just as a TV is.
+  readonly property string standaloneSpeaker: pickedSpeaker || (!target && hasSonos ? String(sonos.id || "") : "")
+  readonly property bool canControlAudio: standaloneSpeaker !== "" ? loaded && !missingCli && !migrationPending && !speakerGone : canControlTV
   readonly property bool volumeReachable: hasSonos ? sonosReachable : tvOn
   readonly property bool muted: _muted >= 0 ? _muted === 1 : (hasSonos ? sonosMuted : tv.muted === true)
   readonly property var _reportedVolume: hasSonos ? sonos.volume : tv.volume
@@ -74,7 +75,7 @@ Item {
   // are deliberately absent: they last for the lifetime of the app.
   readonly property bool pendingActions: busy || youtubeAccepted || youtubeProcess.running
       || volumeAccepted || volumeProcess.running || volumeDebounce.running
-      || _pendingVolume !== null || _pendingSteps !== 0 || stdinJobs > 0
+      || _pendingVolume !== null || _steps.length > 0 || stdinJobs > 0
   // Process.running becomes true asynchronously. Mark an accepted action before
   // starting the process, so closing a window in that same event cannot kill it.
   property bool actionAccepted: false
@@ -92,6 +93,8 @@ Item {
   property var cs: ({ state: "idle", queue: [], index: -1, position: 0, duration: 0 })
   property bool watchCast: false
   readonly property bool casting: ["preparing", "starting", "playing", "paused"].indexOf(cs.state) >= 0
+  // No jump in a video that only waits, paused, to start: the caster refuses it
+  readonly property bool castCanSeek: casting && cs.waiting !== true
   readonly property string castPath: String(cs.src || "")
   readonly property string castName: String(cs.title || "")
   readonly property string castState: cs.state === "error" ? "failed" : (cs.state === "playing" || cs.state === "paused" ? cs.state : "starting")
@@ -112,6 +115,7 @@ Item {
   // beam starts the app with BEAM_TV set to the TV the command named, or the default. It
   // stays on that TV whatever `beam use` does later, until a request for another TV is
   // accepted (switchTo). With no TV set up yet it takes the first one status names.
+  // BEAM_WINDOW_SPEAKER is a speaker it named: the remote starts on that, and the TV waits.
   property string target: String(Quickshell.env("BEAM_TV") || "").replace(/^=/, "")
   function targetedFor(name, args) { return name ? ["-t", "=" + name].concat(args) : args }
   function targeted(args) { return targetedFor(target, args) }
@@ -121,7 +125,67 @@ Item {
   function tvLabel(id) { return String(id || "").replace(/_/g, " ") }
   readonly property string targetLabel: tvLabel(target)
 
-  // A request for another TV asks first ({ id, window, from, to }); the windows show it.
+  // ---- which speaker: picked here, apart from the terminal's and the TV's own ----
+  // "" while this controls a TV. With no TV set up it's the first speaker that status names. It stays
+  // on that speaker even once it's out of the settings: no other one gets what was meant for it.
+  property var speakers: []
+  property string pickedSpeaker: String(Quickshell.env("BEAM_WINDOW_SPEAKER") || "")
+  property bool speakerChosen: String(Quickshell.env("BEAM_WINDOW_SPEAKER") || "") !== ""   // by a person: a TV set up later doesn't take its place
+  property bool speakerGone: false     // out of the settings
+  readonly property bool speakerSaid: speakerGone || sonos.reachable !== undefined   // beam has answered for it
+  readonly property bool speakerMode: pickedSpeaker !== ""
+  readonly property string playback: String(sonos.playback || "")
+  readonly property bool canPlayPause: speakerMode && canControlAudio && sonosReachable && sonos.can_play_pause === true
+  // Both buttons while it doesn't say which it is
+  readonly property bool canPlay: canPlayPause && playback !== "PLAYING"
+  readonly property bool canPause: canPlayPause && playback !== "PAUSED_PLAYBACK" && playback !== "STOPPED"
+  readonly property string speakerState: !loaded || sonos.reachable === undefined ? strings.t("service.checking")
+      : speakerGone ? strings.t("service.speakerGone")
+      : sonosReachable ? strings.t("service.speaker") : strings.t("service.speakerNotAnswering")
+  // What to call a speaker: as a TV, with its brand when a TV has the same name
+  function speakerLabel(id) {
+    var here = speakers.filter(function(s) { return s.id === id })[0] || sonos
+    return tvLabel(id) + (tvs.some(function(t) { return t.id === id }) ? " · " + brandOf(here.kind) : "")
+  }
+  // What there is to pick from: the TVs, then the speakers
+  readonly property var devices: {
+    var out = tvs.map(function(t) {
+      return { type: "tv", id: t.id, label: tvLabel(t.id), about: t.kind + " · " + t.host, current: !speakerMode && t.id === target }
+    })
+    // A TV given by its address alone has no name, and is still the way back from a speaker
+    if (out.length === 0 && tvReachable) out.push({ type: "tv", id: "", label: strings.t("service.tv"), about: "", current: !speakerMode })
+    var list = speakers.some(function(s) { return s.id === pickedSpeaker }) || !speakerMode ? speakers : speakers.concat([{ id: pickedSpeaker }])
+    return out.concat(list.map(function(s) {
+      var here = s.id === pickedSpeaker, gone = here && speakerGone
+      return { type: "speaker", id: s.id, label: gone ? strings.t("service.unavailable").arg(speakerLabel(s.id)) : speakerLabel(s.id),
+               about: s.host ? brandOf(s.kind) + " · " + s.host : "", current: here }
+    }))
+  }
+  // The speaker a status told of. While one is picked, only word of that one counts.
+  function takeSpeaker(said, known) {
+    var onTv = !!tv.id || tvReachable, was = speakerGone
+    speakers = known || []
+    if (setup.configured === false || !speakerChosen && onTv) pickedSpeaker = ""
+    else if (!pickedSpeaker && !onTv) pickedSpeaker = String(said.id || "")
+    if (!pickedSpeaker) {
+      speakerChosen = false
+      speakerGone = false
+      sonos = said
+      return
+    }
+    speakerGone = !!known && !known.some(function(s) { return s.id === pickedSpeaker })
+    if (!speakerGone && String(said.id || "") === pickedSpeaker) { sonos = said; return }
+    sonos = Object.assign({}, sonos, { reachable: false, can_play_pause: false, playback: "" })
+    if (was && !speakerGone) _refreshAgain = true   // it's back in the settings: ask for it by name
+  }
+  // One that's gone isn't asked for: the answer would be an error, with no word of the others
+  function askedSpeaker() { return pickedSpeaker && !speakerGone ? ["-s", "=" + pickedSpeaker] : [] }
+  function speakerPlay(on) {
+    if (on ? canPlay : canPause) run(["-s", "=" + pickedSpeaker, "sonos", on ? "play" : "pause"], strings.t(on ? "service.play" : "service.pause"), "speaker", true)
+  }
+
+  // A request for another TV or speaker asks first ({ id, window, from, to, speaker: to is one,
+  // fromLabel, toLabel }); the windows show it. A speaker is the remote's alone: the caster's TV stays.
   // What became of the last requests, by id, for beam and the tests (shell.qml's state).
   property var pendingSwitch: null
   property var requests: ({})
@@ -132,9 +196,12 @@ Item {
     next[id] = outcome
     requests = next
   }
-  function askSwitch(id, window, to) {
+  function askSwitch(id, window, to, speaker) {
     if (pendingSwitch) noteRequest(pendingSwitch.id, "superseded")
-    pendingSwitch = { id: id, window: window, from: target, to: to }
+    var onSpeaker = window !== "cast" && speakerMode
+    pendingSwitch = { id: id, window: window, from: onSpeaker ? pickedSpeaker : target, to: to, speaker: speaker === true,
+                      fromLabel: onSpeaker ? speakerLabel(pickedSpeaker) : targetLabel || strings.t("service.tv"),
+                      toLabel: speaker ? speakerLabel(to) : tvLabel(to) || strings.t("service.tv") }
     noteRequest(id, "prompt")
   }
   function dropSwitch() {
@@ -147,7 +214,8 @@ Item {
     var asked = pendingSwitch
     noteRequest(asked.id, accept ? "accepted" : "declined")
     // Switched before the question goes: a window held for it starts on the new TV
-    if (accept) switchTo(asked.to)
+    if (accept && asked.speaker) selectSpeaker(asked.to)
+    else if (accept) switchTo(asked.to, asked.window === "cast")
     pendingSwitch = null
     return accept ? "accepted" : "declined"
   }
@@ -155,17 +223,22 @@ Item {
   // it was set for, and the windows rebind (RemoteWindow closes its pipe and starts one
   // for the new TV before taking keys again).
   signal retargeted()
-  function switchTo(name) {
-    if (!name || name === target) return
+  function switchTo(name, forCast) {
+    if (name === target ? !pickedSpeaker || forCast : !name) return
     if (volumeDebounce.running) {
       volumeDebounce.stop()
       runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
     }
-    _pendingSteps = 0
+    _steps = []
     clearBarVolume()
     target = name
     tv = ({})
-    sonos = ({})
+    if (!forCast) {
+      pickedSpeaker = ""
+      speakerChosen = false
+      speakerGone = false
+    }
+    if (!pickedSpeaker) sonos = ({})
     apps = []
     loaded = false
     _volume = -1
@@ -176,15 +249,36 @@ Item {
     retargeted()
     refresh()
   }
+  // A speaker on its own, in the remote. The TV stays the caster's.
+  function selectSpeaker(id) {
+    if (!id) return
+    if (id === pickedSpeaker) { speakerChosen = true; return }
+    if (volumeDebounce.running) {
+      volumeDebounce.stop()
+      runVolume(["vol", String(_volume)], _volumeFor, _volumeSpeakerFor)
+    }
+    pickedSpeaker = id
+    speakerChosen = true
+    speakerGone = false
+    _steps = []
+    clearBarVolume()
+    // Its host says that there's a speaker, so no level of the TV's shows for it
+    sonos = Object.assign({ id: id, host: id }, speakers.filter(function(s) { return s.id === id })[0])
+    _volume = -1
+    _muted = -1
+    retargeted()
+    refresh()
+  }
 
   function refresh() {
     if (statusProcess.running) {
       // A poll for the TV before a switch: ask again once it's done
-      if (statusProcess.forTarget !== target) _refreshAgain = true
+      if (statusProcess.forTarget !== target || statusProcess.forSpeaker !== pickedSpeaker) _refreshAgain = true
       return
     }
     statusProcess.forTarget = target
-    statusProcess.command = beam(["status", "--json"])
+    statusProcess.forSpeaker = pickedSpeaker
+    statusProcess.command = beam(askedSpeaker().concat(["status", "--json"]))
     statusProcess.running = true
   }
   property bool _refreshAgain: false
@@ -204,7 +298,7 @@ Item {
   function refreshApps(force) {
     var key = _appsKey
     if (key !== _appsFor) apps = []   // another TV: none of the old buttons may apply
-    if (!canControlTV) return
+    if (!canControlTV || speakerMode) return
     if (appsProcess.running) { if (force) _appsForcePending = true; return }
     // Once a minute; at once when a list made while the TV was away can now be checked
     // (not again and again for a TV that answers but won't list its apps)
@@ -250,7 +344,7 @@ Item {
     tvs = parsed.tvs || []
     // No TV was named when the app started (none was set up): stay on the first one named
     if (target === "" && tv.id) target = String(tv.id)
-    sonos = parsed.speaker || parsed.sonos || {}
+    takeSpeaker(parsed.speaker || parsed.sonos || {}, parsed.speakers)
     screen = parsed.screen || {}
     scenes = parsed.scenes || []
     loaded = true
@@ -266,7 +360,7 @@ Item {
 
   // Long-running actions (power, scenes, playback): one at a time. Returns whether it
   // started, so a caller shows its result early only for an action that's really running.
-  function run(args, label, kind) {
+  function run(args, label, kind, untargeted) {
     if (!canControlTV && ["power", "screen", "app", "key", "sleep", "use"].indexOf(kind) >= 0) return false
     if (busy) {
       actionStatus = strings.t("service.stillRunning").arg(runningLabel)
@@ -280,7 +374,7 @@ Item {
     errorHold.stop()
     actionAccepted = true
     actionProcess.began = false
-    actionProcess.command = beam(args)
+    actionProcess.command = untargeted ? ["beam"].concat(args) : beam(args)
     actionProcess.running = true
     return true
   }
@@ -312,12 +406,28 @@ Item {
   }
   property string _volumeFor: ""
   property string _volumeSpeakerFor: ""
-  function nudgeVolume(delta) {
+  // going: one of many, from a wheel or a key held down
+  function nudgeVolume(delta, going) {
     if (!canControlAudio) return
-    if (volumeLevel) setVolume(volume + delta)
-    else if (volumeAccepted || volumeProcess.running) { _pendingSteps += delta > 0 ? 1 : -1; _stepsFor = target }   // every press counts
+    // From a level nobody said, 0 would be the start: a step then
+    if (volumeLevel && (_volume >= 0 || _reportedVolume !== undefined && _reportedVolume !== null)) setVolume(volume + delta)
+    // No level to set (HDMI-CEC): a step for every press, one at a time. A wheel's don't wait for each
+    // other: they'd go on after it stopped
+    else if (volumeAccepted || volumeProcess.running) { if (!going) _steps.push({ up: delta > 0, at: Date.now() }) }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
   }
+  // The next of the steps pressed while one was on its way. A press that has waited over a second is
+  // dropped, and that's said: late, they'd all go on long after it. False: there's none.
+  function nextStep(failed) {
+    let late = 0
+    while (late < _steps.length && Date.now() - _steps[late].at > 1000) late++
+    let next = _steps[late]
+    _steps = _steps.slice(late + 1)
+    if (next) runVolume(["vol", next.up ? "up" : "down"])
+    if (late > 0 && !failed) holdError(strings.t("service.keyLate"))
+    return next !== undefined
+  }
+  property var _steps: []   // { up, at }, when there's no level to set; another TV gets none of them
   function toggleMute() {
     if (!canControlAudio) return
     var next = !muted
@@ -395,8 +505,6 @@ Item {
     volumeProcess.running = true
   }
   property var _pendingVolume: null   // { args, target, speaker }
-  property int _pendingSteps: 0   // vol up (+) and down (-) presses waiting, when there's no level to set
-  property string _stepsFor: ""   // the TV they're for (a switch drops them)
 
   function refreshVideos() {
     if (!videosProcess.running) videosProcess.running = true
@@ -442,14 +550,14 @@ Item {
   // a word of a search) is "…"
   readonly property var knownWords: [
     "--all", "--audio", "--extend", "--help", "--json", "--library", "--mirror", "--mode",
-    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "alert", "app", "apps",
+    "--no-audio", "--pos", "--scale", "--stdin", "--version", "-f", "-h", "-n", "adapters", "adb", "add", "agents", "alert", "app", "apps",
     "audio", "cast", "clear", "close", "daemon", "devmode", "discover", "doctor", "explain", "extend",
     "fetch", "ff", "find", "firewall", "foreground", "forget", "gridtype", "gui", "headless",
     "help", "host", "input", "install", "jump", "key", "library", "link", "list", "log", "logs",
-    "mcp", "menu", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
+    "mcp", "menu", "message", "mirror", "moonlight", "move", "mpris", "mute", "next", "notify", "off",
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
-    "resync", "rew", "scenes", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
+    "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
     "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch"
   ]
@@ -760,9 +868,10 @@ Item {
     id: statusProcess
     property bool exited: false
     property string forTarget: ""   // the TV it asked about: a reply for another is dropped
+    property string forSpeaker: ""
     command: ["beam", "status", "--json"]
     stdout: StdioCollector { id: statusOut; waitForEnd: true }
-    stderr: StdioCollector { waitForEnd: true }
+    stderr: StdioCollector { id: statusErr; waitForEnd: true }
     onRunningChanged: {
       if (running) exited = false
       // A command that isn't on PATH never starts, so it never emits onExited.
@@ -774,13 +883,19 @@ Item {
       if (code !== 0) root.logFailure(command, code, "")
       exited = true
       root.missingCli = false
-      if (forTarget !== root.target) {
-        // The app switched TVs while this ran: it says nothing of the TV controlled now
+      if (forTarget !== root.target || forSpeaker !== root.pickedSpeaker) {
+        // The app switched while this ran: it says nothing of the TV or speaker controlled now
         root._refreshAgain = false
         Qt.callLater(root.refresh)
         return
       }
       if (code === 0) root.applyStatus(statusOut.text)
+      else if (code === 2 && root.pickedSpeaker !== "" && !root.speakerGone && /^(?:beam|rimokon): no speaker called /m.test(String(statusErr.text || ""))) {
+        // The speaker picked is no longer set up: it stays picked, with nothing to press
+        root.takeSpeaker({}, root.speakers.filter(function(s) { return s.id !== root.pickedSpeaker }))
+        Qt.callLater(root.refresh)
+        return
+      }
       else root.statusFailure(code)
       if (root._refreshAgain) { root._refreshAgain = false; Qt.callLater(root.refresh) }
     }
@@ -899,18 +1014,14 @@ Item {
         root._volume = -1
         root._muted = -1
         root._pendingVolume = null
-        root._pendingSteps = 0
+        root._steps = []
       }
       root.volumeAccepted = false
       if (root._pendingVolume) {
         let next = root._pendingVolume
         root._pendingVolume = null
         root.runVolume(next.args, next.target, next.speaker)
-      } else if (root._pendingSteps !== 0) {
-        let up = root._pendingSteps > 0
-        root._pendingSteps += up ? -1 : 1
-        root.runVolume(["vol", up ? "up" : "down"], root._stepsFor)
-      } else {
+      } else if (!root.nextStep(code !== 0)) {
         delayedRefresh.restart()
       }
     }

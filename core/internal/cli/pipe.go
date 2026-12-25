@@ -1,16 +1,16 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/shared/term"
+	"github.com/eyadsibai/rimokon/core/internal/shared/keypress"
 )
 
 // beam's own pipe, for a TV whose driver has no Piper of its own (every kind but LG; Samsung
@@ -23,44 +23,34 @@ import (
 //	first answer, with "info": false for a TV that doesn't act on INFO (device.InfoKeyer)
 //
 // What this protocol can't drive yet (text, del, move, click, scroll, seek) is skipped, as
-// is any line it doesn't know. A command that fails is said on stderr ("<tool> pipe:
-// <command>: <why>") and the pipe goes on; the session makes the next command reach the
-// TV afresh. It ends when in does (nil), when ctx is done, or when the TV can't say whether
-// it's on (the first time: why; later, anything but ErrBusy, which is asked again later).
+// is any line it doesn't know. A key that can't go out in time is dropped (keypress). A command
+// that fails is said on stderr ("<tool> pipe: <command>: <why>") and the pipe goes on; the
+// session makes the next command reach the TV afresh. It ends when its input does
+// (nil), when ctx is done, or when the TV can't say whether it's on (the first time: why;
+// later, anything but ErrBusy, which is asked again later).
 // A session that holds what other commands need (device.Idler: HDMI-CEC's adapter) lets
 // it go whenever the pipe hasn't used it for its IdleAfter.
+
+// lines is where a pipe's lines go, each written at once: some come from other goroutines.
+type lines struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lines) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
 
 // wakePoll is how soon after a wake the power is asked again.
 const wakePoll = 5 * time.Second
 
-// readAhead is how many lines the pipe reads ahead of what it has done.
-const readAhead = 64
-
 // sessionPipe runs beam's own pipe on s, which says its power through p.
-func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.PowerPoller, in io.Reader, out io.Writer) error {
-	// Lines are read from the start, as they come, some ahead (as cectv's reader thread
-	// queued them): one that has come is taken before a poll is due
-	in, release := term.Interruptible(in)
-	defer release()
-	lines, quit := make(chan string, readAhead), make(chan struct{})
-	defer close(quit)
-	go func() {
-		defer close(lines)
-		r := bufio.NewReader(in)
-		for {
-			line, err := r.ReadString('\n')
-			if line != "" {
-				select {
-				case lines <- strings.TrimSuffix(line, "\n"):
-				case <-quit:
-					return
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
+func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.PowerPoller, lines <-chan keypress.Line, out io.Writer) error {
+	if w, ok := s.(device.SettingsWarner); ok {
+		w.WarnOnInvalidConfig(c.stderr, c.voice().tool+" pipe")
+	}
 	emit := func(line string) { io.WriteString(out, line+"\n") }
 	// idle fires once the session has gone unused for its IdleAfter (never, without Idler)
 	idler, _ := s.(device.Idler)
@@ -101,8 +91,10 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 	next := time.NewTimer(p.PollEvery())
 	defer next.Stop()
 	// do runs one line
-	do := func(line string) {
-		cmd, rest, _ := strings.Cut(line, " ")
+	do := func(line keypress.Line) {
+		ctx := line.In(ctx)
+		defer line.Done()
+		cmd, rest, _ := strings.Cut(strings.TrimSuffix(line.Text, "\n"), " ")
 		var err error
 		switch {
 		case cmd == "key" && rest != "":
@@ -117,6 +109,12 @@ func (c *command) sessionPipe(ctx context.Context, s device.Session, p device.Po
 			return
 		}
 		used()
+		if ctx.Err() == nil {
+			line.Answer(ctx, err)
+		}
+		if errors.Is(err, keypress.ErrLate) || errors.Is(err, device.ErrVolumePolicy) && line.Late() {
+			return // dropped, and said
+		}
 		if err != nil && ctx.Err() == nil { // stopped (Ctrl-C): nothing to say, the pipe ends
 			fmt.Fprintf(c.stderr, "%s pipe: %s: %v\n", c.voice().tool, cmd, err)
 		}

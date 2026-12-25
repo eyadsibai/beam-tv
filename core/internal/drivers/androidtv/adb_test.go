@@ -1185,3 +1185,43 @@ func TestStatusGivesAdbItsTimeInAll(t *testing.T) {
 		t.Errorf("%v, saved %s", err, configText(t))
 	}
 }
+
+func TestAdbCommandAsPeopleTypeIt(t *testing.T) {
+	a := withAdb(t, nil)
+	oldIn, oldTerm := adbStdin, isTerminal
+	isTerminal = func() bool { return true }
+	t.Cleanup(func() { adbStdin, isTerminal = oldIn, oldTerm })
+	scratchConfig(t, "default = \"den\"\ntv.den.kind = \"androidtv\"\ntv.den.host = \"127.0.0.9\"\n")
+	run := func(answers string, args ...string) (string, error) {
+		adbStdin = strings.NewReader(answers)
+		var out bytes.Buffer
+		err := adbDriver(map[string]string{"adb": ""}).ToolCommand(bg, "adb", args, &out)
+		return out.String(), err
+	}
+	for _, ask := range []string{"-h", "--help", "help"} {
+		if out, err := run("", ask); err != nil || out != adbHelp+"\n" {
+			t.Errorf("%s: %q %v", ask, out, err)
+		}
+	}
+	const usage = "usage: rimokon -t den tv adb pair [<ip>:]<port> <code>   (from \"Pair device with pairing code\")"
+	says(t, second(run("", "pair", "37099", "123", "456")), device.ErrCantDo, usage)
+	if n := len(a.calls()); n != 0 {
+		t.Errorf("adb ran %d times: %v", n, a.calls())
+	}
+	a.set(map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Out: "Successfully paired to x"}},
+		"connect 127.0.0.9:41000": {{Out: "connected to 127.0.0.9:41000"}}, "devices": {{}, {Out: "127.0.0.9:41000\tdevice\n"}}})
+	if out, err := run("41000\n", "pair", ":37099", "123456"); err != nil || !strings.HasPrefix(out, "paired.\n") {
+		t.Errorf("a port with its colon: %q %v", out, err)
+	}
+	a.set(map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Out: "Successfully paired to x"}},
+		"connect 127.0.0.9:41000": {{Out: "connected to 127.0.0.9:41000"}}, "devices": {{}, {Out: "127.0.0.9:41000\tdevice\n"}}})
+	if out, err := run("  Yes \n 127.0.0.9:37099 \n 123456 \n 41000 \n", "setup"); err != nil {
+		t.Errorf("answers with spaces: %q %v", out, err)
+	}
+	a.set(map[string][]adbSays{"pair 127.0.0.9:37099 123456": {{Code: 1}}})
+	says(t, second(run("", "pair", "37099", "123456")), device.ErrCantDo, "pairing didn't work: no answer (the code changes each time the TV shows it)")
+
+	// what's missing is said first, whatever the command
+	t.Setenv("PATH", t.TempDir())
+	says(t, second(run("", "frob")), device.ErrCantDo, adbInstallHint())
+}

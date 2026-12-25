@@ -11,12 +11,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 )
 
 // checkCasting is about the cast service, and whether the firewall lets each TV fetch from it.
-func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
+func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house, answered map[address]portReply) {
 	dir, err := runtime.Find("cast")
 	switch {
 	case err != nil:
@@ -35,14 +36,25 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 	if !d.linux {
 		return
 	}
+	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
+	others, err := d.others(ctx)
 	if !d.ufwIsOn(ctx) {
-		r.add("casting", OK, "firewall", "ufw isn't running, so nothing is blocked", "")
+		switch {
+		case err != nil:
+			r.add("casting", Skip, "firewall", "not checked: "+err.Error(), "")
+		case others != "":
+			r.add("casting", Skip, "firewall", unread(others, port, h.tvs), "")
+		default:
+			r.add("casting", OK, "firewall", NoFirewall, "")
+		}
 		return
 	}
-	port := cmp.Or(h.settings.Value("DLNA_PORT"), os.Getenv("DLNA_PORT"), "8765") // the config wins, as for every command
+	if others != "" {
+		r.add("casting", Skip, "other firewall", unread(others, port, h.tvs), "")
+	}
 	if n, ok := py.Int(port); ok && n.Sign() == 0 {
 		for _, tv := range h.tvs {
-			if tv.Value("host") == "" || tv.Value("kind") == "cec" {
+			if tv.Value("host") == "" || device.About(tv.Value("kind")).NoNetwork {
 				continue
 			}
 			r.add("casting", Warn, "firewall", "ufw is running. A firewall rule can't follow a randomly selected casting port. Firewall reachability was not assessed",
@@ -51,24 +63,20 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 		}
 		return
 	}
-	// ufw keeps the rules for IPv6 apart
-	rules, err := os.ReadFile(d.root + "/etc/ufw/user.rules")
-	rules6, err6 := os.ReadFile(d.root + "/etc/ufw/user6.rules")
-	if err != nil && err6 != nil {
+	all := d.readUFW()
+	if !all.ok4 && !all.ok6 {
 		r.add("casting", Skip, "firewall", "ufw is running but its rules can't be read without sudo",
 			"rimokon firewall   (checks and adds what's missing)")
 		return
 	}
 	for _, tv := range h.tvs {
 		name, host := tv.Value("name"), tv.Value("host")
-		if host == "" || tv.Value("kind") == "cec" { // (no network to let through)
+		if host == "" || device.About(tv.Value("kind")).NoNetwork { // (no network to let through)
 			continue
 		}
 		title := "firewall lets " + name + " in"
-		rules, readable := string(rules), err == nil
-		if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() {
-			rules, readable = string(rules6), err6 == nil
-		}
+		host, fix, named := ruleHost(tv, answered)
+		rules, readable := all.of(host)
 		said := unsettled
 		if readable {
 			said = ufwVerdict(rules, host, port, false)
@@ -80,12 +88,15 @@ func (d *Doctor) checkCasting(ctx context.Context, r *Report, h house) {
 			r.add("casting", Warn, title, "can't tell from ufw's rules whether "+host+" may fetch what's cast (port "+port+")",
 				"sudo ufw status numbered   (the first rule that matches wins)")
 		case ufwVerdict(rules, host, port, true) == allowed:
+			first := " or: sudo ufw insert 1 allow from " + host + " to any port " + port
+			if named {
+				first = "; " + fix
+			}
 			r.add("casting", Fail, title, "an earlier ufw rule blocks "+host+" from fetching what's cast (port "+port+
-				"), before the one that allows it", "sudo ufw status numbered, then delete that rule or: sudo ufw insert 1 allow from "+
-				host+" to any port "+port)
+				"), before the one that allows it", "sudo ufw status numbered, then delete that rule"+first)
 		default:
 			r.add("casting", Fail, title, "ufw blocks "+host+" from fetching what's cast (port "+port+")",
-				"rimokon -t "+name+" firewall")
+				fix)
 		}
 	}
 }
@@ -122,6 +133,11 @@ const (
 // allow; with none, ufw's default blocks. allowsOnly leaves the deny rules out: is there an
 // allow at all?
 func ufwVerdict(rules, host, port string, allowsOnly bool) verdict {
+	return protoVerdict(rules, host, "tcp", port, allowsOnly)
+}
+
+// protoVerdict is ufwVerdict for a port of either protocol, tcp or udp.
+func protoVerdict(rules, host, by, port string, allowsOnly bool) verdict {
 	for _, line := range strings.Split(rules, "\n") {
 		words, ok := strings.CutPrefix(line, "### tuple ### ")
 		if !ok {
@@ -139,7 +155,7 @@ func ufwVerdict(rules, host, port string, allowsOnly bool) verdict {
 		action, _, _ := strings.Cut(f[0], "_") // allow_log, deny_log-all: logging doesn't change what it does
 		proto, dport, dst, sport, src, way := f[1], f[2], f[3], f[4], f[5], f[len(f)-1]
 		lets := action == "allow" || action == "limit"
-		if allowsOnly && !lets || !strings.HasPrefix(way, "in") || proto != "any" && proto != "tcp" {
+		if allowsOnly && !lets || !strings.HasPrefix(way, "in") || proto != "any" && proto != by {
 			continue
 		}
 		from, to := addressIn(src, host), portIn(dport, port)

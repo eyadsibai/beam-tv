@@ -24,9 +24,8 @@ import (
 // The speakers: beam vol, mute and unmute through the speaker linked to the TV (or picked
 // with -s), and beam sonos's own commands. Other Sonos commands use optional soco-cli.
 
-// tvKinds lists the supported TV kinds; an empty kind uses LG discovery.
-var tvKinds = map[string]bool{"": true, "lg": true, "samsung": true, "androidtv": true, "dlna": true,
-	"chromecast": true, "cec": true}
+// knownKind says whether a TV's kind is one that Rimokon drives. No kind is: an LG is looked for.
+func knownKind(kind string) bool { return kind == "" || device.Has(kind) }
 
 // speakerOf is the speaker a command goes to, as the bash beam has it: the one resolved, when
 // it has an address. Its kind is sonos when the settings name none (the bash beam's
@@ -35,7 +34,7 @@ func speakerOf(spk *config.Dict) (device.SpeakerConfig, bool) {
 	if spk == nil || spk.Value("host") == "" {
 		return device.SpeakerConfig{}, false
 	}
-	c := device.SpeakerConfig{Name: spk.Value("name"), Kind: or(spk.Value("kind"), "sonos"), Host: spk.Value("host"),
+	c := device.SpeakerConfig{Name: spk.Value("name"), Kind: or(spk.Value("kind"), config.DefaultSpeakerKind), Host: spk.Value("host"),
 		Fields: map[string]string{}}
 	for _, k := range spk.Keys() {
 		c.Fields[k] = spk.Value(k)
@@ -53,7 +52,7 @@ type speakerCommand struct {
 
 // speakerSetupError reports a configured kind with no driver.
 func (b *beam) speakerSetupError(c device.SpeakerConfig) int {
-	return b.die(fmt.Sprintf("speaker %s has an unknown kind '%s' (sonos, heos or musiccast)", or(c.Name, c.Host), c.Kind))
+	return b.die(fmt.Sprintf("speaker %s has an unknown kind '%s' (%s)", or(c.Name, c.Host), c.Kind, config.OneOf(config.OwnSpeakerKinds)))
 }
 
 // openSpeaker is the configured speaker with its kind's voice.
@@ -121,9 +120,9 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 			fmt.Fprintln(c.stdout, v.Level)
 		}
 	case "up":
-		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: 5})
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: min(5*max(1, c.times), louderMost)})
 	case "down":
-		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: -5})
+		err = c.sp.SetVolume(ctx, device.VolumeChange{Step: -5 * max(1, c.times)})
 	default:
 		err = c.sp.SetVolume(ctx, device.VolumeChange{To: level})
 	}
@@ -136,7 +135,7 @@ func (c *speakerCommand) vol(ctx context.Context, args []string) int {
 // askSpeaker asks the speaker for beam status, on the side: its answer comes on said, empty
 // when it has none (a failure is reported as a part missing, and only logged), or when no
 // speaker is picked or linked. The second result reports native play/pause support.
-func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool) {
+func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, bool, device.Speaker) {
 	ch := make(chan device.SpeakerStatus, 1)
 	cfg, ok := speakerOf(b.spk)
 	var c *speakerCommand
@@ -148,7 +147,7 @@ func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, 
 	}
 	if !ok || c.setup != nil {
 		ch <- device.SpeakerStatus{}
-		return ch, false
+		return ch, false, nil
 	}
 	go func() {
 		st, err := c.sp.Status(ctx)
@@ -157,7 +156,7 @@ func (b *command) askSpeaker(ctx context.Context) (<-chan device.SpeakerStatus, 
 		}
 		ch <- st
 	}()
-	return ch, speakerCanPlayPause(cfg.Kind, c.sp)
+	return ch, speakerCanPlayPause(cfg.Kind, c.sp), c.sp
 }
 
 // speakerCanPlayPause reports whether Beam has native transport commands for
@@ -209,7 +208,7 @@ var sonosOwn = map[string]bool{"volume": true, "relative_volume": true, "mute": 
 func (b *beam) sonos(ctx context.Context, args []string, spk *config.Dict) int {
 	name, host, kind := "", "", ""
 	if spk != nil {
-		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), "sonos")
+		name, host, kind = spk.Value("name"), spk.Value("host"), or(spk.Value("kind"), config.DefaultSpeakerKind)
 	}
 	if host == "" { // none linked or picked: the only one set up (its kind as written)
 		choice, _ := planning.SonosChoice(spk, b.settings)

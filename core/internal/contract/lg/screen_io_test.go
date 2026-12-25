@@ -176,7 +176,8 @@ func TestScreenPairAgain(t *testing.T) {
 	}
 	h.Beam("vol").Want(0, "volume:  12 \n", "")
 	h.sim.Set(to{"forget": true, "pairing": "deny"})
-	h.Beam("pair").Want(1, "", prompt+"lgtv: pairing refused: 403 User denied access\n")
+	h.Beam("pair").Want(1, "", prompt+"lgtv: pairing refused: 403 User denied access\n"+
+		"The TV refused this computer.\nTry: run it again and choose Yes on the TV.\n")
 	before = h.state().Prompts
 	for _, args := range [][]string{{"pair", "127.0.0.9"}, {"tv", "pair", "127.0.0.9"}} {
 		h.Home.Beam(args...).Want(2, "", "beam: rimokon pair takes no address for the living (lg); to set up the TV at an address: rimokon setup <ip>\n")
@@ -193,10 +194,12 @@ func TestScreenTVOffBeforeUsage(t *testing.T) {
 	h.sim.Set(to{"power": "off"})
 	for _, args := range [][]string{
 		{"open", "https://example.com"}, {"open"}, {"type", "hi"}, {"type"}, {"gridtype", "x"}, {"gridtype"},
-		{"shot"}, {"shot", "x.gif"}, {"peek", "soon"}, {"play"}, {"rew"}, {"pair"},
+		{"shot"}, {"shot", "x.gif"}, {"peek", "soon"}, {"play"}, {"rew"},
 	} {
 		h.Beam(args...).WantMatch(1, "", unreachable(h.host))
 	}
+	h.Beam("pair").WantMatch(1, "", strings.Replace(unreachable(h.host), ` Is it on\? Try: rimokon on`, "", 1)+regexp.QuoteMeta("The TV's address answers, but refuses the remote's port.\n"+
+		"Likely: LG Connect Apps (or Mobile TV On) is off, or the TV is in standby.\nTry: turn the TV on, then check that setting under Network.\n"))
 }
 
 func TestScreenDispatch(t *testing.T) {

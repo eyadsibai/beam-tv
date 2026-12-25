@@ -10,7 +10,7 @@ Text {
 
   // Callers bind `text`, which may hold a file's or a TV's name: never rich text
   textFormat: Text.PlainText
-  color: Qt.darker(foreground, 1.4)
+  color: Style.quietFor(foreground, 1.4)
   font.family: fontFamily
   font.pixelSize: fontSize
   font.bold: true

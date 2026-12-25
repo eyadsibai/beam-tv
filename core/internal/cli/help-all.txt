@@ -10,6 +10,7 @@ HDMI-CEC), speakers and casting.
 
   rimokon version | --version  installed Rimokon version
   rimokon setup [ip]          find the TVs and speakers on the network, pair, name and save them
+  rimokon setup --yes [ip]    accept the LG Developer Mode renewal timer offer
   rimokon tvs | speakers      what's set up (* marks the TV commands go to)
   rimokon tvs [--json]        machine-readable list; rimokon speakers also accepts --json
   rimokon use <tv>            make this the TV commands go to
@@ -19,6 +20,7 @@ HDMI-CEC), speakers and casting.
   rimokon adapters [--json]   the HDMI-CEC adapters on this computer (Linux): what a TV it's
                               plugged into is controlled through
   rimokon status [--json]     TV power/app/volume + speaker volume (--json: for the bar widget)
+                              --all [--json] shows every configured TV and speaker without waking or pairing
   rimokon doctor [--json]     check the whole setup and say what to fix (changes nothing)
   rimokon explain [--json] <command...>
                               show the intended target and capability without running the command
@@ -35,6 +37,13 @@ HDMI-CEC), speakers and casting.
   rimokon tv off --in <time>  a sleep timer: turn the TV off in 90s, 45m, 1h30m or N minutes,
                               even after the terminal closes (a new one replaces it)
   rimokon tv off --cancel     stop the TV's sleep timer
+  rimokon schedule add daily|weekdays|weekends HH:MM [--zone ZONE] [-t =TV|-s =SPEAKER] ACTION
+                              recurring actions on Linux, with an exact saved device or scene
+                              (on/off, mute/unmute, vol N, play/pause/stop, wait-tv, app NAME;
+                              a scheduled scene may only use these supported actions)
+  rimokon schedule list [--json]  show recurring schedules, next run and named time zone
+  rimokon schedule disable|remove ID
+                              stop a recurring schedule or delete it
   rimokon youtube <url|id>    play a YouTube video on the TV (--stdin: the link on stdin)
   rimokon youtube search [--on-tv] <query>
                               search YouTube: one JSON line per video (any TV, or none), or
@@ -55,14 +64,16 @@ HDMI-CEC), speakers and casting.
                               hold one key on a supported TV (for example: --hold 1s RIGHT)
   rimokon notify <message>    show a message on the TV (LG)
                               -t <tv> notify --stdin reads one line (up to 160 characters)
-                              the TV must be paired; a known off screen is refused
-  rimokon alert [--for <duration>] <message>
+                              the TV must be paired; --wake turns it on first, if it's off
+                              exits 3 if the TV is off or can't be reached
+  rimokon alert [--for <duration>] [--wake] <message>
                               a small window with an OK button, low on the screen (LG);
                               it stays until someone presses OK
                               --for closes it after a duration (e.g. 30s)
                               -t <tv> alert --stdin reads one line (up to 160 characters)
                               use -- before a literal message starting with a dash
-                              the TV must already be paired; never wakes the TV
+                              the TV must already be paired; --wake turns it on first, if it's off
+                              exits 3 if the TV is off or can't be reached
   rimokon open <url>          open a link in the TV's web browser (--stdin: the link on stdin)
   rimokon type [--enter] <text>  type into the TV's on-screen keyboard (a search box, say);
                               --enter presses Enter after; --stdin takes the text from stdin
@@ -88,13 +99,23 @@ HDMI-CEC), speakers and casting.
   rimokon mute | unmute       mute or unmute the TV or linked speaker
   rimokon remote              a remote in this terminal: arrows, OK, back, home, volume,
                               typing where the TV takes it, and on LG its pointer (q quits)
+                              Android TV holds in Kitty or a terminal with Kitty key-up events:
+                              RIMOKON_REMOTE_KEY_EVENTS=1 rimokon remote
+                              Other terminals keep single taps.
   rimokon remote --window [--toggle]
                               the remote in a window of its own (Linux, with Quickshell);
                               --toggle closes it when it's open, and --window --check says
-                              whether it can open here; with -t NAME, one already running on
-                              another TV asks before it switches
+                              whether it can open here; with -t NAME it's for that TV, with
+                              -s NAME for a speaker on its own, and one already running on
+                              another asks before it switches
   rimokon pipe                one connection driven from stdin, for the bar widget: keys,
                               pointer and text in, what changes on the TV out as JSON lines
+  rimokon message [--for 15s] [--over] <text>|--stdin
+                              show a full-screen message without waking the TV
+                              exit 3 if off or unreachable before sending, 1 if delivery is uncertain
+                              --over pauses and resumes a single Rimokon film
+  rimokon message --clear     end this TV's message early
+  rimokon message --save <png>  save a local full-screen message preview (FFmpeg with libass)
   rimokon cast <file|dir|url>...  play videos on the TV, with subtitles, in a queue that resumes
                               local music files and album folders use the same queue
   rimokon cast --plan [--json] <file> [--to A,B | --all]
@@ -125,8 +146,10 @@ HDMI-CEC), speakers and casting.
                               toggle just the virtual Hyprland `TV` monitor
   rimokon devmode [renew|status|fetch|set <tok>|gui]
                               LG Developer Mode session renewal & webOS Dev Manager
+  rimokon devmode install moonlight  install over LG Developer Mode SSH
   rimokon wait-tv [secs]      wait until the TV answers (default 40s)
   rimokon firewall [remove]   let the TV reach this machine for casting (asks for sudo)
+                              and for the wireless screen, once it has been used
   rimokon <scene>             run ~/.config/rimokon/scenes/<scene> (one rimokon command per line)
   rimokon scenes              list scenes
   rimokon mpris               show TV playback and casting as a media player (MPRIS), so
@@ -135,6 +158,14 @@ HDMI-CEC), speakers and casting.
   rimokon web [--port N] [--host ADDR] [--new-token]
                               a remote for phones and tablets on your network: prints a
                               private link (and a QR code with qrencode); Ctrl+C stops it
+  rimokon agents [status]     list local copies of the Rimokon skill
+  rimokon agents install [AGENT...]
+                              add or update the skill, or print MCP config
+  rimokon agents remove [AGENT...]
+                              remove only intact copies installed by Rimokon
+                              claude has its own copy. codex, gemini and opencode
+                              share one (shared). Removing it affects all three.
+                              claude-desktop, cursor and vscode: print config only
   rimokon mcp                 an MCP server on stdin/stdout, so AI apps (Claude Desktop,
                               Cursor, VS Code, ...) can control the TV; the app starts it
 

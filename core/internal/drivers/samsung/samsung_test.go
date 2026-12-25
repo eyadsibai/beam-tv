@@ -44,9 +44,11 @@ type fakeTV struct {
 	probes   []string
 	launches []string
 	asks     int
+	infos    int      // how often it was asked what it is
 	opens    int      // remote WebSocket connections asked for
 	closes   int      // and of those it took, the ones that ended
 	noToken  bool     // lets a new client in without issuing a token
+	shown    []string // the tokens its remote WebSocket was sent
 	onPrompt func()   // run as the TV asks, before it lets the client in
 	links    []string // ed.apps.launch: "<appId> <action_type> <metaTag>"
 	sent     []string // every message, as it came
@@ -69,6 +71,9 @@ func newFakeTV(t *testing.T) *fakeTV {
 		tv.mu.Lock()
 		on := tv.power == "on"
 		tv.opens++
+		if token := r.URL.Query().Get("token"); token != "" {
+			tv.shown = append(tv.shown, token)
+		}
 		tv.mu.Unlock()
 		if !on {
 			http.Error(w, "standby", http.StatusServiceUnavailable)
@@ -102,6 +107,7 @@ func port(s *httptest.Server) string {
 func (tv *fakeTV) serveInfo(w http.ResponseWriter, r *http.Request) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
+	tv.infos++
 	if body, ok := strings.CutPrefix(tv.info, "="); ok {
 		fmt.Fprint(w, body)
 		return
@@ -268,7 +274,9 @@ func TestStatus(t *testing.T) {
 	fresh(t, living)
 	tv := newFakeTV(t)
 	ctx := context.Background()
-	st, err := connect(t, tv.driver()).Status(ctx)
+	d := tv.driver()
+	d.mac = "" // as living has none saved
+	st, err := connect(t, d).Status(ctx)
 	if err != nil || st.Name != "[TV] Q60 QE55" || st.Power != "on" || !st.Volume.Known || st.Volume.Level != 15 ||
 		!st.Answered.Power || !st.Answered.Volume || st.Answered.App {
 		t.Errorf("on: %+v, %v", st, err)
@@ -293,7 +301,7 @@ func TestStatus(t *testing.T) {
 	}
 	// the volume's failure is dlna's, in its voice
 	tv.set(func() { tv.info = "" })
-	d := tv.driver()
+	d = tv.driver()
 	d.volume = func(ctx context.Context, host string) (int, bool, error) { return 0, false, errors.New("no answer") }
 	var te *device.ToolError
 	if _, err = connect(t, d).Status(ctx); !errors.As(err, &te) || err.Error() != "dlna: no answer" {

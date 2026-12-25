@@ -42,6 +42,9 @@ type Conn struct {
 // when the dialled hostname was resolved to a different address.
 func (c *Conn) RemoteAddr() net.Addr { return c.conn.RemoteAddr() }
 
+// NetConn is the connection underneath: TCP, or TLS over it.
+func (c *Conn) NetConn() net.Conn { return c.conn }
+
 // HandshakeError is a handshake the other end answered with something else than 101. Only
 // the status code is the other end's: its own reason is never kept, as it may repeat what
 // the request's link carried (a Samsung TV's token).

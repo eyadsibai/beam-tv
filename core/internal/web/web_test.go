@@ -32,7 +32,8 @@ import (
 // fake answers for beam and cast, and has the clock.
 type fake struct {
 	mu     sync.Mutex
-	asked  int    // how often for the apps
+	asked  int // how often for the apps
+	ran    []string
 	status string // what beam status --json prints
 	apps   string
 	hold   chan struct{} // the next answer about the apps waits for this
@@ -42,8 +43,9 @@ type fake struct {
 func (f *fake) run(argv []string, _ time.Duration, _ string) (bool, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ran = append(f.ran, strings.Join(argv, " "))
 	switch strings.Join(argv[len(argv)-2:], " ") {
-	case "status --json":
+	case "--json --remote-controls":
 		return true, f.status
 	case "apps --json":
 		f.asked++
@@ -163,18 +165,18 @@ func TestTheAppsDontHoldUpTheStatusNorLandOnAnotherTV(t *testing.T) {
 	}
 }
 
+// pipes says whether the pipe sent a line that was made now.
+func pipes(b *Beam, text string) bool {
+	how, _ := b.sendPipe(text, turn{made: time.Now(), queue: newQueue()})
+	return how == sent
+}
+
 func TestAnUnusedPipeCloses(t *testing.T) {
 	f, b := newFake(t)
-	dir := t.TempDir()
-	out := filepath.Join(dir, "out")
-	beam := filepath.Join(dir, "beam")
-	b.Path = func() string { return beam }
-	if err := os.WriteFile(beam, []byte("#!/bin/sh\nout=\"${0%/*}/out\"\necho \"$*\" >>\"$out\"\nexec cat >>\"$out\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	lines := answering(t, b, "")
 	f.set("living", "", "")
 	shown(t, b)
-	if !b.sendPipe("key UP") {
+	if !pipes(b, "key UP") {
 		t.Fatal("no pipe")
 	}
 	p := b.pipe
@@ -183,12 +185,6 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	if b.pipe != p {
 		t.Error("closed within the minute")
 	}
-	for range 500 {
-		if data, _ := os.ReadFile(out); string(data) == "tv pipe\nkey UP\n" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 	f.at = f.at.Add(time.Second)
 	b.closeIdlePipe()
 	select {
@@ -196,8 +192,8 @@ func TestAnUnusedPipeCloses(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("still running after a minute")
 	}
-	if data, _ := os.ReadFile(out); b.pipe != nil || string(data) != "tv pipe\nkey UP\n" {
-		t.Errorf("pipe %v, it got %q", b.pipe, data)
+	if got := lines(); b.pipe != nil || !slices.Equal(got, []string{"key_UP"}) {
+		t.Errorf("pipe %v, it got %q", b.pipe, got)
 	}
 }
 
@@ -206,12 +202,12 @@ func TestAnEndedPipeIsClosed(t *testing.T) {
 	f, b := newFake(t)
 	beam := filepath.Join(t.TempDir(), "beam")
 	b.Path = func() string { return beam }
-	if err := os.WriteFile(beam, []byte("#!/bin/sh\nread line\n"), 0o755); err != nil { // one line, then it ends
+	if err := os.WriteFile(beam, []byte("#!/bin/sh\nread line\necho '{\"id\": 1, \"sent\": true}'\n"), 0o755); err != nil { // one line, then it ends
 		t.Fatal(err)
 	}
 	f.set("living", "", "")
 	shown(t, b)
-	if !b.sendPipe("key UP") {
+	if !pipes(b, "key UP") {
 		t.Fatal("no pipe")
 	}
 	p := b.pipe
@@ -220,7 +216,7 @@ func TestAnEndedPipeIsClosed(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the pipe still runs")
 	}
-	if !b.sendPipe("key DOWN") { // a new one
+	if !pipes(b, "key DOWN") { // a new one
 		t.Fatal("no new pipe")
 	}
 	if _, err := p.in.Write(nil); !errors.Is(err, os.ErrClosed) {
@@ -240,13 +236,15 @@ func TestAStuckPipe(t *testing.T) {
 	}
 	f.set("living", "", "")
 	shown(t, b)
-	if !b.sendPipe("key UP") { // it fits
+	b.mu.Lock()
+	if !b.openPipe() {
 		t.Fatal("no pipe")
 	}
 	p := b.pipe
+	b.mu.Unlock()
 	full := strings.Repeat("x", 1<<17) // more than a pipe holds
 	sent := make(chan bool, 1)
-	go func() { sent <- b.sendPipe(full) }()
+	go func() { sent <- pipes(b, full) }()
 	select {
 	case ok := <-sent:
 		if ok {
@@ -261,7 +259,7 @@ func TestAStuckPipe(t *testing.T) {
 		t.Error("the stuck pipe still runs")
 	}
 
-	go func() { sent <- b.sendPipe(full) }()
+	go func() { sent <- pipes(b, full) }()
 	time.Sleep(200 * time.Millisecond) // it waits for the pipe
 	done := make(chan struct{})
 	go func() {

@@ -3,12 +3,15 @@
 package contract
 
 import (
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -68,8 +71,9 @@ func loopback(t testing.TB, one bool, lockPath string, ports []int) string {
 		t.Fatal(err)
 	}
 	// The simulator before this one may take a moment to let them go
-	free := wait(5*time.Second, func() bool { return portsFree("127.0.0.1", ports) })
-	Need(t, free, fmt.Sprintf("needs ports %v on 127.0.0.1, and they're taken", ports))
+	var by []string
+	free := wait(5*time.Second, func() bool { by = taken("127.0.0.1", ports); return len(by) == 0 })
+	Need(t, free, fmt.Sprintf("needs ports %v on 127.0.0.1, and they're taken: %s", ports, strings.Join(by, ", ")))
 	return "127.0.0.1"
 }
 
@@ -100,29 +104,104 @@ func takeTurn(t testing.TB) {
 	})
 }
 
-// portsFree is whether the ports can be had on host, for TCP and UDP. No program is started
-// meanwhile: one would be born holding the sockets that look, and for a moment the ports
-// would be taken after all.
-func portsFree(host string, ports []int) bool {
+// portsFree is whether the ports can be had on host, for TCP and UDP.
+func portsFree(host string, ports []int) bool { return len(taken(host, ports)) == 0 }
+
+// taken is which of the ports can't be had on host, for TCP or UDP, each with what has it, where
+// the system says (Linux). No program is started while it looks: one would be born holding the
+// sockets that look, and for a moment the ports would be taken after all.
+func taken(host string, ports []int) []string {
 	syscall.ForkLock.RLock() // (not net.Listen, which takes it too on macOS)
 	defer syscall.ForkLock.RUnlock()
+	addr := netip.MustParseAddr(host)
+	var said []string
 	for _, port := range ports {
 		for _, kind := range []int{syscall.SOCK_STREAM, syscall.SOCK_DGRAM} {
-			fd, err := syscall.Socket(syscall.AF_INET, kind, 0)
-			if err != nil {
-				return false
-			}
-			defer syscall.Close(fd)
-			if kind == syscall.SOCK_STREAM { // as net.Listen does: a connection that has ended doesn't hold it
-				syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
-			}
-			if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: port, Addr: netip.MustParseAddr(host).As4()}); err != nil {
-				return false
-			}
-			if kind == syscall.SOCK_STREAM && syscall.Listen(fd, 1) != nil {
-				return false
+			if err := tryPort(addr, port, kind); err != nil {
+				network := "TCP"
+				if kind == syscall.SOCK_DGRAM {
+					network = "UDP"
+				}
+				by := holders(network, addr, port)
+				if len(by) == 0 {
+					by = []string{err.Error()}
+				}
+				said = append(said, fmt.Sprintf("%s %d (%s)", network, port, strings.Join(by, "; ")))
 			}
 		}
 	}
-	return true
+	return said
+}
+
+// tryPort is why a socket of this kind can't have the port on host.
+func tryPort(host netip.Addr, port, kind int) error {
+	fd, err := syscall.Socket(syscall.AF_INET, kind, 0)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	if kind == syscall.SOCK_STREAM {
+		// As net.Listen does: a server's connections that have ended don't hold its port. (One out
+		// that was given the port does, for a minute.)
+		syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Port: port, Addr: host.As4()}); err != nil {
+		return err
+	}
+	if kind == syscall.SOCK_STREAM {
+		return syscall.Listen(fd, 1)
+	}
+	return nil
+}
+
+// tcpStates are Linux's names for what /proc/net/tcp has as a number.
+var tcpStates = map[string]string{"01": "ESTABLISHED", "02": "SYN_SENT", "03": "SYN_RECV", "04": "FIN_WAIT1", "05": "FIN_WAIT2",
+	"06": "TIME_WAIT", "07": "CLOSE", "08": "CLOSE_WAIT", "09": "LAST_ACK", "0A": "LISTEN", "0B": "CLOSING", "0C": "NEW_SYN_RECV"}
+
+// holders is the sockets that have the port on host, or on every address, as Linux lists them: the
+// state of each, its address and whom it's connected to. Elsewhere there's no such list.
+func holders(network string, host netip.Addr, port int) []string {
+	var said []string
+	for _, version := range []string{"", "6"} {
+		list, err := os.ReadFile("/proc/net/" + strings.ToLower(network) + version)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(list), "\n") {
+			f := strings.Fields(line) // its number, local and remote address, state...
+			if len(f) < 4 {
+				continue
+			}
+			local, ok := procAddr(f[1])
+			if !ok || int(local.Port()) != port || local.Addr() != host && !local.Addr().IsUnspecified() {
+				continue
+			}
+			state := "open"
+			if network == "TCP" {
+				state = tcpStates[f[3]]
+			}
+			state += " " + local.String()
+			if remote, ok := procAddr(f[2]); ok && remote.Port() != 0 {
+				state += " to " + remote.String()
+			}
+			said = append(said, state)
+		}
+	}
+	return said
+}
+
+// procAddr reads an address as /proc/net/tcp has it: in hex, each four bytes as a number of this
+// computer's, then the port.
+func procAddr(s string) (netip.AddrPort, bool) {
+	address, port, _ := strings.Cut(s, ":")
+	b, err := hex.DecodeString(address)
+	n, err2 := strconv.ParseUint(port, 16, 16)
+	if err != nil || err2 != nil || len(b)%4 != 0 {
+		return netip.AddrPort{}, false
+	}
+	for i := 0; i < len(b); i += 4 {
+		binary.NativeEndian.PutUint32(b[i:], binary.BigEndian.Uint32(b[i:]))
+	}
+	addr, ok := netip.AddrFromSlice(b)
+	return netip.AddrPortFrom(addr.Unmap(), uint16(n)), ok
 }

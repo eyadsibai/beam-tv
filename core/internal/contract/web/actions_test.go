@@ -4,6 +4,7 @@ package web
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -16,12 +17,12 @@ func tvStatus(id, backend string) object {
 
 func (w *remote) tv(id, backend string) {
 	w.t.Helper()
-	w.answer(object{"beam status --json": tvStatus(id, backend)})
+	w.answer(object{"beam status --json --remote-controls": tvStatus(id, backend)})
 }
 
 func TestTheCommandEachRuns(t *testing.T) {
 	w := running(t)
-	w.answer(object{"beam status --json": plus(tvStatus("living", "samsung"), object{"tvs": []any{}, "scenes": []any{}})})
+	w.answer(object{"beam status --json --remote-controls": plus(tvStatus("living", "samsung"), object{"tvs": []any{}, "scenes": []any{}})})
 	w.scene("movie")
 	w.statusWithApps()
 	for i, tc := range []struct {
@@ -89,12 +90,12 @@ func TestWhatIsRefusedRunsNothing(t *testing.T) {
 func TestTheStatus(t *testing.T) {
 	w := running(t)
 	s := w.statusWithApps()
-	jsonEqual(t, s, plus(w.answers["beam status --json"].(object), object{"cast": object{"state": "idle"}, "pinned": false, "apps": buttons}))
+	jsonEqual(t, s, plus(w.answers["beam status --json --remote-controls"].(object), object{"cast": object{"state": "idle"}, "pinned": false, "apps": buttons}))
 	if w.count("beam", "-t", "living", "apps", "--json") == 0 {
 		t.Fatal("no app lookup for the TV named by status")
 	}
 	movie := object{"name": "movie", "description": "lights down"}
-	w.answer(object{"beam status --json": plus(tvStatus("living", "lg"), object{"scenes": []any{
+	w.answer(object{"beam status --json --remote-controls": plus(tvStatus("living", "lg"), object{"scenes": []any{
 		object{"name": "mcp", "description": ""}, movie, "x",
 	}})})
 	jsonEqual(t, w.status()["scenes"], []any{movie, "x"})
@@ -109,7 +110,7 @@ func TestAStatusThatCannotBeHad(t *testing.T) {
 		{"[1, 2]", notJSON}, {"not json", notJSON},
 		{object{"fails": "beam: no TV set up"}, "beam: no TV set up"},
 	} {
-		w.answer(object{"beam status --json": tc.says, "cast status --json": "nonsense"})
+		w.answer(object{"beam status --json --remote-controls": tc.says, "cast status --json": "nonsense"})
 		s := w.status()
 		equals(t, s["error"], tc.err)
 		jsonEqual(t, s["cast"], object{})
@@ -120,9 +121,9 @@ func TestAStatusThatCannotBeHad(t *testing.T) {
 func TestAStatusIsKeptForTwoSeconds(t *testing.T) {
 	w := running(t)
 	w.status()
-	asked := w.count("beam", "status", "--json")
+	asked := w.count("beam", "status", "--json", "--remote-controls")
 	w.api("status", nil)
-	equals(t, w.count("beam", "status", "--json"), asked)
+	equals(t, w.count("beam", "status", "--json", "--remote-controls"), asked)
 }
 
 func TestTheAppButtonsFollowTheTV(t *testing.T) {
@@ -133,14 +134,14 @@ func TestTheAppButtonsFollowTheTV(t *testing.T) {
 		object{"tv": "living", "apps": defaults["beam -t living apps --json"].(object)["apps"]}, []int{1}, "nonsense",
 		object{"tv": "bedroom", "apps": 5}, object{"apps": []any{5, "x", object{"id": 3}}},
 	} {
-		w.answer(object{"beam status --json": tvStatus("bedroom", "lg"), "beam -t bedroom apps --json": said})
+		w.answer(object{"beam status --json --remote-controls": tvStatus("bedroom", "lg"), "beam -t bedroom apps --json": said})
 		before := w.count("beam", "-t", "bedroom", "apps", "--json")
 		jsonEqual(t, w.status()["apps"], []any{})
 		w.Until("the question", func() bool { return w.count("beam", "-t", "bedroom", "apps", "--json") > before })
 		time.Sleep(200 * time.Millisecond)
 		jsonEqual(t, w.status()["apps"], []any{})
 		w.refused("app", object{"app": "netflix"})
-		w.answer(object{"beam status --json": defaults["beam status --json"]})
+		w.answer(object{"beam status --json --remote-controls": defaults["beam status --json --remote-controls"]})
 		w.statusWithApps()
 	}
 }
@@ -175,14 +176,30 @@ func TestKeysAndTextGoThroughOnePipe(t *testing.T) {
 	w.status()
 	w.api("key", object{"key": "down"})
 	w.Until("the key", func() bool { return lastLine() == "key DOWN\n" })
-	w.answer(object{"beam status --json": defaultAnswers()["beam status --json"]})
+	w.answer(object{"beam status --json --remote-controls": defaultAnswers()["beam status --json --remote-controls"]})
 	w.status()
 	w.api("key", object{"key": "up"})
 	w.Until("the key", func() bool { return lastLine() == "key UP\n" })
 	equals(t, w.count("beam", "tv", "pipe"), 3)
 }
 
-func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
+func TestAKeyTheTVDidntTakeIsToldSo(t *testing.T) {
+	w := running(t)
+	w.status()
+	w.File("stand-in/pipe-not-sent", "", 0o600)
+	for action, body := range map[string]object{"key": {"key": "up"}, "type": {"text": "dune", "enter": true}} {
+		j := w.api(action, body)
+		equals(t, j["ok"], false)
+		equals(t, j["error"], "The TV isn't answering")
+	}
+	if got := w.piped(); slices.Contains(got, "enter\n") || len(got) != 2 {
+		t.Errorf("the pipe got %q", got)
+	}
+	must(t, os.Remove(w.Path("stand-in/pipe-not-sent")))
+	w.accepted("key", object{"key": "down"})
+}
+
+func TestTextThatMayBeLostIsNotTypedAgain(t *testing.T) {
 	w := running(t)
 	w.File("stand-in/pipe-breaks-at", "text dune\n", 0o600)
 	w.status()
@@ -190,8 +207,8 @@ func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
 	w.Until("the key", func() bool { return slices.Equal(w.piped(), []string{"key UP\n"}) })
 	n := len(w.commands())
 	for range 2 {
-		w.accepted("type", object{"text": "dune", "enter": true})
-		time.Sleep(300 * time.Millisecond)
+		j := w.api("type", object{"text": "dune", "enter": true})
+		equals(t, j["error"], "The TV isn't answering")
 	}
 	var times int
 	for _, line := range w.piped() {
@@ -199,8 +216,8 @@ func TestWhenOnlyTheEnterFailsTheTextIsNotTypedAgain(t *testing.T) {
 			times++
 		}
 	}
-	if times > 2 {
-		t.Fatalf("text typed %d times, for two requests", times)
+	if times != 2 || slices.Contains(w.piped(), "enter\n") {
+		t.Fatalf("for two requests, the pipe got %q", w.piped())
 	}
 	for _, c := range w.commands()[n:] {
 		equals(t, slices.Contains(c.Argv, "type"), false)
@@ -295,7 +312,7 @@ func TestTheEnvironmentACommandRunsIn(t *testing.T) {
 	env := w.env()
 	for _, k := range []string{
 		"BEAM_TV", "BEAM_TV_KIND", "BEAM_TV_HOST", "BEAM_SONOS", "BEAM_SPEAKER", "BEAM_SPEAKER_KIND",
-		"RIMOKON_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE",
+		"BEAM_SCRIPT", "BEAM_ERRFILE", "BEAM_LOG_CMD", "BEAM_WEB_NO_CORE",
 	} {
 		_, ok := env[k]
 		if ok {

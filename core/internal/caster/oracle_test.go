@@ -591,7 +591,7 @@ func script(t *testing.T, dir, name, body string) {
 	if bash == "" {
 		t.Skip("no bash")
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!"+bash+"\n"+body+"\n"), 0o755); err != nil {
+	if err := program(filepath.Join(dir, name), []byte("#!"+bash+"\n"+body+"\n")); err != nil {
 		t.Fatal(err)
 	}
 }

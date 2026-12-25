@@ -100,7 +100,9 @@ func TestRimokonHostedPackageUpgrade(t *testing.T) {
 	ciWorkflowContains(t, "Homebrew local upgrade fixture", w.jobs["homebrew"], "run: packaging/homebrew/check-upgrade.sh")
 	// A name or a flag after upgrade would hide that a plain one does nothing (homebrew_tap_test.go)
 	check := "\n" + packagingRead(t, filepath.Join(packagingRoot(t), "packaging/homebrew/check-upgrade.sh"))
-	packagingRequireContains(t, check, "\nbrew install eyadsibai/tap/beam-tv\n", "\nbrew update\nbrew upgrade\n", "  brew install --cask eyadsibai/tap/beam\n")
+	packagingRequireContains(t, check, "\n  brew install eyadsibai/tap/beam-tv\n", "\nuntrusted \"rimokon is trusted before the upgrade, so this would prove nothing\"\nbrew update\nbrew upgrade\nupgraded ", "  brew install --cask eyadsibai/tap/beam\n",
+		// from a tap that isn't trusted: skipped, then updated by the guide's own steps
+		"\nbrew untrust --formula eyadsibai/tap/beam-tv\n", "\nbrew update\nbrew upgrade\ninstalled formula beam-tv 0.12.0\n", `docs/install.md >"$scratch/guide"`, "\nbash -euxo pipefail \"$scratch/guide\" </dev/null\nupgraded ")
 	if strings.Contains(check, "brew migrate") || regexp.MustCompile(`brew trust [-a-z]`).MatchString(check) {
 		t.Error("the Homebrew check does what nobody who upgrades does")
 	}
@@ -109,7 +111,7 @@ func TestRimokonHostedPackageUpgrade(t *testing.T) {
 
 func TestRimokonReleaseRequiresCompleteRenameInputs(t *testing.T) {
 	w := ciWorkflowRead(t, ".github/workflows/release.yml")
-	verify := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "Require successful Linux CI on the tag"))
+	verify := ciWorkflowScript(t, proofStep(t, w.jobs["linux-ci"], "linux-check.sh"))
 	_, script, ok := strings.Cut(verify, `echo "sha=$target" >> "$GITHUB_OUTPUT"`)
 	if !ok {
 		t.Fatal("missing approved tag verification")

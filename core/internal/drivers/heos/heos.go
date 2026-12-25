@@ -19,12 +19,12 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
-	"github.com/eyadsibai/rimokon/core/internal/drivers/speakerutil"
+	"github.com/eyadsibai/rimokon/core/internal/drivers/speaker"
 	"github.com/eyadsibai/rimokon/core/internal/shared/jsonv"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 )
 
-func init() { device.RegisterSpeaker("heos", New) }
+func init() { device.RegisterSpeaker("heos", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 const defaultPort = 1255
 
@@ -48,7 +48,7 @@ type Speaker struct {
 // New is the HEOS speaker at c.Host, with its port= and pid=. Its error is one of those
 // that can't be used.
 func New(c device.SpeakerConfig) (device.Speaker, error) {
-	port, err := speakerutil.Port(c, defaultPort)
+	port, err := speaker.Port(c, defaultPort)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	}
 	list, ok := payload.([]any)
 	if !ok {
-		return "", speakerutil.Fail(device.ErrBadReply, s.host+" answered get_players with no list of players", nil)
+		return "", speaker.Fail(device.ErrBadReply, s.host+" answered get_players with no list of players", nil)
 	}
 	var players, mine []*jsonv.Object
 	for _, v := range list {
@@ -108,17 +108,17 @@ func (s *Speaker) findPlayer(c *conn) (string, error) {
 	case len(players) == 1:
 		return jsonv.Str(players[0].Get("pid")), nil
 	case len(players) == 0:
-		return "", speakerutil.Fail(device.ErrBadReply, s.host+" has no HEOS players", nil)
+		return "", speaker.Fail(device.ErrBadReply, s.host+" has no HEOS players", nil)
 	}
 	names := make([]string, len(players))
 	for i, p := range players {
 		name := ""
 		if v := p.Get("name"); jsonv.Truthy(v) {
-			name = speakerutil.Printable(jsonv.Str(v))
+			name = speaker.Printable(jsonv.Str(v))
 		}
 		names[i] = fmt.Sprintf("%s (pid=%s)", name, jsonv.Str(p.Get("pid")))
 	}
-	return "", speakerutil.Fail(device.ErrCantDo, fmt.Sprintf("several HEOS players and none at %s: %s; set pid = \"<id>\" in its [speaker.<name>] table",
+	return "", speaker.Fail(device.ErrCantDo, fmt.Sprintf("several HEOS players and none at %s: %s; set pid = \"<id>\" in its [speaker.<name>] table",
 		s.host, strings.Join(names, ", ")), nil)
 }
 
@@ -139,10 +139,10 @@ func (s *Speaker) level(c *conn, pid string) (device.Volume, error) {
 	}
 	n, ok := textfmt.Int(fields["level"]) // ("" when it isn't there)
 	if !ok {
-		return device.Volume{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered get_volume without a volume", nil)
+		return device.Volume{}, speaker.Fail(device.ErrBadReply, s.host+" answered get_volume without a volume", nil)
 	}
 	if n.Sign() < 0 || n.Cmp(big.NewInt(100)) > 0 {
-		return device.Volume{}, speakerutil.Fail(device.ErrBadReply, s.host+" answered a volume out of range: "+n.String(), nil)
+		return device.Volume{}, speaker.Fail(device.ErrBadReply, s.host+" answered a volume out of range: "+n.String(), nil)
 	}
 	return device.Volume{Level: int(n.Int64()), Known: true}, nil
 }
@@ -252,7 +252,7 @@ func (s *Speaker) muted(c *conn, pid string) (bool, error) {
 		return false, err
 	}
 	if mute["state"] != "on" && mute["state"] != "off" {
-		return false, speakerutil.Fail(device.ErrBadReply, s.host+" answered get_mute without on or off", nil)
+		return false, speaker.Fail(device.ErrBadReply, s.host+" answered get_mute without on or off", nil)
 	}
 	return mute["state"] == "on", nil
 }

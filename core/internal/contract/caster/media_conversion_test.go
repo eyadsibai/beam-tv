@@ -309,7 +309,7 @@ func newEncoderFixture(t *testing.T) *fixture {
 func (f *fixture) encodeWith(encoders, fails []string, v, pix, hwenc string) [][]string {
 	f.setPlan(object{"encoders": encoders, "stream": object{"fails": fails}})
 	film := f.video("a.avi", nil, mediaInfo(mediaAVI, v, "aac", mediaPixmap(pix)))
-	f.With("CAST_HWENC="+hwenc).Run("cast", "play", film).Want(0, "", "")
+	f.With("CAST_HWENC="+hwenc).Run("cast", "play", film).Did("", "")
 	f.until(object{"state": "playing", "mode": "stream"})
 	f.fetched()
 	return f.conversions()
@@ -525,5 +525,85 @@ func TestMediaCastWebVTT(t *testing.T) {
 	mediaEqual(t, h.Get("Content-Type"), "text/vtt")
 	if !bytes.HasPrefix(b, []byte("WEBVTT\n\n")) {
 		t.Fatalf("bad WebVTT: %q", b)
+	}
+}
+
+func TestMediaSubtitleOffsetAndRecent(t *testing.T) {
+	f := newFixture(t)
+	f.beamCast("recent", "enable").Want(0, "", "")
+	film := f.mediaFilm(mediaInfo(mediaAVI, "mpeg4", "aac"), object{"srt": mediaSRT})
+	f.play(film)
+	before := f.mediaPath()
+	actions := f.actions()
+	f.beamCast("sub-offset", "+0.5").Want(0, "Subtitle offset +0.500 s. This player cannot replace captions live. To apply now, run rimokon cast stop, then rimokon cast resume. This keeps your place from 30 s in until the last minute.\n", "")
+	mediaEqual(t, f.mediaPath(), before)
+	mediaEqual(t, f.actions(), actions)
+	_, beforeSubs := f.subs()
+	mediaEqual(t, string(beforeSubs), mediaSRT)
+	f.ok("seek", "101")
+	f.until(object{"state": "playing", "subtitle_offset_pending": false})
+	token := mediaToken(t, f.mediaPath())
+	_, _, b := f.get("/subs/" + token + "/t101/subtitles.srt")
+	mediaEqual(t, string(b), "2\n00:00:00,000 --> 00:00:04,500\nLater\n")
+	r := f.beamCast("recent", "--json")
+	r.Want(0, r.Out, "")
+	if strings.Count(r.Out, `"played_at"`) != 1 || !strings.Contains(r.Out, `"device":"living"`) || strings.Contains(r.Out, film) {
+		t.Fatal("recent list missing confirmed play, repeated after seek, or exposed source")
+	}
+	f.beamCast("recent", "disable", "--purge").Want(0, "", "")
+	f.beamCast("recent", "--json").Want(0, "{\"enabled\":false,\"items\":[]}\n", "")
+}
+
+func TestMediaSubtitleOffsetStopResume(t *testing.T) {
+	for _, mode := range []string{"direct", "converted"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			var probe object
+			if mode == "converted" {
+				probe = aviProbe()
+			}
+			const cue = "1\n00:03:20,000 --> 00:03:24,000\nAfter the break\n"
+			film := f.mediaFilm(probe, object{"srt": cue})
+			f.play(film)
+			f.ok("seek", "120")
+			f.until(object{"state": "playing", "position": func(v any) bool { return num(v) >= 120 }})
+			reply := f.beamCast("sub-offset", "+0.5")
+			reply.Did(reply.Out, "")
+			f.until(object{"subtitle_offset_pending": true})
+			old := f.mediaPath()
+			f.beamCast("stop").Want(0, "", "")
+			saved := obj(f.saved("positions.json")[film])["pos"]
+			if !inRange(saved, 120, 150) {
+				t.Fatalf("stopped at %v, expected about two minutes", saved)
+			}
+			f.beamCast("resume").Did("", "")
+			f.until(object{"state": "playing", "resumed_from": saved, "subtitle_offset_pending": false, "subtitle_offset_ms": 500})
+			uri := f.mediaPath()
+			if uri == old {
+				t.Fatal("TV still has the original media")
+			}
+			start := 0
+			if mode == "converted" {
+				start = num(saved)
+				if !strings.Contains(uri, fmt.Sprintf("?t=%d&", start)) {
+					t.Fatal("conversion did not start at the saved position")
+				}
+			} else if !inRange(f.tv.State().Position, num(saved), num(saved)+15) {
+				t.Fatalf("TV position %v, saved %v", f.tv.State().Position, saved)
+			}
+			// Follow the actual caption link advertised on the TV's new media URL.
+			_, h, _ := f.head(uri)
+			captions := h.Get("CaptionInfo.sec")
+			if captions == "" {
+				t.Fatal("TV was not offered captions")
+			}
+			code, _, body := f.get(mediaPath(t, captions))
+			mediaEqual(t, code, 200)
+			at := func(s int) string { return fmt.Sprintf("00:%02d:%02d,500", s/60, s%60) }
+			mediaEqual(t, string(body), "1\n"+at(200-start)+" --> "+at(204-start)+"\nAfter the break\n")
+			if !strings.Contains(reply.Out, "rimokon cast stop") || !strings.Contains(reply.Out, "rimokon cast resume") {
+				t.Error("pending offset response does not say how to reload at the saved position")
+			}
+		})
 	}
 }

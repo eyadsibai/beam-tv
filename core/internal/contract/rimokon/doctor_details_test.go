@@ -361,10 +361,11 @@ host = 'HERE'
 	// Nothing listens at these loopback ports. A TCP refusal is not proof
 	// that the TV is off, or that the address is still the right one.
 	refused := host + ": TCP connection refused; a control service or firewall may be rejecting it"
-	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, refused,
-		"if it's asleep, rimokon -t living tv on; if it's on, check its network and address; rimokon setup if it changed")
-	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, refused+"; no MAC address saved, so Rimokon can't wake it",
-		"turn the TV on; check its network and current address, then rimokon setup")
+	const shut = "The TV's address answers, but refuses the remote's port. Likely: "
+	checkDoctor(t, rows, "tv living", "answers", doctor.Warn, shut+"LG Connect Apps (or Mobile TV On) is off, or the TV is in standby.",
+		"turn the TV on, then check that setting under Network; rimokon setup if its address changed")
+	checkDoctor(t, rows, "tv bedroom", "answers", doctor.Fail, shut+"the TV is still starting. No MAC address is saved, so Rimokon can't wake it.",
+		"wait a minute and run it again; rimokon setup if its address changed")
 	checkDoctor(t, rows, "tv cast", "answers", doctor.Warn, refused,
 		"turn its TV on; check the TV's network and current address; rimokon setup if it changed")
 	checkDoctor(t, rows, "speaker arc", "answers", doctor.Fail, host+" doesn't answer", "check it's on this network; rimokon setup finds a new address")
@@ -461,10 +462,10 @@ host = 'auto'
 	checkDoctor(t, readDoctorReport(t, h.Home), "casting", "cast service", doctor.Fail, "won't use "+dir+": it isn't a directory. Remove it, or set XDG_RUNTIME_DIR.", "remove that folder, or set XDG_RUNTIME_DIR")
 	if runtime.GOOS == "linux" {
 		h.Stub("ufw", "exit 99")
-		h.Stub("systemctl", `[ "$*" = "is-active -q ufw" ] || echo "$*" >>"$HOME/odd"; exit 3`)
-		checkDoctor(t, readDoctorReport(t, h.Home), "casting", "firewall", doctor.OK, "ufw isn't running, so nothing is blocked", "")
+		h.Stub("systemctl", noFirewall)
+		checkDoctor(t, readDoctorReport(t, h.Home), "casting", "firewall", doctor.OK, "no firewall service is running that Rimokon knows (ufw, firewalld, nftables, iptables)", "")
 		if _, err := os.Stat(h.Path("odd")); !os.IsNotExist(err) {
-			t.Error("doctor asked systemctl for more than ufw's status")
+			t.Error("doctor asked systemctl for more than which firewall is on")
 		}
 	}
 }

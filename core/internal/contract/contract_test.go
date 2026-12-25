@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/screen"
+	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
 )
 
 // stands names the program this binary is, where its own name can't say so.
@@ -68,7 +69,8 @@ func stray([]string) int {
 }
 
 // holdsTheRange is a run in a network of its own that holds open as many connections as it's
-// given ports for them, and says what beam screen's check of Sunshine's ports finds.
+// given ports for them, and says which of an LG TV's ports are taken then, and what beam screen's
+// check of Sunshine's finds.
 func holdsTheRange([]string) int {
 	if code, ran := runInNamespace(); ran {
 		return code
@@ -84,7 +86,8 @@ func holdsTheRange([]string) int {
 			held = append(held, c)
 		}
 	}
-	fmt.Printf("%d connections held; screen's check: %q\n", len(held), screen.SunshineUnit{}.Busy(context.Background(), 47989))
+	fmt.Printf("%d connections held; an LG TV's ports: %q; screen's check: %q\n", len(held),
+		taken("127.0.0.1", lg.Ports), screen.SunshineUnit{}.Busy(context.Background(), 47989))
 	return 0
 }
 
@@ -134,7 +137,7 @@ func TestARunGetsNothingOfYours(t *testing.T) {
 	}
 	h := New(t)
 	r := h.Script("env; command -v systemctl hyprctl adb curl cec-client pkill; exit 0").Wait()
-	want := []string{"BEAM_NO_DISCOVERY=1", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
+	want := []string{"BEAM_NO_DISCOVERY=1", "BEAM_TEST_KEY_WAIT=3600", "DBUS_SESSION_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus",
 		"DBUS_SYSTEM_BUS_ADDRESS=unix:path=" + h.Dir + "/run/bus", "GORACE=atexit_sleep_ms=0", "HOME=" + h.Dir, "HTTPS_PROXY=" + deadProxy,
 		"HTTP_PROXY=" + deadProxy, "LANG=C.UTF-8", "PATH=" + h.Dir + "/bin",
 		"TMPDIR=" + h.Dir + "/tmp", "XDG_CACHE_HOME=" + h.Dir + "/cache", "XDG_CONFIG_HOME=" + h.Dir + "/config",
@@ -778,6 +781,68 @@ func TestWhatFails(t *testing.T) {
 	}
 }
 
+// A step the rest of a test needs: when it didn't work, the test ends there, and what it had running
+// is stopped as ever. When only its words are wrong, the test says so and goes on.
+func TestDid(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, script string
+		says         []string // of the failure, in this order; none when it's right
+		goesOn       bool
+	}{
+		{"right", `printf 'a\n'; printf b >&2`, nil, true},
+		{"other words", `printf 'c\n'; printf b >&2`, []string{`got exit 0, stdout "c\n"`, `want exit 0, stdout "a\n"`}, true},
+		{"it failed, with the right words", `printf 'a\n'; printf b >&2; exit 3`, []string{`got exit 3, stdout "a\n"`, `want exit 0, stdout "a\n"`}, false},
+		{"it failed", `echo why >&2; exit 1`, []string{`got exit 1, stdout ""`, `stderr "why\n"`, `want exit 0, stdout "a\n"`}, false},
+	} {
+		for as, did := range map[string]func(r *Result){
+			"Did": func(r *Result) { r.Did("a\n", "b") }, "DidMatch": func(r *Result) { r.DidMatch(`[a]\n`, `b+`) },
+		} {
+			t.Run(c.name+", "+as, func(t *testing.T) {
+				t.Parallel()
+				r, goesOn := &recorder{TB: t}, false
+				var running *Process
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					h := New(r)
+					running = h.Script("sleep 121")
+					did(h.Script(c.script).Wait())
+					goesOn = true
+				}()
+				<-done
+				said := r.end()
+				if running == nil { // nothing ran: New ended it, for want of a tool say
+					if !t.Skipped() {
+						t.Fatalf("the test never got to its steps: %q", said)
+					}
+					return
+				}
+				if goesOn != c.goesOn {
+					t.Errorf("the test went on: %v, want %v", goesOn, c.goesOn)
+				}
+				if len(c.says) == 0 && said != "" || len(r.said) > 1 {
+					t.Errorf("it said %q", said)
+				}
+				rest := said
+				for _, want := range c.says {
+					if as == "DidMatch" {
+						want = strings.Replace(want, `want exit 0, stdout "a\n"`, `want exit 0, stdout like [a]\n`, 1)
+					}
+					_, after, ok := strings.Cut(rest, want)
+					if !ok {
+						t.Errorf("it said %q, without %q", said, want)
+					}
+					rest = after
+				}
+				if !running.Ended() {
+					t.Error("what the test had running still is")
+				}
+			})
+		}
+	}
+}
+
 // A Ctrl-C in a loop ends it when the command in it dies of the signal, and not when the
 // command ends well.
 func TestScript_CtrlCInALoop(t *testing.T) {
@@ -1077,7 +1142,7 @@ func TestLoopback(t *testing.T) {
 func TestLoopback_AskedAgainInTheSameTest(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock") // not the run's: another run may have it
-	ports := []int{freePort(t)}                // a TV's own, as it were: one with none needs no turn
+	ports := []int{FreePort(t)}                // a TV's own, as it were: one with none needs no turn
 	held := &recorder{TB: t}
 	if host := loopback(held, true, lock, ports); host != "127.0.0.1" {
 		t.Fatal(host)
@@ -1122,7 +1187,7 @@ func TestLoopback_NoPortsNoTurn(t *testing.T) {
 	t.Parallel()
 	lock := filepath.Join(t.TempDir(), "lock")
 	held := &recorder{TB: t}
-	loopback(held, true, lock, []int{freePort(t)})
+	loopback(held, true, lock, []int{FreePort(t)})
 	defer held.end()
 	for _, as := range []testing.TB{named{t, t.Name() + "Too"}, held} {
 		r := &recorder{TB: as}
@@ -1133,17 +1198,6 @@ func TestLoopback_NoPortsNoTurn(t *testing.T) {
 			t.Errorf("%s: it said %q", as.Name(), said)
 		}
 	}
-}
-
-// freePort is a port free on 127.0.0.1 just now.
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
 }
 
 // named is t, by another name.

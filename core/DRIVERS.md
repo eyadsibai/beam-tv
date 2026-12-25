@@ -1,4 +1,4 @@
-# Adding a driver to the Go beam
+#; `pair.Paired(kind, tv)` says whether they are there | `config.AddressVariable`, `config.OtherAddress` | the variable that gives a kind of TV another address for one command (`LGTV_HOST`, ...), and what it says: a new kind's goes in that table Adding a driver to the Go beam
 
 A driver is one kind of TV or speaker (`lg`, `samsung`, `androidtv`, `cec`, `cast`, ...) inside the one Go `beam`. This page says how to add one. Read [docs/go-redesign.md](../docs/go-redesign.md) first for why the code is shaped this way. Read `internal/drivers/lg` for a complete example.
 
@@ -11,12 +11,14 @@ The [v0.12 remote design](../docs/design/remote-controls.md#a-small-shared-contr
 `internal/drivers/<kind>/`, registered from `init`:
 
 ```go
-func init() { device.Register("samsung", New) }
+func init() { device.Register("samsung", device.Kind{New: New, PairWords: pairWords, WakeOnLAN: true, Ports: []int{8002, 8001}, InfoPort: 8001}) }
 
 func New(c device.Config) device.Driver { ... } // c: kind, host and fields from [tv.<name>]
 ```
 
-`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it.
+`device.Kind` is what Rimokon has to know of the kind without opening a TV: facts that are the same for each TV of the kind. `device.About(kind)` reads them. What takes the open TV, or its settings, is an interface (section 2). `internal/drivers/kinds_test.go` holds the facts against what the driver does.
+
+`cli` imports each driver for its side effect (`_ ".../drivers/lg"` in `cli.go`). Add yours beside it, and the kind to `OwnKinds` and `TVKinds` in `shared/config`. A test that asks about a kind has to import its driver: `About` stops it otherwise.
 
 Build only on what's shared, and add to `shared/` whatever a second driver would also need:
 
@@ -48,6 +50,11 @@ Report failures with the typed errors. `cli` turns them into words and exit code
 - **`ErrCantDo`**: the TV can't do it now, for a reason the user can fix (no MAC address saved yet, no media control by that name). Said in the kind's voice, exit 1.
 - **`ErrSaid`**: the driver has said it all on its output (`beam tv adb status` when it isn't set up): exit 1, nothing more printed.
 - **`ErrOff`, `ErrUnreachable`, `ErrNoAnswer`, `ErrRefused`, `ErrBadReply`, `ErrNotPaired`, `ErrBusy`**: said in the kind's voice, exit 1. `ErrBusy` is another command using what only one can use at a time (HDMI-CEC's adapter); the pipe asks again later. A refused or unanswered request reads `<tool>: <command> failed: <why>` when the voice says so (section 3).
+- **`ErrUnconfirmed`, `ErrSuperseded`**: `Mute` sent the change but the TV hasn't confirmed it (said, exit 0), or a later mute or unmute replaced it (said, exit 1).
+- **Nobody typed it** (`pair.ByItself` on the context: the phone's page, an AI app, `rimokon mpris`, a timer, and `status --json` and `apps --json`): before a driver has the TV ask whether to pair, it looks at `pair.MayAsk(ctx)`, and returns `ErrNotPaired` when it mayn't.
+- **`ErrAdapterTimeout`**: an HDMI-CEC adapter that stalled, under an `ErrNoAnswer`. **`ErrPairPromptTimeout`**: nobody answered the TV's pairing prompt; it is an `ErrNotPaired` too.
+
+`cli` imports a driver only to register it (`internal/ci` checks this), so an error that a command has to know apart belongs in `device`.
 
 Use `device.Errorf(kind, msg)` or `device.Wrap(kind, msg, err)`; `msg` is what the user reads. While a port keeps a Python tool's words, a failure that tool let another tool say (samsungtv ran `dlna`, whose `dlna: ...` came through) is a `*device.ToolError{Tool, Err}`: `beam` says `<Tool>: <Err>`, exit 1.
 
@@ -59,7 +66,7 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `Waker`: turn on a TV that's off.
   - `PowerOff`: turn off without a session (`TurnOff(ctx) (msg, err)`). For a TV whose power key toggles: check it's on first, and say `already off` if it isn't. `beam off` uses it instead of `Session.Power(false)`, after `Prompter`, as for a connect.
   - `Prompter`: where pairing prompts go while connecting.
-  - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`.
+  - `Knocker`, `DevModer`, `YouTubePlayer`, `AwaitOner`, `MessageWaker`.
   - `ToolCommander`: commands of the TV's kind that beam has no word of its own for (HDMI-CEC's `find` and `host`), run by `beam tv <verb>` without a session.
   - `Supporter`: whether the kind works on this computer at all (HDMI-CEC needs Linux). `beam` asks before anything else about the command, so every command but `--help` says the same.
   - `ActiveSourcer`: a TV that can only be switched to this computer (HDMI-CEC); `beam input` does that, without a session.
@@ -79,6 +86,8 @@ The optional features are separate interfaces. Implement one only when the TV ca
   - `PowerPoller`: whether the TV is on, asked quickly and often. With it, a session that isn't a `Piper` gets beam's own `beam pipe` (`internal/cli/pipe.go`): `key NAME`, `enter` and `wake` in; `{"power": "Active"|"Standby"}` when it changes, and `{"ready": true, "keyboard": false}`, out. The ready line adds `"info": false` for an `InfoKeyer` whose TV doesn't act on INFO. LG keeps its own `Piper` until its pointer and keyboard move onto `Events`, `Pointer` and `Typer`.
   - `InfoKeyer`: whether the TV acts on beam's INFO key, the remotes' ⓘ. `InfoKey() == false` (HDMI-CEC: no TV is documented to act on DISPLAY_INFORMATION) has beam's pipe say `"info": false`, and the remotes grey their ⓘ. INFO is still sent when asked for.
   - `Idler`: a session that holds what other commands need (HDMI-CEC's adapter): beam's pipe calls `Release` once it hasn't used it for `IdleAfter`, and the session's next call takes it again.
+  - A remote's key must never reach the TV late (`Remoter`, `Piper`, and `Key` under beam's own pipe). The press comes in the context: call `keypress.Go(ctx)` just before the key goes to the TV, after every wait (for a connection, an answer, a lock), and send nothing when it returns an error. Don't ask it before a key's release or for text: those always go. Connecting is wrapped in `keypress.Opening(ctx)`, also where a driver connects only when a key needs it: a key pressed before it's done gets 3 s, not 1. A single command's key has no press, so `Go` lets it through. `rimokon web` sends a press through the pipe with a number and its age (`@7:850 key UP`), and the pipe answers `{"id": 7, "sent": true}` only once the TV's system has it (`keypress.Line`): a `Piper` calls `line.Answer(ctx, err, links...)` after each line. For a kind without a pipe, and for volume, mute and play/pause, it runs a command, which has the press in its context too: it's cancelled after 3 s unless `Go` let the key through, so `Key`, `Media` and `SetVolume` must heed the context and return an error when a press didn't arrive (`keypress.Arrived`, or the `Link`'s). The remotes of a new kind go into `internal/contract/latekeys`, whose tests hold the simulated TV behind a `simkit.Gate`.
+  - Over the network, ask the connection's `keypress.Link` instead (`link.Send(ctx, write)`, around the write itself), for text too. The system keeps what it couldn't deliver and sends it once the network is back, so a Link has it end the connection when a key goes unacknowledged for a second, or text for 10. Make it with the connection (`keypress.NewLink`), and call `End` when reading fails, before the connection is closed. If the remote ends with its connection, wrap the error in `keypress.Ended`, which says when text was lost. Add the kind to `internal/drivers/lostnet`.
   - `AppLabeler`, `Recaller`, `Remoter`, `Piper`, `Notifier`, `Opener`, `Typer`, `Keyboarder`, `GridTyper`, `MediaKeys`, `Screenshotter`, `Pointer`, `Events`, `YouTubeSearcher`.
 
 `Status.Name` is the TV's own name and model, printed as the `tv:` line. Leave it `""` if the TV's tool never printed one (LG's didn't).
@@ -112,7 +121,7 @@ Register the new kind and its aliases in `shared/config` and its driver in `cli.
 A speaker (Sonos, HEOS, MusicCast) isn't a TV: `beam` asks it its volume, sets it, mutes it, and asks what it plays. So it has its own small interface and registry in `device` (`speaker.go`), not a `Driver` and a `Session`:
 
 ```go
-func init() { device.RegisterSpeaker("sonos", New) }
+func init() { device.RegisterSpeaker("sonos", device.SpeakerKind{New: New, Port: defaultPort}) }
 
 func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, host and fields from [speaker.<name>]
 ```
@@ -121,7 +130,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) { ... } // c: kind, hos
 - Optional: `SpeakerReader` (the mute, and what plays, each asked alone), which every kind has for direct speaker commands, and `SonosCommander` (that and `beam sonos`'s own `relative_volume`).
 - Errors are `*device.Error` whose `Msg` is the whole sentence, in the kind's voice (`speakerVoices` in `cli/speaker.go`: the prefix, and how a bad volume is said). That sentence may quote the speaker, so it goes to stderr only. The log gets Beam's own words from the error's kind: `ErrNoAnswer` (no reply), `ErrRefused` (the speaker said no), `ErrBadReply` (it answered without what was asked), `ErrCantDo` (it can't be used as it's set up).
 - A setup the driver can't use at all (a bad `port=` or `pid=`) is `New`'s error, a plain sentence: for HEOS and MusicCast `cli` says it in the kind's voice, after checking the volume asked for, and exits 2 (`saysSetup`). What's found out only when it's used (a bad address or `zone=`) is an `ErrCantDo` from the methods, exit 1.
-- What the drivers share is in `drivers/speakerutil`: an HTTP transport that goes to the speaker and nowhere else, the address and `port=` checks, `Printable` (a speaker's text on its way to the terminal), and Python's words for a failed connection. Their tests start from `speakerutil/speakertest` (a scratch home, and a dial held to loopback).
+- What the drivers share is in `drivers/speaker`: an HTTP transport that goes to the speaker and nowhere else, the address and `port=` checks, `Printable` (a speaker's text on its way to the terminal), and Python's words for a failed connection. Their tests start from `speaker/speakertest` (a scratch home, and a dial held to loopback).
 - HEOS (`drivers/heos`) is a line of text a command over TCP 1255; MusicCast (`drivers/musiccast`) is JSON over HTTP. Both hold a whole command to 4 s, connecting and every request included, and a reply to 256 KiB. An error never holds Go's own text for a reply it couldn't read, which quotes the speaker.
 - The Sonos driver differs from `sonos.py`, the Python Beam had before it, on purpose in a few places, kept to the minimum: no HTTP proxy from the environment, no redirects followed (urllib followed 301, 302 and 303 as a GET; here a 3xx is a refusal like any other status that isn't 2xx), a number past Go's `int` is refused (Python's `int()` had no limit), and a non-decimal digit in a reply (`²`) is a clean error where `sonos.py` crashed. Everything else, error wording included, is byte for byte (urllib wraps only a failure while connecting or sending in `<urlopen error ...>`; one while waiting for the reply is bare, and `soap.go` tells them apart with an `httptrace` hook).
 - A speaker needs no TV of a Go kind: `beam vol`, `mute` and `unmute` with a speaker go to it whatever the TV (`cli.run` resolves the speaker before the TV kind check), and `beam sonos` needs no TV at all. `beam status` asks the speaker while it asks the TV; a speaker that fails is a `?` in its line (`reachable: false` in the JSON) and a DEBUG line in the log, never an error. Everything else is the TV's, whatever speaker is linked.
@@ -218,6 +227,7 @@ A Go test once woke a real TV through the real config, so these rules are not op
   - Fakes are `httptest` servers or `ws/wstest` on `127.0.0.1`, or a `127.x.y.z` address of the test's own (Linux only; skip elsewhere).
   - `discover.Off()` is on in test binaries, but it only stops searches and broadcasts (section 1): a unicast connection in a test must go to a fake on loopback.
   - `wol.Send` only reaches loopback there; set `BEAM_TEST_NO_WOL=1` to build the packet and send nothing.
+  - In a test of something else, a slow computer mustn't make a key too old to send: set `BEAM_TEST_KEY_WAIT=3600` (the contract homes do). With `0`, every key is too old.
   - A real broadcast runs only inside `scripts/tv-emulator run` or the sealed network ([native lab checks](internal/contract/labcheck_test.go)).
 - **No secrets in output.** Never put a token, key, MAC, link or a TV's raw reply in an error or a log message. Build errors from your own words plus the net/TLS error. Give TV replies to `rimokonlog` only as its redacted `message`. Add a Go contract case to the relevant suite under `internal/contract` that fails if any of them shows up.
 - **Never against a real TV.** The simulators are the target. Checks on a real TV are deliberate and done by hand, never by a test.

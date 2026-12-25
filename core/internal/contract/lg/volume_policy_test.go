@@ -534,7 +534,9 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			p := h.pipe("tv").opened()
 			h.ConfigTOML(invalid)
 			p.send("key VOLUMEUP", "key LEFT")
-			h.Until("pipe continues after invalid settings", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
+			h.Until("pipe continues after invalid settings", func() bool {
+				return slices.Contains(h.state().Keys, "LEFT") && (!limited || strings.Contains(p.Err(), "volume limit is 25 right now")) || p.Ended()
+			})
 			if p.Ended() {
 				t.Fatalf("pipe disconnected: %s", p.Err())
 			}
@@ -560,7 +562,9 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			}
 			h.ConfigTOML("default='living'\n" + tvSettings("living", "lg", h.host) + strings.ReplaceAll(tvCaps, "max=25", "max=10"))
 			p.send("key VOLUMEUP", "key RIGHT")
-			h.Until("pipe applies newly valid settings", func() bool { return slices.Contains(h.state().Keys, "RIGHT") || p.Ended() })
+			h.Until("pipe applies newly valid settings", func() bool {
+				return slices.Contains(h.state().Keys, "RIGHT") && strings.Contains(p.Err(), "volume limit is 10 right now") || p.Ended()
+			})
 			if p.Ended() || !strings.Contains(p.Err(), "volume limit is 10 right now") {
 				t.Fatalf("new cap not applied: %s", p.Err())
 			}
@@ -572,6 +576,33 @@ func TestVolumePolicyLGPipeKeepsLastGoodSettings(t *testing.T) {
 			p.CloseInput()
 			if result := p.Wait(); result.Code != 0 || result.Err != wantErr {
 				t.Errorf("pipe exit=%d stderr=%q, want exit=0 stderr=%q", result.Code, result.Err, wantErr)
+			}
+		})
+	}
+}
+
+// An editor may leave config.toml missing or empty for a moment as it saves: an open remote keeps
+// its limit then too (#752).
+func TestVolumePolicyLGPipeKeepsItsLimitWhileTheConfigIsSaved(t *testing.T) {
+	for _, how := range []string{"missing", "empty"} {
+		t.Run(how, func(t *testing.T) {
+			h := newTV(t)
+			h.appendConfig(tvCaps)
+			h.sim.Set(to{"volume": 25})
+			p := h.pipe("tv").opened()
+			h.ConfigTOML("")
+			if how == "missing" {
+				if err := os.Remove(h.Path("config/beam/config.toml")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.send("key VOLUMEUP", "key LEFT")
+			h.Until("the key after it", func() bool { return slices.Contains(h.state().Keys, "LEFT") || p.Ended() })
+			h.wantVolume(25, false)
+			p.CloseInput()
+			const want = "lgtv pipe: config.toml could not be read; using last valid volume settings\nlgtv pipe: key: volume limit is 25 right now\n"
+			if r := p.Wait(); r.Code != 0 || r.Err != want {
+				t.Errorf("exit %d, stderr %q, want %q", r.Code, r.Err, want)
 			}
 		})
 	}

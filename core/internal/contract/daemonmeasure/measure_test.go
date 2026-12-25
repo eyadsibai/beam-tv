@@ -183,38 +183,58 @@ func (w *workload) status(meter *rssMeter, reads *int) error {
 // Observe the simulator in-process, without a control HTTP request adding a
 // connection or wake-up to the measured interval.
 func (w *workload) key(began time.Time) time.Duration {
-	before := len(w.sim.State().Keys)
+	before := w.sim.State()
+	// A bar middle click sends mute/unmute via the CLI; the remote sends UP
+	// through its pipe. Use the same device effect for each alternative.
+	request := "key"
+	wantMuted := !before.Muted
+	if !w.both {
+		request = "mute"
+		if !wantMuted {
+			request = "unmute"
+		}
+	}
 	var action *contract.Process
 	var done chan error
 	switch {
 	case w.mode == "service":
 		done = make(chan error, 1)
-		go func() { _, err := brokerRequest(w.h.Path("run", brokerSocket), "key"); done <- err }()
+		go func() { _, err := brokerRequest(w.h.Path("run", brokerSocket), request); done <- err }()
 	case w.both:
 		w.controller.Write("key UP\n")
 	default:
-		action = w.h.Start("tv", "key", "UP")
+		action = w.h.Start(request)
 		action.CloseInput()
 	}
+	received := func(state lg.State) bool {
+		if w.both {
+			return len(state.Keys) != len(before.Keys)
+		}
+		return state.Muted == wantMuted
+	}
 	deadline := time.Now().Add(15 * time.Second)
-	for len(w.sim.State().Keys) == before {
+	for !received(w.sim.State()) {
 		if time.Now().After(deadline) {
-			w.t.Fatal("fixture never received the key")
+			w.t.Fatal("fixture never received the action")
 		}
 		time.Sleep(time.Millisecond)
 	}
 	elapsed := time.Since(began)
-	keys := w.sim.State().Keys
-	if len(keys) != before+1 || keys[before] != "UP" {
-		w.t.Fatal("unexpected simulated key effects")
-	}
 	if action != nil && action.Wait().Code != 0 {
-		w.t.Fatal("direct key failed")
+		w.t.Fatal("direct action failed")
 	}
 	if done != nil {
 		if err := <-done; err != nil {
 			w.t.Fatal(err)
 		}
+	}
+	state := w.sim.State()
+	if w.both {
+		if len(state.Keys) != len(before.Keys)+1 || state.Keys[len(before.Keys)] != "UP" {
+			w.t.Fatal("unexpected simulated key effects")
+		}
+	} else if state.Muted != wantMuted || len(state.Keys) != len(before.Keys) {
+		w.t.Fatal("unexpected simulated mute effects")
 	}
 	return elapsed
 }
@@ -233,7 +253,7 @@ func (w *workload) idle(duration time.Duration, r *result) {
 	meter := startMeter(pids)
 	defer func() { r.MeanRSSMiB, r.PeakRSSMiB, r.RSSSamples = meter.end() }()
 	began := time.Now()
-	// Two independent view refresh timers start one second apart. The bar
+	// The view refresh timers start one second apart (best-case sharing). The bar
 	// always asks every 5 seconds; the second polling service is active with
 	// both windows open, consistent with the approved design's workload.
 	next := []time.Time{began}
@@ -354,7 +374,7 @@ func TestDaemonMeasurement(t *testing.T) {
 			tc := cases[(i+trial)%len(cases)]
 			scenario := "bar"
 			if tc.both {
-				scenario = "both"
+				scenario = "both-windows"
 			}
 			t.Run(fmt.Sprintf("trial-%d/%s/%s", trial+1, scenario, tc.mode), func(t *testing.T) {
 				w := newWorkload(t, tc.mode, tc.both)
