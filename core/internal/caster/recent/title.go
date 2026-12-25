@@ -31,11 +31,11 @@ func validSource(src Source) bool {
 	}
 }
 
-// displayTitle never derives an online video's title from its address. Even
+// DisplayTitle never derives an online video's title from its address. Even
 // the path may carry a credential. A supplied metadata title is retained only
 // if it is printable display text and doesn't echo any private source parts.
 // A file's base name is sufficient; the directory is deliberately excluded.
-func displayTitle(src Source) string {
+func DisplayTitle(src Source) string {
 	fallback := "Online video"
 	title := discover.Clean(src.Title)
 	switch src.Kind {

@@ -19,6 +19,7 @@ import (
 // how many switches and boxes to type in, and the remote's keys and groups of keys.
 type looked struct {
 	Texts, Buttons  []string
+	Tips            []string // of the buttons, as many: one without words has only that
 	Switches, Boxes int
 	Bars            []float64
 	Keys, Groups    []struct{ Width, Height, Radius, X, Y float64 } // where they are, in the window
@@ -34,11 +35,17 @@ type controls struct {
 
 func newControls(t *testing.T, env ...string) *controls {
 	t.Helper()
-	return controlsOn(t, fakeStatus, env...)
+	return controlsWith(t, fakeStatus, func(cast string) string { return cast }, env...)
 }
 
 // controlsOn is newControls with another status of the devices.
 func controlsOn(t *testing.T, status string, env ...string) *controls {
+	t.Helper()
+	return controlsWith(t, status, func(cast string) string { return cast }, env...)
+}
+
+// controlsWith is newControls with another status of the devices, and another caster.
+func controlsWith(t *testing.T, status string, change func(cast string) string, env ...string) *controls {
 	t.Helper()
 	s := &controls{newSmoke(t), map[string]int{}}
 	s.write("status.json", status, 0600)
@@ -53,7 +60,7 @@ func controlsOn(t *testing.T, status string, env ...string) *controls {
 		}
 		return strings.Replace(text, old, with, 1)
 	}
-	s.write("bin/cast", replace(fakeCast, `echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600`, says("cast")), 0755)
+	s.write("bin/cast", change(replace(fakeCast, `echo '{"state":"idle","queue":[],"index":-1,"position":0,"duration":0}'; exec sleep 600`, says("cast"))), 0755)
 	const volume = `    if [ -e "$HOME/volume-$tv" ]; then cat "$HOME/volume-$tv"; fi` + "\n"
 	s.write("bin/beam", replace(fakeBeam, volume, volume+"    { "+says("tv")+"; } &\n"), 0755)
 	s.withLook()
@@ -94,21 +101,27 @@ func (s *smoke) withLook() {
         let at = item.mapToItem(null, 0, 0)
         return { width: item.width, height: item.height, radius: round.radius, x: at.x, y: at.y }
       }
-      let found = { texts: [], buttons: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
+      let found = { texts: [], buttons: [], tips: [], switches: 0, boxes: 0, bars: [], keys: [], groups: [] }
       testAll(surface).forEach(function(item) {
         let children = Array.from(item.children)
         if (item.knobSize !== undefined) found.bars.push(item.maximum)
         else if (item.checked !== undefined && item.toggled !== undefined) found.switches++
         else if (item.placeholderText !== undefined) found.boxes++
-        else if (item.iconText !== undefined) found.buttons.push(item.text || "")
+        else if (item.iconText !== undefined) { found.buttons.push(item.text || ""); found.tips.push(item.tooltipText || "") }
         else if (isKey(item)) found.keys.push(shape(item, children.find(c => c.radius !== undefined)))
         else if (item.radius !== undefined && children.some(row => Array.from(row.children).some(isKey))) found.groups.push(shape(item, item))
         else if (typeof item.text === "string" && item.font !== undefined) found.texts.push(item.text)
       })
       return JSON.stringify(found)
     }
+    // Out of the box to type in, so that the list has the cursor
+    function testLeaveBox(surface: string): int {
+      let boxes = testAll(surface).filter(item => item.placeholderText !== undefined)
+      boxes.forEach(item => item.focus = false)
+      return boxes.length
+    }
     function testPress(surface: string, words: string): int {
-      let named = testAll(surface).filter(item => item.iconText !== undefined && item.text === words)
+      let named = testAll(surface).filter(item => item.iconText !== undefined && (item.text === words || !item.text && item.tooltipText === words))
       named.forEach(item => item.clicked())
       return named.length
     }
@@ -365,6 +378,57 @@ func TestSeekBarsTimeFollowsTheVideoAgain(t *testing.T) {
 			}
 			s.says(c.who, c.at(302))
 			shows("where the video goes on", "5:02")
+			s.quit()
+		})
+	}
+}
+
+// A video that would go on from a place can be started over instead (#681); one that wouldn't has no
+// such button.
+func TestAVideoCanBeStartedOver(t *testing.T) {
+	en := appWords(t, "en")
+	word := func(key string) string { return en["cast.tip."+key].(string) }
+	resume := strings.Replace(word("resumeAt"), "%1", "41:10", 1)
+	for _, c := range []struct {
+		position int
+		has, not []string
+		press    string
+		asked    string
+	}{
+		{0, []string{word("play")}, []string{resume, word("playFromStart")}, word("play"), "cast play --stdin"},
+		{2470, []string{resume, word("playFromStart")}, []string{word("play")}, resume, "cast play --stdin"},
+		{2470, []string{resume, word("playFromStart")}, []string{word("play")}, word("playFromStart"), "cast play --from-start --stdin"},
+	} {
+		t.Run(fmt.Sprint(c.position, " ", c.press), func(t *testing.T) {
+			s := controlsWith(t, fakeStatus, func(cast string) string {
+				const videos = `"size":1048576,"mtime":0}]`
+				if strings.Count(cast, videos) != 1 {
+					t.Fatal("not one list of videos")
+				}
+				return strings.Replace(cast, videos, fmt.Sprintf(`"size":1048576,"mtime":0,"position":%d,"duration":5525}]`, c.position), 1)
+			})
+			s.sees("cast", "the video", func(l looked) bool { return l.text("Holiday") })
+			s.one("testLeaveBox", "cast")
+			l := s.sees("cast", "the video's buttons", func(l looked) bool { return slices.Contains(l.Tips, c.has[0]) })
+			for _, b := range c.has {
+				if !slices.Contains(l.Tips, b) {
+					t.Errorf("no button %q; it has %q", b, l.Tips)
+				}
+			}
+			for _, b := range c.not {
+				if slices.Contains(l.Tips, b) {
+					t.Errorf("it has the button %q", b)
+				}
+			}
+			if strings.Contains(s.calls(), "cast play") {
+				t.Error("looking played it")
+			}
+			s.one("testPress", "cast", c.press)
+			for end := time.Now().Add(20 * time.Second); !strings.Contains(s.calls(), c.asked); time.Sleep(50 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("it didn't ask for %q: %s", c.asked, s.calls())
+				}
+			}
 			s.quit()
 		})
 	}

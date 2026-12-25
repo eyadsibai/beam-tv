@@ -111,7 +111,7 @@ func Probe(ctx context.Context, path string) (Info, error) {
 	r, err := run(ctx, 60*time.Second, "", "ffprobe", "-v", "error", "-show_entries",
 		"format=duration,format_name:stream=index,codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate"+
 			":stream_tags=language,title"+
-			":stream_disposition=default", "-of", "json", path)
+			":stream_disposition=default,attached_pic", "-of", "json", path)
 	if err != nil {
 		return Info{}, err
 	}

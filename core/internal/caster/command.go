@@ -26,6 +26,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/naming"
+	"github.com/eyadsibai/rimokon/core/internal/shared/places"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/runtime"
 	"github.com/eyadsibai/rimokon/core/internal/shared/term"
@@ -115,6 +116,9 @@ func (c *command) run(args []string, play func(*Service, string) player) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	if cmd == "history" { // whatever state the settings are in
+		return history(c.stateDir, args, c.stdout)
+	}
 	if cmd != "quit" {
 		if err := config.LegacyPending(); err != nil {
 			return err
@@ -327,7 +331,7 @@ func playOptions(args []string) ([]string, map[string]bool, *string, bool, error
 		return nil, nil, nil, false, errors.New("--to or --all, not both")
 	}
 	for _, f := range slices.Sorted(maps.Keys(flags)) {
-		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin"}, f) {
+		if !slices.Contains([]string{"--folder", "--transcode", "--no-subs", "--library", "--stdin", "--from-start"}, f) {
 			return nil, nil, nil, false, fmt.Errorf("unknown option %s", f)
 		}
 	}
@@ -361,6 +365,9 @@ func (c *command) parsePlay(cmd string, args []string, opts *py.Object) ([]strin
 		return nil, err
 	}
 	opts.Set("transcode", flags["--transcode"]).Set("no_subs", flags["--no-subs"]).Set("start", start)
+	if flags["--from-start"] {
+		opts.Set("from_start", true)
+	}
 	if len(titles.Keys) > 0 {
 		opts.Set("titles", titles)
 	}
@@ -424,14 +431,14 @@ func (c *command) expand(targets []string, piped int, folder, library bool) (src
 		st, err := os.Stat(p)
 		switch {
 		case err == nil && st.IsDir():
-			found := FolderVideos(p)
+			found := FolderMedia(p)
 			if len(found) == 0 {
-				return nil, 0, nil, fmt.Errorf("no videos in %s", what)
+				return nil, 0, nil, fmt.Errorf("no videos or music in %s", what)
 			}
 			srcs = append(srcs, found...)
 		case err == nil && st.Mode().IsRegular():
 			if folder {
-				found := FolderVideos(filepath.Dir(p))
+				found := FolderMedia(filepath.Dir(p))
 				if at := slices.Index(found, p); at >= 0 {
 					start = len(srcs) + at
 					srcs = append(srcs, found...)
@@ -756,15 +763,18 @@ func (c *command) videos() error {
 	if rows == nil {
 		rows = []any{}
 	}
-	positions := (&Positions{Path: filepath.Join(c.stateDir, "positions.json")}).read()
+	remembered, _ := (&places.Store{Path: filepath.Join(c.stateDir, "positions.json")}).Places() // (none when it can't be read)
 	for _, row := range rows {
 		v := py.AsObject(row)
 		if v == nil {
 			return errors.New("rimokon videos didn't give a list")
 		}
 		path := text(v.Get("path"))
-		at, length := savedPlace(py.AsObject(positions.Get(path)))
-		v.Set("position", at).Set("duration", length)
+		place := remembered[path]
+		if place.Stale(path) {
+			place = places.Place{}
+		}
+		v.Set("position", place.ResumeAt()).Set("duration", int(place.Length))
 		thumb := thumbPath(path)
 		if !exists(thumb) {
 			thumb = ""
@@ -773,15 +783,6 @@ func (c *command) videos() error {
 	}
 	fmt.Fprintln(c.stdout, py.Dumps(rows, true))
 	return nil
-}
-
-// savedPlace is where to go on with a video (as Positions.Saved), and its length.
-func savedPlace(o *py.Object) (at, length int) {
-	pos, dur := number(o.Get("pos")), number(o.Get("dur"))
-	if pos >= resumeMin && (dur == 0 || pos < dur-resumeTail) {
-		at = int(pos)
-	}
-	return at, int(dur)
 }
 
 // thumbPath is where a video's picture is kept, by its path, size and time, so that another

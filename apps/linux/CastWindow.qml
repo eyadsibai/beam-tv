@@ -189,6 +189,8 @@ FloatingWindow {
     if (!v.path) return
     svc.castInput((folder && !broadcasting ? ["play", "--folder"] : ["play"]).concat(castArgs()), [v.path])
   }
+  // Whatever is remembered of it
+  function playFromStart(v) { if (v.path && !v.container && (!v.library || !libStale && !libError)) svc.castInput(["play", "--from-start"].concat(castArgs()), [v.path]) }
   function queueVideo(v) { if (v.path && !v.container && !broadcasting && (!v.library || !libStale)) svc.castInput(["add"], [v.path]) }
   function playLink(add) {
     if (!queryIsLink || add && broadcasting) return
@@ -372,6 +374,10 @@ FloatingWindow {
       }
       else if (event.text === "a") { if (win.matches.length && !win.libStale) win.queueVideo(win.matches[win.libIndex]); event.accepted = true }
       else if (event.text === "f") { if (win.matches.length && !win.libStale) win.playVideo(win.matches[win.libIndex], true); event.accepted = true }
+      else if (event.text === "0") {
+        if (win.matches.length && !win.libStale && win.matches[win.libIndex].position > 0) win.playFromStart(win.matches[win.libIndex])
+        event.accepted = true
+      }
       else if (event.text === "l") { if (win.libraries.length) win.nextSource(); event.accepted = true }
     }
 
@@ -710,10 +716,19 @@ FloatingWindow {
                   IconButton {
                     visible: libRow.modelData.container || !!libRow.modelData.path
                     iconText: libRow.modelData.container ? "›" : "󰐊"
-                    tooltipText: libRow.modelData.container ? libRow.modelData.name : strings.t("cast.tip.play")
+                    tooltipText: libRow.modelData.container ? libRow.modelData.name
+                        : libRow.modelData.position > 0 ? strings.t("cast.tip.resumeAt").arg(win.formatTime(libRow.modelData.position)) : strings.t("cast.tip.play")
                     foreground: win.foreground
                     fontFamily: win.fontFamily
                     onClicked: win.playVideo(libRow.modelData, false)
+                  }
+                  IconButton {
+                    visible: !libRow.modelData.container && !!libRow.modelData.path && libRow.modelData.position > 0
+                    iconText: "󰑐"
+                    tooltipText: strings.t("cast.tip.playFromStart")
+                    foreground: win.foreground
+                    fontFamily: win.fontFamily
+                    onClicked: win.playFromStart(libRow.modelData)
                   }
                   IconButton {
                     visible: !win.broadcasting && !libRow.modelData.container && !!libRow.modelData.path

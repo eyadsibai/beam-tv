@@ -11,12 +11,18 @@ func (p *queuePlayer) savePosition() {
 	if c == nil || !p.on.played || p.state != "playing" && p.state != "paused" || !p.positionTrusted() {
 		return
 	}
-	switch at := p.sure(); {
-	case at < float64(p.on.keeps):
-	case p.on.length > 0 && at > p.on.length-resumeTail:
-		p.kept(p.positions.Forget(c.Src))
-	default:
-		p.kept(p.positions.Remember(c.Src, at, p.on.length))
+	if at := p.sure(); at >= float64(p.on.keeps) {
+		p.keep(c, at, false)
+	}
+}
+
+// keep saves where the video that's on is, or that it was seen to its end.
+func (p *queuePlayer) keep(c *item, at float64, ended bool) {
+	err := p.positions.seen(*c, p.on.of, at, p.on.length, ended)
+	p.kept(err)
+	if err == nil && c.fromStart { // asked for once: this is its place now
+		c.fromStart = false
+		p.saveQueue()
 	}
 }
 
@@ -72,7 +78,7 @@ func (p *queuePlayer) Poll() {
 		}
 		return
 	}
-	if now.Sub(p.saves.last) > saveEvery {
+	if c := p.current(); now.Sub(p.saves.last) > saveEvery || c != nil && c.fromStart {
 		p.saves.last = now
 		p.savePosition()
 	}
@@ -330,7 +336,7 @@ func (p *queuePlayer) pollStart(l looked) {
 	}
 	switch {
 	case flows: // it plays, though its clock stands still: where it is goes by the stream
-		p.set("playing", "")
+		p.set("playing", p.on.notice)
 		p.on.played, p.heard.stuck, p.pos.ticked = true, true, now
 		p.pos.flow = flowClock{until: fetched.Last.Add(flowGap)}
 		p.pos.at = p.on.offset + now.Sub(fetched.First).Seconds()
@@ -338,7 +344,7 @@ func (p *queuePlayer) pollStart(l looked) {
 			p.log("INFO", "starting: the TV fetches the stream as it plays it, so it plays")
 		}
 	case plays:
-		p.set("playing", "")
+		p.set("playing", p.on.notice)
 		p.on.played = true
 		if p.asked.jumps {
 			if p.takesHeldJump() {

@@ -244,10 +244,10 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	subset(t, samsung+" key", c(samsung+" key "), words("SOURCE RETURN CHUP"))
 	matches(t, c, samsung+" vol ", "up down")
 	matches(t, c, "beam screen audio ", "tv local toggle")
-	const castOptions = "--transcode --no-subs --folder --library --stdin --to --all"
+	const castOptions = "--transcode --no-subs --from-start --folder --library --stdin --to --all"
 	matches(t, c, "cast play --", castOptions)
 	subset(t, "beam cast", c("beam cast "), h.subs["cast"].without(castInternal))
-	subset(t, "cast controls", c("beam cast "), words("recent sub-offset"))
+	subset(t, "cast controls", c("beam cast "), words("recent history sub-offset"))
 	noneOf(t, "beam cast", c("beam cast "), castInternal)
 	line := "beam cast " + h.Path("videos/mo")
 	subset(t, line, fileNames(c(line)), words("movie.mkv"))
@@ -259,6 +259,8 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam -t box cast --window --", "--toggle --check")
 	matches(t, c, "beam cast play --", castOptions)
 	matches(t, c, "beam -t box cast status --", "--json")
+	matches(t, c, "beam cast history --", "--clear")
+	matches(t, c, "cast history --", "--clear")
 
 	for _, tc := range []struct{ line, want string }{
 		{"beam library ", "add list remove search recent browse discover"},

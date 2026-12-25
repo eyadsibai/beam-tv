@@ -112,7 +112,7 @@ func (p *queuePlayer) start(n int, fromStart bool, to *py.Object) {
 	p.index = n
 	p.history = p.recentSession(p.items[n])
 	from := -1
-	if fromStart {
+	if fromStart || p.items[n].fromStart {
 		from = 0
 	} else if p.asked.waits && p.on.played {
 		from = int(p.sure()) // held by message, even within the usual resume margins
@@ -255,7 +255,7 @@ func (p *queuePlayer) send(a *attempt) {
 	}
 	it.Duration, p.on.length = int(v.length), v.length
 	p.pos.goesTo(float64(v.resume))
-	p.on.resumed, p.on.subs = v.resume, v.subs != ""
+	p.on.resumed, p.on.subs, p.on.of, p.on.notice = v.resume, v.subs != "", v.of, v.notice
 	switch {
 	case v.app != "":
 		p.on.mode = "app"

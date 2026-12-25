@@ -12,10 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
-	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
 // What Go decides is compared with what the Python `cast` did, on a wide table of videos. Its
@@ -262,28 +260,6 @@ const vtt = "WEBVTT - a title\n\nSTYLE\n::cue { color: red }\n\nNOTE no --> cue 
 
 var texts = []string{"", srt, vtt, "\ufeff" + srt, "\ufeff" + vtt, strings.ReplaceAll(srt, "\r\n", "\r"), "\n\n " + vtt, "no cues", "1\n--> \nbroken\n\n2\n00:00:05,000 -->\nhalf\n"}
 
-// positionCase is a positions file, and what's done to it: remember or forget, and look.
-type positionCase struct {
-	File string   `json:"file"`
-	Do   [][4]any `json:"do"`
-}
-
-func positionCases() []positionCase {
-	full := py.NewObject()
-	for i := range 1000 {
-		full.Set(fmt.Sprintf("/v/%d.mkv", i), py.NewObject().Set("pos", 100).Set("dur", 600).Set("t", 5000-i%7))
-	}
-	return []positionCase{
-		{"", [][4]any{{"look", "/v/a.mkv", 0, 0}, {"remember", "/v/a.mkv", 29.9, 600.04}, {"remember", "/v/a.mkv", 30.0, 600.04}, {"remember", "/v/a.mkv", 539.9, 600.04},
-			{"remember", "/v/a.mkv", 540.2, 600}, {"remember", "/v/\u00e9 \U0001f4fa.mkv", 90, 0}, {"forget", "/v/a.mkv", 0, 0}, {"forget", "/v/never.mkv", 0, 0},
-			{"remember", "library:jf:12", 90, 600}, {"forget", "library:jf:12", 0, 0}, {"remember", "https://example.com/v?t=s", 90, 600}}},
-		{"not JSON", [][4]any{{"remember", "/v/a.mkv", 90, 600}}},
-		{`{"/v/old.mkv": {"pos": 90, "dur": 600, "t": 1, "more": [1.50, null]}, "/v/float.mkv": {"pos": 95.5}, "/v/none.mkv": {}}`, [][4]any{
-			{"look", "/v/old.mkv", 0, 0}, {"look", "/v/none.mkv", 0, 0}, {"remember", "/v/a.mkv", 90, 600}, {"remember", "/v/old.mkv", 91, 600}}},
-		{py.Dumps(full, true), [][4]any{{"remember", "/v/new.mkv", 90, 600}, {"remember", "/v/3.mkv", 90, 600}, {"remember", "/v/newer.mkv", 90, 600}}},
-	}
-}
-
 func oracleCases() map[string]any {
 	var shifts []shiftCase
 	for _, t := range texts {
@@ -302,8 +278,7 @@ func oracleCases() map[string]any {
 		}
 	}
 	return map[string]any{
-		"positions": positionCases(),
-		"videos":    videoCases(), "links": linkCases(), "library": libraryCases(), "broadcasts": broadcastCases(), "targets": targets, "shifts": shifts, "vtt": texts,
+		"videos": videoCases(), "links": linkCases(), "library": libraryCases(), "broadcasts": broadcastCases(), "targets": targets, "shifts": shifts, "vtt": texts,
 		"titles": []string{"", "https://Example.com/a/b/?t=s", "https://user:pw@example.com:8443/v", "http://[x/", "https://example.com", "https://",
 			"https://example.com/" + strings.Repeat("é", 60), "https://[::1]:80/x/", "https://example.com/" + strings.Repeat("a ", 60), "nonsense"},
 		"reach": []string{"http://192.0.2.5:8096/v", "https://192.0.2.5/v", "http://localhost/v", "http://LOCALHOST./v", "http://a.localhost/v", "http://localhost.localdomain/",
@@ -401,41 +376,6 @@ func goAnswers(t *testing.T, cases map[string]any) map[string][]string {
 	}
 	for _, s := range cases["shifts"].([]shiftCase) {
 		add("shifts", string(ShiftSubs([]byte(s.Text), s.By)))
-	}
-	for _, c := range cases["positions"].([]positionCase) {
-		now := time.Unix(1000000, 9e8)
-		p := &Positions{Path: filepath.Join(t.TempDir(), "state", "positions.json"), now: func() time.Time { return now }}
-		if c.File != "" {
-			if err := config.WritePrivate(p.Path, []byte(c.File)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		said := [][]any{}
-		for _, d := range c.Do {
-			src, err := d[1].(string), error(nil)
-			seconds := func(v any) float64 {
-				if i, ok := v.(int); ok {
-					return float64(i)
-				}
-				return v.(float64)
-			}
-			switch d[0] {
-			case "remember":
-				err = p.Remember(src, seconds(d[2]), seconds(d[3]))
-			case "forget":
-				err = p.Forget(src)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			said = append(said, []any{p.Saved(src), p.Has(src)})
-			now = now.Add(time.Second)
-		}
-		b, _ := os.ReadFile(p.Path)
-		if st, err := os.Stat(p.Path); err != nil || st.Mode().Perm() != 0o600 {
-			t.Errorf("the positions file: %v, %v", st, err)
-		}
-		add("positions", obj{"said": said, "file": string(b)})
 	}
 	for _, s := range texts {
 		add("vtt", string(ToVTT([]byte(s))))

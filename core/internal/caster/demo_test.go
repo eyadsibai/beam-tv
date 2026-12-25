@@ -76,7 +76,7 @@ func TestDemoUsesOnlyOfflineDirectMedia(t *testing.T) {
 		t.Errorf("unsafe external tool was started: %v", got)
 	}
 	prep := &preparer{}
-	if v, err := prep.file(t.Context(), item{Src: staged, Kind: "file", Transcode: true}, Target{}, 0, media, func() *Encoder { t.Error("demo tried a hardware encoder"); return nil }, func(string) {}); err == nil || v != nil {
+	if v, err := prep.file(t.Context(), item{Src: staged, Kind: "file", Transcode: true}, Target{}, true, 0, media, func() *Encoder { t.Error("demo tried a hardware encoder"); return nil }, func(string) {}); err == nil || v != nil {
 		t.Error("demo prepared a conversion")
 	}
 	if _, err := prep.lookUp(t.Context(), "https://example.invalid/media"); !errors.Is(err, demomode.ErrOutside) {
