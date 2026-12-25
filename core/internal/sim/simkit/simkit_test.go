@@ -529,3 +529,26 @@ func TestWS_CloseUnanswered(t *testing.T) {
 		t.Error("still waiting")
 	}
 }
+
+// A program that's being started holds what this one has open, until it runs: a port that was just
+// closed is taken for that moment.
+func TestListenWaitsForAPortJustClosed(t *testing.T) {
+	l, err := Listen("127.0.0.1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	held, err := l.(*net.TCPListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	time.AfterFunc(50*time.Millisecond, func() { held.Close() })
+	if l, err = Listen("127.0.0.1", port); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if other, err := Listen("127.0.0.1", port); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Errorf("a port that stays taken: %v, %v", other, err)
+	}
+}
