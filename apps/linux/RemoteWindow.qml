@@ -25,7 +25,7 @@ FloatingWindow {
 
   required property var svc       // the app's Service: TV and speaker state, casting
 
-  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+  readonly property Translations strings: Translations { directory: Qt.resolvedUrl("i18n") }
   signal closeRequested()
   signal openCasterRequested()
 
@@ -123,7 +123,7 @@ FloatingWindow {
     ["c", "remote.help.touchpad"], ["[  ]", "remote.help.speed"], ["+  −", "remote.help.volume"],
     ["m", "remote.help.mute"], ["p", "remote.help.power"], ["Tab", "remote.help.toCast"],
     ["Esc", "remote.help.close"]
-  ].concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])
+  ].concat(pipe.connected && pipe.tvInfo ? [["i", "remote.key.info"]] : [])
   readonly property var speakerKeys: (svc.canPlayPause ? [["Space", "remote.help.playPause"]] : [])
     .concat([["+  −", "remote.help.volume"], ["m", "remote.help.mute"], ["Esc", "remote.help.close"]])
   readonly property var castKeys: [
@@ -132,25 +132,13 @@ FloatingWindow {
     ["Esc", "remote.help.close"]
   ]
 
-  property bool connected: false
-  onConnectedChanged: if (!connected) endHold()
-  // The TV-specific Info command is available on i only if the pipe reports support.
-  // The on-screen Info button opens keyboard shortcuts for every TV.
-  property bool tvInfo: true
-  // What the pipe said last on stderr while it went on (a key the TV refused), for a while
-  property string keyError: ""
-  property string pipeErrors: ""   // all it said there, for when it ends
-  Timer { id: keyErrorClear; interval: 5000; onTriggered: win.keyError = "" }
-  property string error: ""
+  readonly property RemotePipe pipe: RemotePipe { remote: win }
   readonly property RemoteTyping typing: RemoteTyping { remote: win; child: pipe; box: typeBox }
   // With the touchpad on (c), plain mouse movement over it moves the TV's
   // pointer; no button needs holding. Off, it moves only while dragging.
   property bool padOn: false
   onPadOnChanged: pad.primed = false
-  // "pointer": the touchpad moves the TV's pointer (LG). "dpad": the TV has none (Android
-  // TV), so the pipe turns the same gestures into arrow keys, OK and rows; it says which.
-  property string padKind: "pointer"
-  readonly property bool padMovesFocus: padKind === "dpad"
+  readonly property bool padMovesFocus: pipe.padKind === "dpad"
 
   // Pointer moves are summed and flushed every 30 ms. Slow drags move the
   // pointer about 1:1 for small targets; fast flicks cross the screen. The
@@ -165,40 +153,6 @@ FloatingWindow {
     speed = speeds[Math.max(0, Math.min(speeds.length - 1, i + dir))]
   }
   function pointerGain(pxPerMs) { return speed * (0.9 + 2.4 * Math.min(pxPerMs, 1.5)) }
-
-  // The TV's power state, from the pipe. With Quick Start+ an off TV still
-  // answers ("Active Standby", or "Suspend") but ignores the remote, so opening the
-  // remote wakes it. In "Screen Off" the TV is on, the sound playing with the panel
-  // dark (#131): it stays so, with a button that turns the screen back on.
-  property string power: ""
-  readonly property bool screenOff: power === "Screen Off"
-  readonly property bool tvOff: power !== "" && power !== "Active" && !screenOff
-  property bool everConnected: false
-  property bool waking: false     // a wake was sent since the remote opened
-  // Whether to wake the TV is decided once per opening, on the first thing the TV says
-  // (or the first failure to reach it). After that only the power switch wakes it, so
-  // turning it off with the remote open keeps it off, and an unplugged TV isn't woken
-  // again every time the remote retries.
-  property bool wakeDecided: false
-  function autoWake(needed) {
-    if (wakeDecided) return
-    wakeDecided = true
-    if (needed && !waking && visible) wakeTv()
-  }
-  property bool restarting: false
-  function wakeTv() {
-    if (!onTv) return
-    waking = true
-    wakeGiveUp.restart()
-    run(svc.beam(["tv", "on"]))
-    send("wake")
-  }
-  // If it isn't up in 40 s (Wake-on-LAN off in the TV's settings, say), stop
-  // claiming it's coming and offer the switch again.
-  Timer { id: wakeGiveUp; interval: 40000; onTriggered: win.waking = false }
-
-  readonly property bool tvUp: connected && !tvOff
-  function togglePower() { if (tvUp) svc.setTvPower(false); else wakeTv() }
 
   // A pasted link plays on the TV instead of being typed into it or searched for, from
   // either box: a YouTube video in the TV's YouTube app, any other link cast (yt-dlp).
@@ -472,7 +426,7 @@ FloatingWindow {
   function write(line) {
     // While it rebinds to another TV nothing is sent: not to the old one, nor to the new
     // one before its pipe says it is ready
-    if (svc.canControlTV && pipe.running && !rebinding) pipe.write(line + "\n")
+    if (svc.canControlTV && pipe.running && !pipe.rebinding) pipe.write(line + "\n")
   }
   // With a speaker, the keys that mean something for one; Space plays or pauses it. False: done here
   function speakerKey(event) {
@@ -485,15 +439,14 @@ FloatingWindow {
   // as the pipe says), it's held down on the TV, and let go here; let go sooner, it was a tap. Any
   // other key goes as it's pressed, and an arrow or a volume key again and again while it's held:
   // single presses, each within the volume limits. Whatever else happens ends it (endHold).
-  property var holdKeys: []
   readonly property var repeatKeys: ["UP", "DOWN", "LEFT", "RIGHT", "VOLUMEUP", "VOLUMEDOWN"]
   property var pressing: null   // { name, by: the button or the keyboard's key, longPress, held: on the TV, since, last }
   function press(name, by) {
     endHold()
     light(name)
-    let longPress = connected && holdKeys.indexOf(name) >= 0
+    let longPress = pipe.connected && pipe.holdKeys.indexOf(name) >= 0
     if (!longPress) write("key " + name)
-    if (!connected || !longPress && repeatKeys.indexOf(name) < 0) return
+    if (!pipe.connected || !longPress && repeatKeys.indexOf(name) < 0) return
     pressing = { name: name, by: by, longPress: longPress, held: false, since: Date.now(), last: Date.now() }
     holdTimer.interval = 400
     holdTimer.restart()
@@ -545,6 +498,12 @@ FloatingWindow {
   readonly property int playPosition: playing ? playing.position : 0
   readonly property int playDuration: playing ? playing.duration : 0
   property int seekPreview: -1    // where the playbar is being dragged to
+  function hearPlaying(now) {
+    // On a change only: the line that comes each second would otherwise
+    // undo a press of play/pause until the TV has caught up with it
+    if (now && now.state !== playState) paused = now.state === "paused"
+    playing = now
+  }
   function seekTo(secs) {
     seekPreview = -1
     if (!playing) return
@@ -558,123 +517,24 @@ FloatingWindow {
     asked = [tvHeight, implicitHeight]
     minimumSize = Qt.size(400, minimumSize.height)
     svc.refreshVideos()
-    if (held) { wakeDecided = true; rebinding = true }
+    if (held) pipe.waitForAnswer()
     else svc.refreshApps(true)   // picks up a changed apps list in config.toml
     Qt.callLater(function() { scope.forceActiveFocus() })
   }
 
-  Process {
-    id: pipe
-    command: win.svc.beam(["tv", "pipe"])
-    environment: win.pipeEnvironment
-    property string forTarget: "" // the actual child, even while its command binding changes
-    running: win.live
-    stdinEnabled: true
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (pipe.forTarget !== svc.target || !win.live || !pipe.running) return
-        try {
-          let m = JSON.parse(line)
-          if (m.ready) { win.rebinding = false; win.connected = true; win.everConnected = true; win.error = ""; win.padKind = m.pad || "pointer"; win.holdKeys = m.hold_keys || []; win.tvInfo = m.info !== false; typing.syncText(typeBox.text) }
-          if (m.power !== undefined) {
-            let wasDark = win.tvOff || win.screenOff
-            win.power = m.power
-            win.autoWake(win.tvOff)
-            // Back on: a pointer socket opened in standby (or Screen Off) is dead, so start afresh
-            if (wasDark && !win.tvOff && !win.screenOff) { win.waking = false; wakeGiveUp.stop(); win.restarting = true; pipe.running = false }
-          }
-          typing.hear(m)
-          // The TV's own volume, changed on the TV: never a linked speaker's
-          if (m.volume !== undefined && win.connected && !win.rebinding) svc.applyTvVolume(m.volume, m.muted === true)
-          if (m.playing !== undefined) {
-            // On a change only: the line that comes each second would otherwise
-            // undo a press of play/pause until the TV has caught up with it
-            if (m.playing && m.playing.state !== win.playState) win.paused = m.playing.state === "paused"
-            win.playing = m.playing
-          }
-        } catch (e) {}
-      }
-    }
-    stderr: SplitParser {
-      onRead: function(line) {
-        if (pipe.forTarget !== svc.target) return
-        win.pipeErrors = (win.pipeErrors + line + "\n").slice(-4000)
-        // A command the TV refused, said as the pipe goes on: "<tool> pipe: key: <why>"
-        let said = /^\S+ pipe: \S+: (.*)$/.exec(line)
-        if (said) { win.keyError = said[1]; keyErrorClear.restart() }
-      }
-    }
-    onRunningChanged: {
-      if (running) { pipe.forTarget = svc.target; win.error = ""; win.pipeErrors = "" }
-      else { win.connected = false; typing.invalidateTyping(); svc.clearBarVolume() }
-    }
-    onExited: function(code) {
-      if (pipe.forTarget !== svc.target || win.speakerMode) {
-        win.restarting = false
-        if (win.live) pipe.running = true
-        return
-      }
-      if (code !== 0) win.svc.logFailure(command, code, win.pipeErrors)
-      win.connected = false
-      typing.pipeEnded()
-      svc.clearBarVolume()
-      win.tvInfo = true
-      win.keyError = ""
-      win.playing = null
-      if (code === 78) {
-        // Settings migration needs the user. Do not attempt to wake or reconnect.
-        win.restarting = false
-        reconnect.stop()
-        win.error = strings.t("service.migrationRequired")
-        return
-      }
-      if (!win.svc.canControlTV) {
-        win.restarting = false
-        reconnect.stop()
-        return
-      }
-      if (win.restarting) { win.restarting = false; win.retrying = true; if (win.live) pipe.running = true; return }
-      if (code !== 0) {
-        let lines = String(win.pipeErrors || "").trim().split("\n")
-        win.error = lines[lines.length - 1] || strings.t("remote.lostTv")
-        // Unreachable from the start: most likely off, so wake it (once)
-        if (!win.everConnected && !win.notPaired) win.autoWake(true)
-      }
-      if (win.live) reconnect.restart()
-    }
-  }
-  Timer { id: reconnect; interval: 3000; onTriggered: { win.retrying = true; if (win.live) pipe.running = true } }
-  // Opening the remote has a TV that isn't paired ask whether to pair, once: these tries don't
-  property bool retrying: false
-  readonly property var pipeEnvironment: retrying ? ({ BEAM_NO_PAIRING: "1" }) : ({})
-  readonly property bool notPaired: svc.tv.paired === false && !connected
-
-  // The app moved to another TV (a switch accepted): close the pipe to the old one, let go
-  // of whatever was held or half-typed for it, and take keys again once the new pipe says
-  // it is ready. The new TV isn't woken: its power stays as it is.
-  property bool rebinding: false
   // Opened by a request for another TV that isn't answered yet (shell.qml): nothing runs for
   // the TV the app is on. Accepted, the pipe starts on the new TV; declined, on this one; no
   // wake either way.
   property bool held: false
-  readonly property bool live: visible && !held && onTv
-  onLiveChanged: {
-    if (!live) { reconnect.stop(); pipe.running = false }
-    else if (!restarting) { retrying = false; pipe.running = true }
-  }
   onHeldChanged: if (!held) svc.refreshApps(true)
   Connections {
     target: win.svc
     function onRetargeted() { win.rebind() }
   }
+  // The app moved to another TV (a switch accepted): let go of whatever was held or half-typed
+  // for the old one, and have the pipe start over on the new one.
   function rebind() {
     endHold()
-    rebinding = true
-    retrying = false
-    reconnect.stop()
-    wakeGiveUp.stop()
-    waking = false
-    wakeDecided = true
     pendingX = 0
     pendingY = 0
     // Nothing held carries over: pointer mode ends, and a press on the pad when the TV
@@ -683,17 +543,11 @@ FloatingWindow {
     pad.primed = false
     pad.travelled = 1000
     lit = ""
-    connected = false
     typing.changeTv()
-    everConnected = false
-    power = ""
     playing = null
     paused = false
     seekPreview = -1
-    keyError = ""
-    error = ""
-    if (pipe.running) { restarting = true; pipe.running = false }
-    else if (live) pipe.running = true
+    pipe.startOver()
   }
 
   Timer {
@@ -754,7 +608,7 @@ FloatingWindow {
           event.accepted = true
           return
         }
-        if (event.text === "p") { win.togglePower(); event.accepted = true; return }
+        if (event.text === "p") { pipe.togglePower(); event.accepted = true; return }
         if (event.text === "m") { win.svc.toggleMute(); event.accepted = true; return }
         if (event.text === "+" || event.text === "=") { win.svc.nudgeVolume(5, event.isAutoRepeat); event.accepted = true; return }
         if (event.text === "-") { win.svc.nudgeVolume(-5, event.isAutoRepeat); event.accepted = true; return }
@@ -779,7 +633,7 @@ FloatingWindow {
         else if (map[k] !== undefined) { win.press(map[k], k); event.accepted = true }
         else if (event.text === "/" || event.text === "t") { typeBox.forceActiveFocus(); event.accepted = true }
         else if (event.text === "h") { win.press("HOME", k); event.accepted = true }
-        else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }
+        else if (event.text === "i" && pipe.connected && pipe.tvInfo) { win.key("INFO"); event.accepted = true }
         else if (event.text === "]") { win.stepSpeed(1); event.accepted = true }
         else if (event.text === "[") { win.stepSpeed(-1); event.accepted = true }
       }
@@ -821,7 +675,7 @@ FloatingWindow {
               textFormat: Text.PlainText
               text: win.speakerMode ? "󰓃" : "󰔂"
               color: win.foreground
-              opacity: (win.speakerMode ? win.svc.sonosReachable : win.tvUp) ? 1 : Style.iconOpacity(0.5)
+              opacity: (win.speakerMode ? win.svc.sonosReachable : pipe.tvUp) ? 1 : Style.iconOpacity(0.5)
               font.family: win.fontFamily
               font.pixelSize: Style.font.display
             }
@@ -842,29 +696,29 @@ FloatingWindow {
                 elide: Text.ElideRight
                 text: win.svc.migrationPending ? strings.t("service.migrationRequired")
                     : win.speakerMode ? win.svc.lastError || win.svc.actionStatus || win.svc.speakerState
-                    : win.waking && (win.tvOff || !win.connected) ? strings.t("remote.status.waking")
-                    : win.tvOff ? (win.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(win.power))
-                    : win.notPaired ? strings.t("remote.status.notPaired")
-                    : win.error !== "" ? win.error
-                    : win.keyError !== "" ? win.keyError
+                    : pipe.waking && (pipe.tvOff || !pipe.connected) ? strings.t("remote.status.waking")
+                    : pipe.tvOff ? (pipe.power === "off" ? strings.t("remote.status.offUnreachable") : strings.t("remote.status.off").arg(pipe.power))
+                    : pipe.notPaired ? strings.t("remote.status.notPaired")
+                    : pipe.error !== "" ? pipe.error
+                    : pipe.keyError !== "" ? pipe.keyError
                     : win.svc.lastError !== "" ? win.svc.lastError
                     : win.svc.actionStatus !== "" ? win.svc.actionStatus
                     : !win.svc.canControlTV && win.svc.needsSetup ? strings.t("remote.status.setup")
                     : win.svc.loaded && !win.svc.canControlTV && win.svc.tvs.length === 0 ? strings.t("remote.status.noTV")
-                    : win.screenOff ? strings.t("remote.status.screenOff")
-                    : win.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
+                    : pipe.screenOff ? strings.t("remote.status.screenOff")
+                    : pipe.connected ? (win.svc.appName ? strings.t("remote.status.onApp").arg(win.svc.appName) : strings.t("remote.status.on"))
                     : strings.t("remote.status.connecting")
                 color: win.svc.migrationPending ? win.urgent
                      : win.speakerMode ? (win.svc.lastError !== "" || win.svc.speakerGone ? win.urgent : win.dim)
-                     : win.waking && (win.tvOff || !win.connected) ? win.accent
-                     : win.error !== "" || win.keyError !== "" || win.notPaired || win.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
+                     : pipe.waking && (pipe.tvOff || !pipe.connected) ? win.accent
+                     : pipe.error !== "" || pipe.keyError !== "" || pipe.notPaired || pipe.tvOff || win.svc.lastError !== "" ? win.urgent : win.dim
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.bodySmall
               }
             }
             // Screen Off: the picture back (the pipe's wake turns the screen on)
             Button {
-              visible: win.screenOff && win.connected
+              visible: pipe.screenOff && pipe.connected
               iconText: "\u{F0379}"
               tooltipText: strings.t("remote.screenOn")
               foreground: win.foreground
@@ -873,7 +727,7 @@ FloatingWindow {
             }
             // What's on the TV, seen from here: a screenshot, or a window that follows it
             Button {
-              visible: win.tvUp && !win.keysOnly
+              visible: pipe.tvUp && !win.keysOnly
               iconText: "\u{F0100}"
               tooltipText: strings.t("remote.shot")
               foreground: win.foreground
@@ -881,7 +735,7 @@ FloatingWindow {
               onClicked: win.takeShot()
             }
             Button {
-              visible: win.tvUp && !win.keysOnly
+              visible: pipe.tvUp && !win.keysOnly
               iconText: "\u{F0208}"
               tooltipText: strings.t("remote.peek")
               foreground: win.foreground
@@ -892,13 +746,13 @@ FloatingWindow {
               id: powerSwitch
               visible: !win.speakerMode
               mainAction: true
-              checked: win.tvUp
-              busy: win.waking || (win.svc.busy && win.svc.actionKind === "power")
+              checked: pipe.tvUp
+              busy: pipe.waking || (win.svc.busy && win.svc.actionKind === "power")
               foreground: win.foreground
-              onToggled: win.togglePower()
+              onToggled: pipe.togglePower()
               Tip {
                 visible: powerSwitch.containsMouse
-                text: win.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
+                text: pipe.tvUp ? strings.t("remote.powerOff") : strings.t("remote.powerOn")
                 fontFamily: win.fontFamily
               }
             }
@@ -1161,7 +1015,7 @@ FloatingWindow {
               font.pixelSize: Style.font.caption
             }
             Button {
-              enabled: win.connected && pipe.running
+              enabled: pipe.connected && pipe.running
               text: strings.t("remote.type.startFresh")
               foreground: win.foreground
               fontFamily: win.fontFamily

@@ -6,11 +6,11 @@ import (
 )
 
 func TestLegacyMigrationStopsPersistentWorkers(t *testing.T) {
-	remote := remoteSource(t, "apps/linux/RemoteWindow.qml")
+	remote := remoteSource(t, "apps/linux/RemotePipe.qml")
 	cast := remoteSource(t, "apps/linux/CastWindow.qml")
 	unit := remoteSource(t, "examples/systemd/beam-mpris.service")
 	for _, tc := range []struct{ name, text, stop, retry string }{
-		{"remote", remote, "if (code === 78)", "if (win.live) reconnect.restart()"},
+		{"remote", remote, "if (code === 78)", "if (live) reconnect.restart()"},
 		{"cast", cast, "if (code === 78)", "if (win.visible) restartWatch.restart()"},
 	} {
 		stop, retry := strings.Index(tc.text, tc.stop), strings.Index(tc.text, tc.retry)

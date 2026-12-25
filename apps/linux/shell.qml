@@ -190,7 +190,7 @@ ShellRoot {
         titles: [remote ? remote.title : "", caster ? caster.title : ""].filter(function(t) { return t }),
         language: I18n.language, rightToLeft: I18n.rightToLeft,
         omarchyTheme: Style.omarchy, background: String(Style.background),
-        tv: String(media.tv.id || ""), connected: remote ? remote.connected : false,
+        tv: String(media.tv.id || ""), connected: remote ? remote.pipe.connected : false,
         target: media.target, speaker: media.pickedSpeaker, label: media.targetLabel, pending: media.pendingSwitch ? media.pendingSwitch.to : "",
         pendingId: media.pendingSwitch ? media.pendingSwitch.id : "",
         requests: media.requests

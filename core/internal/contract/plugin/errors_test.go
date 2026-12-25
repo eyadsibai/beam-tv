@@ -55,8 +55,8 @@ func TestStatusError_OnlyMigrationSlowsPolling(t *testing.T) {
 
 // The windows live in the Linux app; the bar's panel opens them.
 func TestStatusError_RemoteAndCastLocalizeMigration(t *testing.T) {
-	remote := appQML(t, "RemoteWindow")
-	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+win\.error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
+	remote := appQML(t, "RemotePipe")
+	matches(t, remote, `(?s)if \(code === 78\) \{.*?reconnect\.stop\(\)\s+error = strings\.t\("service.migrationRequired"\)\s+return\s*\}`)
 	cast := appQML(t, "CastWindow")
 	matches(t, cast, `(?s)if \(code === 78\) \{\s*restartWatch\.stop\(\)\s+win\.cs = \(\{ state: "error", message: strings\.t\("service.migrationRequired"\),[^\n]+\}\)\s+return\s*\}`)
 }

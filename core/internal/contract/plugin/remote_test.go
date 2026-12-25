@@ -14,7 +14,7 @@ func TestTranslation_TheRemoteWakesTheTVOnlyFromTheSwitchOrOnceOnOpening(t *test
 	// Waking on every off report would turn a switched-off TV back on and keep trying an unplugged one.
 	var callers []string
 	var toggle, initial bool
-	for _, line := range strings.Split(appQML(t, "RemoteWindow"), "\n") {
+	for _, line := range strings.Split(appQML(t, "RemoteWindow")+appQML(t, "RemotePipe"), "\n") {
 		if strings.Contains(line, "wakeTv()") && !strings.Contains(line, "function wakeTv") {
 			callers = append(callers, strings.TrimSpace(line))
 			toggle = toggle || strings.Contains(line, "function togglePower")

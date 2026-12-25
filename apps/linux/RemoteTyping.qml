@@ -5,7 +5,7 @@ import QtQuick
 QtObject {
   id: typing
 
-  required property var remote   // the RemoteWindow: whether it's connected, and send
+  required property var remote   // the RemoteWindow, which sends
   required property var child    // the `beam tv pipe` it goes through
   required property var box      // the text box
 
@@ -64,7 +64,7 @@ QtObject {
   // The user has checked and cleared the TV field. Drop the local draft while
   // incremental edits are still frozen; a fresh session starts from empty.
   function startFreshTyping() {
-    if (!typingUncertain || !remote.connected || !child.running) return
+    if (!typingUncertain || !child.connected || !child.running) return
     sentText = ""
     typingSent = false
     box.text = ""
@@ -81,11 +81,11 @@ QtObject {
   }
 
   function sendTyping(line) {
-    if (typingUncertain || !remote.connected || !child.running || remote.rebinding || !remote.svc.canControlTV) return false
+    if (typingUncertain || !child.connected || !child.running || child.rebinding || !remote.svc.canControlTV) return false
     typingSent = true
     remote.send(line)
     // A write can end the process before the rest of a replacement is sent.
-    if (typingUncertain || !remote.connected || !child.running || remote.rebinding || !remote.svc.canControlTV) {
+    if (typingUncertain || !child.connected || !child.running || child.rebinding || !remote.svc.canControlTV) {
       invalidateTyping()
       return false
     }
@@ -98,7 +98,7 @@ QtObject {
     if (typingUncertain) return
     // Before ready the draft waits and is sent then. It pauses typing only if
     // this pipe session had already sent something.
-    if (!remote.connected || !child.running) {
+    if (!child.connected || !child.running) {
       invalidateTyping()
       return
     }

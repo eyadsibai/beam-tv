@@ -30,8 +30,8 @@ func TestRemoteShortcutHelpUsesInfoButton(t *testing.T) {
 	remoteExpects(t, qml,
 		`glyph: "󰋽"; tip: win.shortcutTip(strings.t("remote.help.title"), "?"); onClicked: win.toggleHelp()`,
 		`if (event.text === "?") { win.toggleHelp(); event.accepted = true; return }`,
-		`else if (event.text === "i" && win.connected && win.tvInfo) { win.key("INFO"); event.accepted = true }`,
-		`.concat(connected && tvInfo ? [["i", "remote.key.info"]] : [])`,
+		`else if (event.text === "i" && pipe.connected && pipe.tvInfo) { win.key("INFO"); event.accepted = true }`,
+		`.concat(pipe.connected && pipe.tvInfo ? [["i", "remote.key.info"]] : [])`,
 		`visible: win.tab === "cast" || win.speakerMode
               iconText: "\u{F0625}"`,
 		`function toggleHelp() {
