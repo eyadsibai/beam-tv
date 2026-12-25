@@ -172,7 +172,7 @@ These commands leave saved resume positions alone.
 
 ```sh
 rimokon cast song.mp3
-rimokon cast ~/Music/album          # files in this folder, in natural track order
+rimokon cast ~/Music/album
 rimokon cast --folder ~/Music/album/track2.m4a
 rimokon cast pause
 rimokon cast seek 0:30
