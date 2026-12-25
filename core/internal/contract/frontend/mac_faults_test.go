@@ -26,7 +26,7 @@ var macFaults = []struct{ what, file, old, now, caught string }{
 	{"no controls in the speaker panel", "PanelView.swift", "                SpeakerControls()\n", "", "the panel for a TV and for a speaker"},
 	{"the speaker's remote switched off", "RemoteView.swift", `if store.speakerMode {`, `if store.speakerMode && false {`, "the remote window for a speaker"},
 	{"the remote doesn't take the panel's speaker", "RemoteView.swift", `Store(initialSpeakerID: initialSpeakerID, pollWhenIdle: false)`, `Store(initialSpeakerID: nil, pollWhenIdle: false)`, "the remote window for a speaker"},
-	{"the pipe stays when the window closes", "RemoteView.swift", `.onDisappear { session.stop(); store.watching -= 1 }`, `.onDisappear { store.watching -= 1 }`, "the remote window for a TV"},
+	{"the pipe stays when the window closes", "RemoteView.swift", `.onDisappear { session.stop(); store.watching -= 1; caster.watch(false) }`, `.onDisappear { store.watching -= 1; caster.watch(false) }`, "the remote window for a TV"},
 	{"the panel doesn't follow the pipe", "RemoteView.swift", "            session.menuStore = menuStore\n", "", "the remote window for a TV"},
 	{"the pipe's mute the wrong way round", "Store.swift", `muted = event.muted`, `muted = !event.muted`, "the remote window for a TV"},
 	{"self said", "PanelView.swift", `} else if store.speakerMode {`, `} else if self.store.speakerMode {`, ""},
