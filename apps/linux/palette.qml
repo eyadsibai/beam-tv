@@ -57,6 +57,13 @@ ShellRoot {
       return out
     }
 
+    // Only our own words, never what was typed or a choice's id
+    function logFailure(command, code) {
+      const words = command.slice(0, 3).map(word => word.replace(/^--/, "")).join(" ")
+      note.line = words + ": exit " + code + "\n"
+      note.running = true
+    }
+
     function choose() {
       if (busy || error || !selection) return
       if (selection.confirm && !review) { review = true; return }
@@ -88,12 +95,20 @@ ShellRoot {
       command: ["beam", "palette", "--json"]
       stdout: StdioCollector { id: modelDataOut; waitForEnd: true }
       onExited: function(code) {
+        if (code !== 0) win.logFailure(command, code)
         try {
           if (code !== 0) throw new Error()
           win.choices = JSON.parse(modelDataOut.text)
           win.loaded = true
         } catch (_) { win.error = true }
       }
+    }
+    Process {
+      id: note
+      property string line
+      command: ["beam", "log", "plugin", "WARN", "--stdin"]
+      stdinEnabled: true
+      onStarted: { write(line); stdinEnabled = false }
     }
     Process {
       id: send
@@ -105,6 +120,7 @@ ShellRoot {
         if (!win.visible) Qt.quit()
       }
       onExited: function(code) {
+        if (code !== 0) win.logFailure(command, code)
         if (code === 0 || !win.visible) { Qt.quit(); return }
         win.error = true
         win.busy = false

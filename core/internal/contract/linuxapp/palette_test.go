@@ -30,6 +30,7 @@ echo "$*" >>"$HOME/calls.log"
 case "$*" in
 "palette --json") echo '[{"id":"one","kind":"app","name":"YouTube","targets":["den"]},{"id":"two","kind":"app","name":"YouTube","targets":["den2"]},{"id":"movie","kind":"scene","name":"Film","targets":["den","den2"],"devices":["tv","speaker"],"confirm":true}]' ;;
 "palette --run two"|"palette --run movie --confirm") [ "$MODE" != failed ] ;;
+"log plugin WARN --stdin") read -r line; echo "$line" >>"$HOME/calls.log" ;;
 *) exit 6 ;;
 esac`, 0755)
 			source := readSource(t, "apps", "linux", "palette.qml")
@@ -45,7 +46,7 @@ esac`, 0755)
       property int step: 0
       onTriggered: {
         if (win.error && Quickshell.env("MODE") === "missing") { Qt.quit(); return }
-        if (win.error && Quickshell.env("MODE") === "failed") { Qt.quit(); return }
+        if (win.error && Quickshell.env("MODE") === "failed") { if (note.line && !note.running) Qt.quit(); return }
         if (step > 0) return
         if (win.error) { Qt.exit(16); return }
         if (win.rows.length !== 3) return
@@ -90,6 +91,9 @@ esac`, 0755)
 				want += "palette --run movie --confirm\n"
 			} else if mode != "cancel" {
 				want += "palette --run two\n"
+			}
+			if mode == "failed" {
+				want += "log plugin WARN --stdin\nbeam palette run: exit 1\n"
 			}
 			got, err := os.ReadFile(filepath.Join(s.home, "calls.log"))
 			if err != nil || string(got) != want {
