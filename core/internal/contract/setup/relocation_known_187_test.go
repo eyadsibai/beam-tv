@@ -275,11 +275,7 @@ func TestRelocation187TheLimitGoesWithADeviceThatIsntPaired(t *testing.T) {
 	eachKnown(t, func(t *testing.T, k knownKind) {
 		for name, readOnly := range map[string]bool{"saved": false, "read-only config": true} {
 			t.Run(name, func(t *testing.T) {
-				player := "" // without it, a HEOS speaker's limit counts for any other too
-				if k.kind == "heos" {
-					player = "pid = '" + k.id + "'\n"
-				}
-				h, before := knownHome(t, k, player+`[volume_limits]
+				h, before := knownHome(t, k, `[volume_limits]
 timezone = "UTC"
 [volume_limits.`+k.table+`.den]
 quiet_hours = [{from="00:00",to="12:00",max=20},{from="12:00",to="00:00",max=20}]

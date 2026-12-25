@@ -45,7 +45,6 @@ type Speaker struct {
 	host string // as set up, which some messages say; a connection says it in its usual form
 	port int
 	pid  string // "" to ask get_players
-	same bool   // it was followed to host, so it's the one of its name (SpeakerConfig.Found)
 }
 
 // New is the HEOS speaker at c.Host, with its port= and pid=. Its error is one of those
@@ -59,7 +58,7 @@ func New(c device.SpeakerConfig) (device.Speaker, error) {
 	if pid != "" && !pidPattern.MatchString(pid) {
 		return nil, errors.New("not a HEOS player id: " + textfmt.Repr(pid))
 	}
-	return &Speaker{info: device.Info{Kind: "heos", Name: c.Name, Host: c.Host}, host: c.Host, port: port, pid: pid, same: c.Found}, nil
+	return &Speaker{info: device.Info{Kind: "heos", Name: c.Name, Host: c.Host}, host: c.Host, port: port, pid: pid}, nil
 }
 
 func (s *Speaker) Info() device.Info { return s.info }
@@ -165,7 +164,7 @@ func (s *Speaker) AudioOutput(ctx context.Context) (device.AudioTarget, device.S
 }
 
 func (s *Speaker) audioTarget(pid string) device.AudioTarget {
-	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: pid, ConfirmedName: s.same}
+	return device.AudioTarget{Output: "speaker", Info: s.info, Channel: pid}
 }
 
 // SetVolume is set_volume (held to 0-100), or a step: volume_up and volume_down take one of
