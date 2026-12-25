@@ -358,7 +358,7 @@ func (p *queuePlayer) Do(cmd string, args []any, opts *py.Object) error {
 			p.start(p.index+1, false, to)
 		}
 	case "prev":
-		if (p.state == "playing" || p.state == "paused") && p.where() > 10 && !p.attempt.video.onlyNow() {
+		if (p.state == "playing" || p.state == "paused") && p.where() > 10 && !(p.attempt != nil && p.attempt.video.onlyNow()) {
 			return p.seek("0")
 		}
 		if p.index > 0 {
