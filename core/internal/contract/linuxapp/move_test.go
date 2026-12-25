@@ -50,7 +50,7 @@ func TestRemoteMovesToAnotherTV(t *testing.T) {
 		return slices.Contains(l.Tips, move) && !slices.Contains(l.Buttons, "Move to den")
 	})
 	s.one("testPress", "remote", move)
-	s.sees("remote", "the other TVs", func(l looked) bool {
+	choices := s.sees("remote", "the other TVs", func(l looked) bool {
 		return slices.Contains(l.Buttons, "Move to den") && slices.Contains(l.Buttons, "Move to guest room") && !slices.Contains(l.Buttons, "Move to living room")
 	})
 	s.write("hold-move", "", 0600)
@@ -58,8 +58,10 @@ func TestRemoteMovesToAnotherTV(t *testing.T) {
 	going := s.sees("remote", "the move going on", func(l looked) bool {
 		return l.text("Moving to guest room…") && l.text("living room goes on until it plays there") && !slices.Contains(l.Buttons, "Move to den")
 	})
-	if !reflect.DeepEqual(going.Keys, before.Keys) {
-		t.Errorf("the keys moved from\n%v to\n%v", before.Keys, going.Keys)
+	for what, now := range map[string]looked{"the other TVs": choices, "the move going on": going} {
+		if !reflect.DeepEqual(now.Keys, before.Keys) {
+			t.Errorf("%s: the keys moved from\n%v to\n%v", what, before.Keys, now.Keys)
+		}
 	}
 	requireCalls(t, s.smoke, "beam -t =living_room move =guest_room")
 	if err := os.Remove(filepath.Join(s.home, "hold-move")); err != nil {

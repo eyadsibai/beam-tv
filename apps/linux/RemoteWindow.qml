@@ -140,7 +140,6 @@ FloatingWindow {
   property bool tvInfo: true
   // What the pipe said last on stderr while it went on (a key the TV refused), for a while
   property string keyError: ""
-  property bool choosingMove: false   // the TVs to move to are shown
   property string pipeErrors: ""   // all it said there, for when it ends
   Timer { id: keyErrorClear; interval: 5000; onTriggered: win.keyError = "" }
   property string tvGrid: ""      // "Prime Video" or "Shahid" while that app is on screen
@@ -973,16 +972,6 @@ FloatingWindow {
               fontFamily: win.fontFamily
               onClicked: win.run(win.svc.beam(["tv", "peek"]))
             }
-            // What's on this TV goes on on another one, picked below
-            Button {
-              visible: win.svc.moveTargets.length > 0
-              iconText: "\u{F04E1}"
-              tooltipText: strings.t("remote.move")
-              selected: win.choosingMove
-              foreground: win.foreground
-              fontFamily: win.fontFamily
-              onClicked: { win.leaveTextBox(); win.choosingMove = !win.choosingMove }
-            }
             ToggleSwitch {
               id: powerSwitch
               visible: !win.speakerMode
@@ -1027,33 +1016,6 @@ FloatingWindow {
         TvMenu {
           remote: win
           visible: win.svc.devices.length > 1
-          Layout.fillWidth: true
-          Layout.maximumWidth: card.most
-          Layout.alignment: Qt.AlignHCenter
-        }
-
-        // ---- move what's on the TV: to which one, and how it's going (in the touchpad, where there is one) ----
-        Flow {
-          visible: win.choosingMove && win.svc.moveTargets.length > 0
-          Layout.fillWidth: true
-          Layout.maximumWidth: card.most
-          Layout.alignment: Qt.AlignHCenter
-          spacing: Style.space(4)
-          Repeater {
-            model: win.svc.moveTargets
-            Button {
-              required property var modelData
-              text: strings.t("remote.moveTo").arg(win.svc.tvLabel(modelData.id))
-              iconText: "\u{F04E1}"
-              bordered: true
-              foreground: win.foreground
-              fontFamily: win.fontFamily
-              onClicked: { win.leaveTextBox(); win.choosingMove = false; win.svc.moveTo(modelData.id) }
-            }
-          }
-        }
-        MoveSaid {
-          visible: text !== "" && !touchpad.visible
           Layout.fillWidth: true
           Layout.maximumWidth: card.most
           Layout.alignment: Qt.AlignHCenter
@@ -1520,7 +1482,6 @@ FloatingWindow {
 
           // ---- touchpad ----
           Rectangle {
-            id: touchpad
             visible: !win.ytShown && !win.keysOnly
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -1534,7 +1495,7 @@ FloatingWindow {
             LayoutMirroring.childrenInherit: true
 
             Text {
-              visible: win.svc.inputs.length === 0 && win.svc.moveSaid === ""   // they're there
+              visible: win.svc.inputs.length === 0   // the inputs' list is there
               anchors.centerIn: parent
               anchors.verticalCenterOffset: -Style.space(10)
               textFormat: Text.PlainText
@@ -1545,7 +1506,7 @@ FloatingWindow {
               font.pixelSize: Style.space(56)
             }
             Text {
-              visible: win.svc.inputs.length === 0 && win.svc.moveSaid === ""
+              visible: win.svc.inputs.length === 0
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
               anchors.bottomMargin: Style.space(12)
@@ -1646,24 +1607,6 @@ FloatingWindow {
                 if (wheel.angleDelta.y === 0) return   // sideways only: the TV has no sideways scroll
                 var steps = Math.round(-wheel.angleDelta.y / 120) || (wheel.angleDelta.y > 0 ? -1 : 1)
                 win.send("scroll " + steps)
-              }
-            }
-
-            // How a move is going, at the pad's bottom, so that no key moves
-            Rectangle {
-              visible: win.svc.moveSaid !== ""
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              anchors.margins: Style.space(6)
-              height: padMoveSaid.implicitHeight + Style.space(12)
-              radius: Style.cornerRadius
-              color: win.background
-              MoveSaid {
-                id: padMoveSaid
-                anchors.fill: parent
-                anchors.margins: Style.space(6)
-                horizontalAlignment: Text.AlignHCenter
               }
             }
 
@@ -2360,15 +2303,6 @@ FloatingWindow {
       text: rk.tip
       fontFamily: win.fontFamily
     }
-  }
-
-  component MoveSaid: Text {
-    textFormat: Text.PlainText
-    text: win.svc.moveSaid
-    color: win.svc.moveFailed ? win.urgent : win.dim
-    font.family: win.fontFamily
-    font.pixelSize: Style.font.bodySmall
-    wrapMode: Text.WordWrap
   }
 
   // Keys that belong together, in one pill

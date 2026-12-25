@@ -1,16 +1,16 @@
 remote
   lg samsung androidtv chromecast dlna:
     1 boxes, 2 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Remote" "Cast" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Remote" "Cast" "Netflix"]
   roku:
     1 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "Search YouTube, type on the TV, or paste a link" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Netflix"]
   cec:
     0 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "living room" "den" "" "Show this computer"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "living room" "den" "" "" "Show this computer"]
 cast
   lg samsung androidtv chromecast dlna:
     1 boxes, 0 sliders, 0 switches, 0 keys
@@ -23,37 +23,37 @@ cast
 remote, with words typed
   lg:
     1 boxes, 2 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f05c3" "Search on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Remote" "Cast" "Search on TV" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f05c3" "Search on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Remote" "Cast" "Search on TV" "Netflix"]
   samsung androidtv chromecast dlna:
     1 boxes, 2 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Remote" "Cast" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Remote" "Cast" "Netflix"]
   roku:
     1 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Netflix"]
   cec:
     0 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "living room" "den" "" "Show this computer"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "living room" "den" "" "" "Show this computer"]
 remote, with a link to a video
   lg samsung androidtv chromecast:
     1 boxes, 2 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Remote" "Cast" "Play on TV" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Remote" "Cast" "Play on TV" "Netflix"]
   roku:
     1 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Play on TV" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "\U000f05c3  A YouTube link: open it in the TV's YouTube app" "\U000f040a" "Play on TV" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Play on TV" "Netflix"]
   dlna:
     1 boxes, 2 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0339  A link: play it on the TV (via yt-dlp)" "\U000f040a" "Play on TV" "\U000f0415" "Queue" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "" "" "living room" "den" "" "Remote" "Cast" "Play on TV" "Queue" "Netflix"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0100" "\U000f0208" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "0" "\U000f0454" "Remote" "\U000f043e" "Cast" "\U000f0339  A link: play it on the TV (via yt-dlp)" "\U000f040a" "Play on TV" "\U000f0415" "Queue" "\U000f0d76" "Touchpad · drag to move, click to select · c: no dragging" "1×" "\U000f0ecf" "Netflix" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "" "" "living room" "den" "" "" "Remote" "Cast" "Play on TV" "Queue" "Netflix"]
   cec:
     0 boxes, 1 sliders, 0 switches, 16 keys
-    says ["\U000f0502" "living room" "TV on" "\U000f04e1" "\U000f0156" "living room" "den" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
-    buttons ["" "" "living room" "den" "" "Show this computer"]
+    says ["\U000f0502" "living room" "TV on" "\U000f0156" "living room" "den" "\U000f04e1" "\U000f057f" "—" "This TV is controlled over HDMI-CEC, through the cable: power, volume, and the keys it accepts. No apps, typing or casting." "\U000f0379" "Show this computer" "\U000f006e" "\U000f0493" "\U000f005d" "\U000f0045" "\U000f004d" "\U000f0054" "OK" "\U000f02dc" "\U000f02fd" "\U000f075e" "\U000f075f" "\U000f075d" "\U000f045f" "\U000f03e4" "\U000f0211" "\U000f04db"]
+    buttons ["" "living room" "den" "" "" "Show this computer"]
 cast, with words typed
   lg samsung androidtv chromecast dlna:
     1 boxes, 0 sliders, 0 switches, 0 keys
