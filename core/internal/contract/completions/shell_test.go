@@ -256,8 +256,12 @@ func checkShell(t *testing.T, h *shellHome, c complete) {
 	matches(t, c, "beam -t box cast status --", "--json")
 
 	for _, tc := range []struct{ line, want string }{
-		{"beam library ", "add list remove search recent"},
-		{"beam library add ", "jellyfin plex"},
+		{"beam library ", "add list remove search recent browse discover"},
+		{"beam library discover ", "dlna"},
+		{"beam library discover dlna --", "--json"},
+		{"beam library add dlna http://nas/description.xml --", "--name"},
+		{"beam library browse --", "--library --container --json --offset --limit"},
+		{"beam library add ", "jellyfin plex dlna"},
 		{"beam library add jellyfin http://jf:8096 --", "--name --user --api-key"},
 		{"beam library add plex http://px:32400 --", "--name"},
 		{"beam library remove ", "home plex"},

@@ -135,6 +135,10 @@ HDMI-CEC), speakers and casting.
                               set up a Jellyfin or Plex server to cast from (signs in once)
   rimokon library search <query> [--json]
                               find movies and episodes there, to play with rimokon cast --library
+  rimokon library discover dlna  find media servers when discovery is enabled
+  rimokon library add dlna URL   save a description and its verified device ID
+  rimokon library browse --library NAME [--container ID] [--offset N] [--limit N] [--json]
+                              list folders and playable videos on a DLNA server
   rimokon library recent [--json]  what was added last; rimokon library list, remove <name>
   rimokon screen [on|off|toggle|extend|mirror|audio|headless|status|setup|pair]
                               an LG or Android TV as a wireless 4K extra screen, or mirroring
@@ -202,6 +206,7 @@ If you had Beam, these folders are called beam until you run rimokon settings mo
 Other settings (see the documentation for all fields and defaults):
   video_dirs                  array of video directories
   [library.<name>]            Jellyfin or Plex server (kind, url, user, server)
+                              DLNA library: kind, url and server (UDN)
   cast.hwenc, cast.dlna_port, cast.proxy_dns, cast.debug
                               casting and transcoding
   screen.layout, screen.mode, screen.pos, screen.scale, screen.audio

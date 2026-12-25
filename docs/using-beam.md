@@ -481,6 +481,34 @@ For web links, Rimokon uses the cookies yt-dlp supplies for each selected stream
 
 When yt-dlp's usual choice is segmented DASH, Rimokon asks once for the best available file or HLS format using the same codec preferences and resolution limits. It uses the alternative only when yt-dlp confirms the same video ID and extractor. Rimokon reports a known reduction in resolution or frame rate, or a change from HDR to SDR, during preparation and in the log. If yt-dlp still finds only segmented DASH or its second answer identifies different media, Rimokon reports that it cannot play the link.
 
+### From a DLNA media server
+
+A NAS or router can share videos through UPnP ContentDirectory without Jellyfin or Plex. The server stores the files. The TV plays them. Run the search on the same network as the server. Skip discovery if you know the device description URL.
+
+```sh
+rimokon library discover dlna
+rimokon library add dlna http://<server>:8200/description.xml --name nas
+rimokon library browse --library nas --json
+rimokon library search --library nas "Arrival" --json
+```
+
+Use the description address from the first command. Registration saves the server's device identity. In the Cast window choose **nas**. Open a folder to list its children. The folder action plays its immediate videos. The arrows go up or turn the page. Type a title to search across the server.
+
+On the command line, use the exact `id` of a container to browse it and the `src` of a video to play it. The example IDs stand for the ones from your listing. They contain no file address. For another page use `--offset` with the returned `next_offset` until it is null. A page holds 50 entries by default and at most 200.
+
+```sh
+rimokon library browse --library nas --container '<folder-id>' --limit 25 --json
+rimokon cast play 'library:nas:<video-id>'
+rimokon cast add 'library:nas:<video-id>'
+rimokon cast play --folder 'library:nas:<video-id>'
+```
+
+The last command plays that video and its playable siblings after it in server order. To start at the beginning of a folder, give `--folder` the container ID prefixed with `library:`. Subtitles come from text resources attached to the video. The queue and resume position use the opaque video ID. At playback Rimokon checks the server identity and asks for the video again. If another server takes over, find the item again. Library playback targets one TV at a time.
+
+DLNA has no reliable date for `library recent`. For a title search Rimokon tries the server's search when available. Otherwise it walks folders within 20 seconds, 80 pages and 2,000 objects. If that budget runs out, browse a specific folder. A managed URL without `server` can be browsed. Save the verified UDN from `rimokon library discover dlna --json` in the library's `server` field to enable playback.
+
+Use an unauthenticated server on a trusted private network. The description, control service, video and subtitles must have the same scheme, host and port. Redirects, cross-port resources and playlists are refused. If no videos appear, check whether the server uses a second port for media. Rimokon can give the TV a plain, query-free MP4 on a private numeric HTTP address. This trusts the server to send the file to the TV. For other resources or when you request `--transcode`, keep the computer on and install FFmpeg. Its local relay checks every upstream request. Playback has been tested only against simulators.
+
 ### From Jellyfin or Plex
 
 Rimokon casts from a Jellyfin or Plex server as well as from your own files. Set the server up once, replacing `<server>` with your server's address and adjusting the scheme or port if needed. There are two ways to sign in to Jellyfin. With your user and password, which Rimokon asks for:

@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
+	"github.com/eyadsibai/rimokon/core/internal/sim/mediaserver"
 )
 
 var mediaMovie = object{
@@ -141,5 +144,74 @@ func TestMediaLibraryReassigned(t *testing.T) {
 		if strings.HasPrefix(r.path, "/Items") {
 			t.Fatalf("asked the replacement library for a queued item: %s", r.path)
 		}
+	}
+}
+
+func TestMediaLibraryDLNAOpaqueQueueAndPinnedRelay(t *testing.T) {
+	f := newFixture(t)
+	sim := mediaserver.Start(t)
+	r := f.Beam("library", "add", "dlna", sim.Description(), "--name", "nas")
+	if r.Code != 0 {
+		t.Fatalf("add: %s", r.Err)
+	}
+	id, err := dlna.EncodeID("movie & <1>")
+	must(t, err)
+	src := "library:nas:" + id
+	state := f.play(src)
+	mediaEqual(t, state["title"], "Arrival")
+	mediaEqual(t, state["src"], src)
+	run := f.conversion(0)
+	at := slices.Index(run, "-i")
+	if at < 0 || at+1 >= len(run) {
+		t.Fatal("no relay input")
+	}
+	_, _, b := f.mediaRequest(mediaPath(t, run[at+1]), "127.0.0.1", "GET", 0)
+	mediaEqual(t, string(b), "0123456789abcdef")
+	sim.Set("media_redirect", "/private")
+	if code, _, _ := f.mediaRequest(mediaPath(t, run[at+1]), "127.0.0.1", "GET", 0); code < 400 || sim.Count("/private") != 0 {
+		t.Errorf("redirect followed: %d", code)
+	}
+	for _, saved := range []any{state, f.saved("queue.json"), f.saved("positions.json"), f.toolRuns("")} {
+		data, err := json.Marshal(saved)
+		must(t, err)
+		if strings.Contains(string(data), "/media.mp4") || strings.Contains(string(data), "movie & <1>") {
+			t.Fatalf("private server address or object id escaped into state or a tool")
+		}
+	}
+}
+
+func TestMediaLibraryDLNAChangedEntryBeforeTV(t *testing.T) {
+	checkDLNARefusal(t, func(s *mediaserver.Sim) {
+		s.Set("returned_id", "wrong")
+	}, "DLNA item has no matching video resource on the approved origin")
+}
+
+func TestMediaLibraryDLNAServerDisappearsBeforeTV(t *testing.T) {
+	checkDLNARefusal(t, (*mediaserver.Sim).Stop, "cannot reach the DLNA server")
+}
+
+// Queuing a source must not cache permission to play it later.
+func checkDLNARefusal(t *testing.T, change func(*mediaserver.Sim), reason string) {
+	t.Helper()
+	f := newFixture(t)
+	sim := mediaserver.Start(t)
+	r := f.Beam("library", "add", "dlna", sim.Description(), "--name", "nas")
+	if r.Code != 0 {
+		t.Fatal(r.Err)
+	}
+	id, err := dlna.EncodeID("movie & <1>")
+	must(t, err)
+	f.play(f.video("a.mp4", nil, nil), "library:nas:"+id)
+	change(sim)
+	before := len(f.tv.State().Actions)
+	f.ok("next")
+	f.until(object{"state": "error", "message": reason})
+	for _, m := range f.tv.State().Actions[before:] {
+		if m == "Play" || m == "SetAVTransportURI" || m == "GetProtocolInfo" || m == "GetTransportInfo" {
+			t.Errorf("the TV was touched before checking a changed server: %v", m)
+		}
+	}
+	if sim.Count("/media.mp4") != 0 {
+		t.Error("contacted mismatched item")
 	}
 }

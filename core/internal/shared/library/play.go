@@ -40,6 +40,9 @@ func Play(ctx context.Context, src string) (*Playable, error) {
 	if err != nil {
 		return nil, err
 	}
+	if l.Kind == "dlna" {
+		return l.playDLNA(ctx, id)
+	}
 	s, err := l.Open()
 	if err != nil {
 		return nil, err
@@ -73,6 +76,9 @@ func describe(ctx context.Context, src string, folder bool) ([]Titled, error) {
 	l, id, err := ParseSrc(src)
 	if err != nil {
 		return nil, err
+	}
+	if l.Kind == "dlna" {
+		return l.describeDLNA(ctx, id, folder)
 	}
 	s, err := l.Open()
 	if err != nil {
@@ -108,7 +114,12 @@ func FetchSubtitles(ctx context.Context, sub *Subtitles, dir string) (path strin
 	if sub == nil {
 		return "", nil
 	}
-	data, err := fetch(ctx, sub.URL, sub.Headers, nil, timeout)
+	var data []byte
+	if sub.Resource != nil {
+		data, err = sub.Resource.Text(ctx)
+	} else {
+		data, err = fetch(ctx, sub.URL, sub.Headers, nil, timeout)
+	}
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

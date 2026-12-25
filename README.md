@@ -150,6 +150,7 @@ Casting works with most smart TVs, even ones Rimokon has no remote for, and play
 - **Web links**: YouTube and most video sites, not just files. On a Google Cast device, YouTube links open in its own YouTube app.
 - **Send to TV from the browser**: a Firefox and Chrome [extension](extension/README.md) (and a bookmarklet) sends the page you're on, or a link or video on it, to the TV or its queue in a click, through `rimokon web`. On YouTube it starts where you are.
 - **Your Jellyfin or Plex library**: search it in the Cast window or with `rimokon library search arrival`, and play movies and episodes with the same queue, resume and subtitles.
+- **A [DLNA media server](docs/using-beam.md#from-a-dlna-media-server)** such as a NAS. Choose a folder in Cast or find a video with `rimokon library search`. Tested with a simulator.
 - **Plays almost any video**: formats TVs commonly can't play are converted as they stream: up to 4K on a graphics card that can encode HEVC, and up to 1080p on other graphics cards or the processor. If a file still won't play, `rimokon cast --transcode movie.mkv` converts it anyway.
 - Use `rimokon seek 0:30` to jump to thirty seconds. After an LG TV wakes, Rimokon allows time for its casting renderer and audio controls to become ready.
 

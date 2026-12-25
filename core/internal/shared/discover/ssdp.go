@@ -1,6 +1,9 @@
 package discover
 
 import (
+	"net/url"
+	"slices"
+
 	"context"
 	"net/netip"
 	"os"
@@ -110,4 +113,55 @@ func ssdp(ctx context.Context, nets []Network, taken func()) (map[netip.Addr]*he
 		found[from].add(data)
 	})
 	return found, err
+}
+
+// MediaServer is an untrusted advertisement, bound to the address that sent it.
+// The caller still has to verify the device description and ContentDirectory.
+type MediaServer struct{ Location, UDN string }
+
+// MediaServers is a separate, explicit search. Normal TV discovery does not
+// ask for server listings or contact them to find out what they contain.
+func MediaServers(ctx context.Context) ([]MediaServer, error) {
+	if Off() {
+		return nil, nil
+	}
+	nets, err := Networks()
+	if err != nil {
+		return nil, err
+	}
+	s := ssdpSweep
+	s.packets = [][]byte{searchRequest(mediaServerType)}
+	seen := map[MediaServer]bool{}
+	var result []MediaServer
+	err = s.run(ctx, nets, func(from netip.Addr, data []byte) {
+		if len(result) >= 32 {
+			return
+		}
+		if server, ok := serverReply(from, data); ok && !seen[server] {
+			seen[server] = true
+			result = append(result, server)
+		}
+	})
+	slices.SortFunc(result, func(a, b MediaServer) int { return strings.Compare(a.Location, b.Location) })
+	return result, err
+}
+
+const mediaServerType = "urn:schemas-upnp-org:device:MediaServer:1"
+
+func serverReply(from netip.Addr, data []byte) (MediaServer, bool) {
+	var candidate MediaServer
+	st := stRe.FindSubmatch(data)
+	loc := locationRe.FindSubmatch(data)
+	if len(st) != 2 || !strings.EqualFold(string(st[1]), mediaServerType) || len(loc) != 2 {
+		return candidate, false
+	}
+	u, err := url.Parse(string(loc[1]))
+	if err != nil || u.User != nil || !strings.EqualFold(u.Hostname(), from.Unmap().String()) || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" {
+		return candidate, false
+	}
+	id := deviceID(data)
+	if !strings.HasPrefix(id, "uuid:") || len(id) <= 5 || len(id) > 256 {
+		return candidate, false
+	}
+	return MediaServer{u.String(), id}, true
 }

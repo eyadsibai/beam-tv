@@ -28,6 +28,12 @@ const libraryHelp = `  rimokon library add jellyfin URL [--name NAME] [--user US
                                  saved), or paste an API key; Rimokon keeps only the token
   rimokon library add plex URL [--name NAME]
                                  paste a Plex token (asked without echo)
+  rimokon library discover dlna [--json]
+                                 ask for local media servers without saving any
+  rimokon library add dlna DESCRIPTION_URL [--name NAME]
+                                 register a read-only media server
+  rimokon library browse --library NAME [--container ID] [--offset N] [--limit N] [--json]
+                                 browse media server folders
   rimokon library list [--json]  the libraries set up
   rimokon library remove NAME    forget one, and its token
   rimokon library search [--json] [--library NAME] [--limit N] [--] QUERY | --stdin
@@ -45,7 +51,7 @@ func (b *beam) library(args []string) int {
 	ctx := context.Background()
 	var err error
 	switch cmd {
-	case "add", "remove", "forget", "list", "search", "recent":
+	case "discover", "add", "remove", "forget", "list", "search", "recent", "browse":
 		if err := b.librarySettings(); err != nil {
 			return b.failed(err)
 		}
@@ -61,6 +67,10 @@ func (b *beam) library(args []string) int {
 		err = b.untilStopped(ctx, func(ctx context.Context) error { return b.libraryRemove(ctx, args) })
 	case "search", "recent":
 		err = b.libraryBrowse(ctx, cmd, args)
+	case "discover":
+		err = b.untilStopped(ctx, func(ctx context.Context) error { return b.findDLNALibraries(ctx, args) })
+	case "browse":
+		err = b.untilStopped(ctx, func(ctx context.Context) error { return b.libraryDLNABrowse(ctx, args) })
 	default:
 		err = fmt.Errorf("unknown command %s (rimokon library --help)", py.Repr(cmd))
 	}
@@ -121,7 +131,7 @@ func (b *beam) answer(ctx context.Context, prompt string, secret bool) (string, 
 		return line, ctx.Err()
 	}
 	to := b.stderr
-	if _, err := term.Get(os.Stderr.Fd()); err != nil { // the question must be seen: beam library add ... 2>log
+	if _, err := term.Get(os.Stderr.Fd()); err != nil { // the question must be seen: rimokon library add ... 2>log
 		if tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0); err == nil {
 			defer tty.Close()
 			to = tty
@@ -198,6 +208,9 @@ func unknownOption(o string) error {
 }
 
 func (b *beam) libraryAdd(ctx context.Context, args []string) (err error) {
+	if len(args) > 0 && args[0] == "dlna" {
+		return b.libraryAddDLNA(ctx, args[1:])
+	}
 	if len(args) < 2 || !slices.Contains(library.Kinds, args[0]) {
 		return errors.New("usage: rimokon library add jellyfin|plex URL [--name NAME] [--user USER] [--api-key]")
 	}
@@ -328,7 +341,11 @@ func (b *beam) libraryList(args []string) error {
 	if asJSON {
 		rows := []any{}
 		for _, l := range libs {
-			rows = append(rows, py.NewObject().Set("name", l.Name).Set("kind", l.Kind).Set("url", l.URL).Set("signed_in", l.Token() != ""))
+			row := py.NewObject().Set("name", l.Name).Set("kind", l.Kind).Set("url", l.URL).Set("signed_in", l.Token() != "")
+			if l.Kind == "dlna" {
+				row.Set("verified", l.Server != "").Set("authentication_required", false)
+			}
+			rows = append(rows, row)
 		}
 		fmt.Fprintln(b.stdout, py.Dumps(rows, true))
 		return nil
@@ -338,7 +355,7 @@ func (b *beam) libraryList(args []string) error {
 	}
 	for _, l := range libs {
 		note := ""
-		if l.Token() == "" {
+		if l.Kind != "dlna" && l.Token() == "" {
 			note = "  (no token: add it again)"
 		}
 		fmt.Fprintf(b.stdout, "  %-14s %-9s %s%s\n", l.Name, l.Kind, l.URL, note)
@@ -474,6 +491,12 @@ func (b *beam) libraryRows(ctx context.Context, cmd string, libs []library.Libra
 }
 
 func browse(ctx context.Context, l library.Library, cmd, query string, limit int) ([]library.Row, error) {
+	if l.Kind == "dlna" {
+		if cmd == "search" {
+			return l.SearchDLNA(ctx, query, limit)
+		}
+		return nil, &library.Error{Msg: "DLNA has no recent date; use rimokon library browse --library " + l.Name, ForLog: "DLNA has no recent date"}
+	}
 	s, err := l.Open()
 	if err != nil {
 		return nil, err
@@ -507,6 +530,10 @@ func (b *beam) printRows(rows []library.Row, asJSON bool) {
 		length := ""
 		if r.Seconds() > 0 {
 			length = fmt.Sprintf("  (%d min)", r.Seconds()/60)
+		}
+		if r.Container() {
+			fmt.Fprintf(b.stdout, "%-24s %s/  (folder)\n", r.ID(), r.Label())
+			continue
 		}
 		fmt.Fprintf(b.stdout, "%-24s %s%s\n", r.ID(), r.Label(), length)
 	}

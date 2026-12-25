@@ -278,12 +278,15 @@ _beam() {
       fi ;;
     library)
       if ((n == 1)); then
-        _beam_reply "add list remove search recent"
+        _beam_reply "add list remove search recent browse discover"
       else
         case ${COMP_WORDS[i+1]}:${COMP_WORDS[COMP_CWORD-1]} in
           *:--library|remove:remove) _beam_reply "$(_beam_libraries)" ;;
-          add:add) _beam_reply "jellyfin plex" ;;
-          *:--name|*:--user|*:--limit) ;;
+          add:add) _beam_reply "jellyfin plex dlna" ;;
+          discover:discover) _beam_reply "dlna" ;;
+          discover:dlna) _beam_reply "--json" ;;
+          *:--offset|*:--container|*:--name|*:--user|*:--limit) ;;
+          browse:*) _beam_reply "--library --json --container --offset --limit" ;;
           add:*) if ((n > 3)); then  # --user and --api-key are Jellyfin's
                    if [[ ${COMP_WORDS[i+2]} == jellyfin ]]; then _beam_reply "--name --user --api-key"; else _beam_reply "--name"; fi
                  fi ;;

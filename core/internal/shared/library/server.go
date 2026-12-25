@@ -13,6 +13,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
+	"github.com/eyadsibai/rimokon/core/internal/shared/library/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
 )
@@ -46,6 +47,9 @@ var apis = map[string]api{"jellyfin": jellyfin{}, "plex": plex{}}
 
 // Open is the library's server, with the token saved for it.
 func (l Library) Open() (*Server, error) {
+	if l.Kind == "dlna" {
+		return nil, fail("DLNA uses a ContentDirectory, without a token")
+	}
 	s := l.withSavedToken(readToken(l.Name))
 	if s == nil {
 		return nil, &Error{Msg: fmt.Sprintf("no token for the library %s; add it again: rimokon library add %s %s", l.Name, l.Kind, l.URL),
@@ -192,6 +196,9 @@ type Row struct {
 }
 
 // ID is the item's short name, <library>:<id>, and Src its whole one.
+func (r Row) Container() bool { return r.kind == "container" }
+
+// ID is the qualified identifier used by library browse.
 func (r Row) ID() string   { return r.library + ":" + r.id }
 func (r Row) Src() string  { return r.src }
 func (r Row) Added() int64 { return r.added }
@@ -327,14 +334,16 @@ type Info struct {
 
 // Subtitles is a subtitle file on the server.
 type Subtitles struct {
-	URL     string
-	Headers http.Header
-	Format  string // srt, vtt, ass or ssa
+	Resource *dlna.Resource // only for a media server with an approved origin and pinned address
+	URL      string
+	Headers  http.Header
+	Format   string // srt, vtt, ass or ssa
 }
 
 // Playable is all the caster needs to play an item. TVURL and Headers hold the token: they go to
 // the TV and ffmpeg only, never to the screen, a log or the saved queue.
 type Playable struct {
+	Resource  *dlna.Resource // only for a media server with an approved origin and pinned address
 	Title     string
 	Duration  int // seconds
 	Position  int // where the server says to go on, 0 for the start

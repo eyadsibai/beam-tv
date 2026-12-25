@@ -192,7 +192,7 @@ _beam_main() {
     'cast:play videos on the TV' "seek:jump to a point in what's cast"
     'videos:recent videos, as JSON' 'gui:open the caster window'
     'settings:move the folders to their new name, or convert the former config'
-    'library:a Jellyfin or Plex library to cast from'
+    'library:a Jellyfin, Plex or DLNA library to cast from'
     'screen:the TV as a wireless screen' 'headless:just the virtual TV monitor'
     'test-screen:show patterns for a visual screen check' 'message:save a local message picture'
     'devmode:LG Developer Mode' 'wait-tv:wait until the TV answers'
@@ -331,15 +331,18 @@ _beam_main() {
       fi ;;
     library)
       local -a lcmds
-      lcmds=('add:set up a Jellyfin or Plex server' 'list:the libraries set up' 'remove:forget a library'
-        'search:find movies and episodes' 'recent:what was added last')
+      lcmds=('add:set up a Jellyfin, Plex or DLNA server' 'list:the libraries set up' 'remove:forget a library'
+        'search:find movies and episodes' 'recent:what was added last' 'browse:open a DLNA folder' 'discover:look for media servers')
       if (( n == 1 )); then
         _describe -t commands 'library command' lcmds
       else
         case $words[i+1]:$words[CURRENT-1] in
           *:--library|remove:remove) compadd -- ${(f)"$(_beam_libraries)"} ;;
-          add:add) compadd jellyfin plex ;;
-          *:--name|*:--user|*:--limit) ;;
+          add:add) compadd jellyfin plex dlna ;;
+          discover:discover) compadd dlna ;;
+          discover:dlna) compadd -- --json ;;
+          *:--offset|*:--container|*:--name|*:--user|*:--limit) ;;
+          browse:*) [[ $PREFIX == -* ]] && compadd -- --library --json --container --offset --limit ;;
           add:*) if (( n > 3 )); then  # --user and --api-key are Jellyfin's
                    if [[ $words[i+2] == jellyfin ]]; then compadd -- --name --user --api-key; else compadd -- --name; fi
                  fi ;;
