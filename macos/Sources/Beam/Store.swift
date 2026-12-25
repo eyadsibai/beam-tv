@@ -90,6 +90,8 @@ final class Store: ObservableObject {
     @Published var loaded = false
     /// When the sleep timer (`beam tv off --in 45m`) turns the TV off, or nil
     @Published var sleepEnd: Date?
+    /// What a schedule does next to the TV or the speaker that's shown, or nil
+    @Published private(set) var comingUp: ComingUp?
 
     /// Poll every 5 s while open. The panel also polls once a minute when closed.
     var watching = 0 { didSet { schedule() } }
@@ -302,6 +304,8 @@ final class Store: ObservableObject {
         let reported = SpeakerOutput(sonos)
         selectedSpeakerID = SpeakerOutput.initialSelection(selectedSpeakerID, hasTVs: !tvs.isEmpty,
                                                             speakers: speakers, reported: reported)
+        let shown: [String: Any] = !speakerMode ? tv : selectedSpeakerID == reported.entry.id ? sonos : [:]
+        comingUp = ComingUp(shown.obj("schedule"))
         if speakerMode {
             if previousAudioTarget != nil { clearTVAudioHolds() }
             speakerOutput = selectedSpeakerID == reported.entry.id ? reported : nil
@@ -557,6 +561,7 @@ final class Store: ObservableObject {
         pendingVolumeTarget = nil
         volumeReachable = false
         speakerOutput = nil
+        comingUp = nil
         busy = ""
         lastError = ""
         newAction()

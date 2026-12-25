@@ -17,6 +17,7 @@ struct PanelView: View {
             } else if store.speakerMode {
                 DevicePicker()
                 SpeakerControls()
+                if let next = store.comingUp { comingUp(next) }
                 Divider()
                 PanelRow(symbol: "speaker.wave.2", title: "Remote", detail: "Speaker controls") {
                     closePanel(); openWindow(id: "remote"); bringForward()
@@ -25,6 +26,7 @@ struct PanelView: View {
                 header
                 if store.tvOn && store.screenOff { screenOffRow }
                 if let minutes = store.sleepMinutes { sleepTimer(minutes) }
+                if let next = store.comingUp { comingUp(next) }
                 if store.tvs.count > 1 { tvPicker }
                 DevicePicker()
                 volume
@@ -91,6 +93,15 @@ struct PanelView: View {
                 .buttonStyle(.link)
                 .font(.callout)
                 .help("Cancel the sleep timer")
+            Spacer()
+        }
+    }
+
+    /// What a schedule does next: "Next: turn off · tomorrow 23:00"
+    private func comingUp(_ next: ComingUp) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "calendar.badge.clock").foregroundStyle(.secondary)
+            Text(next.line()).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
     }

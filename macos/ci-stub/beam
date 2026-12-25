@@ -1,8 +1,9 @@
 #!/bin/sh
 # A stand-in beam for CI screenshots of the app: a living-room LG TV and a Sonos.
 case "$*" in
-  "status --json") cat <<'JSON'
-{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","app":"netflix","app_name":"Netflix","app_builtin":"","on":true,"volume":18,"muted":false},
+  "status --json"*) sed "s/TODAY/$(date -u +%Y-%m-%d)/" <<'JSON'
+{"tv":{"id":"living_room","backend":"lg","reachable":true,"power":"Active","app":"netflix","app_name":"Netflix","app_builtin":"","on":true,"volume":18,"muted":false,"endpoint":"192.168.1.10:3001","wake_target":"",
+       "schedule":{"id":"1","at":"TODAYT23:00:00Z","command":"off"}},
  "sonos":{"host":"192.168.1.20","reachable":true,"volume":34,"muted":false,"playback":"PLAYING"},
  "setup":{"configured":true},
  "tvs":[{"id":"living_room","kind":"lg","host":"192.168.1.10","current":true},{"id":"bedroom","kind":"androidtv","host":"192.168.1.11","current":false}],
@@ -23,6 +24,9 @@ JSON
  {"id":"home:s1","src":"library:home:s1","library":"home","server":"jellyfin","type":"episode","title":"Good News About Hell","year":2022,"show":"Severance","season":1,"episode":1,"duration":3420,"subtitles":true,"stream":"","thumb":"/tmp/beamshots/1.jpg","position":1312}]
 JSON
   ;;
-  "tv pipe") echo '{"ready":true,"power":"Active"}'; exec cat >/dev/null ;;
+  *"tv pipe"*)
+    echo '{"target":{"id":"living_room","endpoint":"192.168.1.10:3001"}}'
+    echo '{"ready":true,"power":"Active"}'
+    exec cat >/dev/null ;;
   *) exit 0 ;;
 esac
