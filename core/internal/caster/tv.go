@@ -69,8 +69,9 @@ type toPlay struct {
 }
 
 // unplayed is why a video that a TV took isn't playing in time, as far as is known (#770). A TV that has
-// fetched some of it gets through the firewall; one that's silent answers no look either.
-func unplayed(said toPlay, fetched, silent bool) error {
+// fetched some of it gets through the firewall, which plays no part in a video that isn't fetched from
+// this computer (ours); one that's silent answers no look either.
+func unplayed(said toPlay, ours, fetched, silent bool) error {
 	why := "The TV didn't start playing"
 	if fetched {
 		why = "The TV fetched the start of the video but didn't play it"
@@ -83,7 +84,7 @@ func unplayed(said toPlay, fetched, silent bool) error {
 	case said.none:
 		why += ", and never answered Play"
 	}
-	if !fetched {
+	if ours && !fetched {
 		why += ". If it never fetched the video, run: rimokon firewall"
 	}
 	return errors.New(why)

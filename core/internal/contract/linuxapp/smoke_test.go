@@ -91,7 +91,7 @@ esac
 exit 0
 `
 
-var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
+var expectedWarnings = []string{"QFSFileEngine::open: No file name specified", "config watching disabled", "does not support setting window masks", "does not support propagateSizeHints", "QString::arg: Argument missing", "Detected locale", "Quickshell was built against Qt"}
 
 type appState struct {
 	Windows         []string          `json:"windows"`

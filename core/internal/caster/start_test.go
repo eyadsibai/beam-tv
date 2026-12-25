@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/shared/rimokonlog"
 )
 
@@ -222,6 +223,36 @@ func TestATVThatNeverFetches(t *testing.T) {
 	}
 	k.is("error", "The TV didn't start playing. If it never fetched the video, run: rimokon firewall")
 	k.told(tv, "load", "stop")
+}
+
+// This computer's firewall plays no part in a video the TV fetches from elsewhere: in its YouTube app
+// from the internet, or from a media library.
+func TestATVThatNeverPlaysWhatItFetchesElsewhere(t *testing.T) {
+	was := oembed
+	oembed = "http://127.0.0.1:9/?"
+	defer func() { oembed = was }()
+	for _, c := range []struct {
+		name, src, mode string
+		to              *py.Object
+	}{{"in its YouTube app", "https://youtu.be/dQw4w9WgXcQ", "app", cast(on("192.0.2.1"))},
+		{"from the library", LibraryPrefix + "films/1", "direct", on("192.0.2.1")}} {
+		t.Run(c.name, func(t *testing.T) {
+			k := newTable(t)
+			k.prep.visit = nowhere
+			lib := homeLibrary{LibraryVideo{Title: "Film", MIME: "video/mp4", Info: &Info{Format: "mov,mp4,m4a,3gp,3g2,mj2", Duration: 600, Streams: []Stream{{Type: "video", Codec: "h264", PixFmt: "yuv420p", Width: 1280, Height: 720, FPS: 24}, {Type: "audio", Codec: "aac"}}},
+				TVURL: "http://192.0.2.9/video", Media: Media{URL: "http://192.0.2.9/video"}}}
+			k.library, k.prep.library = lib, lib
+			tv := k.tvs["192.0.2.1"]
+			k.do("play", c.to, c.src)
+			k.settle()
+			if k.on.mode != c.mode || strings.Contains(tv.last.url, "/file/") {
+				t.Fatalf("it's %s: %+v", k.on.mode, tv.last)
+			}
+			tv.say = looked{state: "TRANSITIONING"}
+			k.after(startWait + time.Second)
+			k.is("error", "The TV didn't start playing")
+		})
+	}
 }
 
 // A TV that says it's stopped isn't playing, however its stream flows.
