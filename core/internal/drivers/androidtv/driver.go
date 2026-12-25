@@ -40,7 +40,7 @@ import (
 func init() {
 	device.Register("androidtv", device.Kind{New: New, PairWords: pairWords, DirectedWake: true, WakeOnLAN: true,
 		Ports: []int{apiPort}, PortFields: []string{"api_port", "pair_port"}, Cast: device.ByCastField,
-		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM},
+		Name: "Android TV", SetupWords: "Android/Google TV: full control", SharedKeys: []string{certPEM, keyPEM}, Identity: identityFile,
 		Moonlight: moonlightPkg, Remote: true, MediaKeys: true, OpensApps: true, SaysApp: true, TypesText: true, QuickPipe: true,
 		YouTube: true, NetworkDebugging: true, Players: []string{"com.google.android.apps.mediashell"}})
 }
