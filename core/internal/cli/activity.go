@@ -24,7 +24,7 @@ rimokon [-t =TV] activity stop [--keep]
 rimokon [-t =TV] activity forget ID
 
 Use a saved scene on one named LG TV and its linked audio output.
-Supported lines: on first (TV already available), app NAME, input ID,
+Supported lines: on first (wakes the TV), wait-tv, app NAME, input ID,
 vol N, mute, unmute, wait SECONDS and off last. Use tv vol or tv mute
 to choose the TV instead of its linked speaker. Give each property once.
 Use --plan to see the steps without changing anything.
@@ -175,6 +175,11 @@ func (b *beam) runActivity(ctx context.Context, r *request) error {
 		current.print(b.stdout)
 		return errors.New("already started or interrupted; check activity status before starting another")
 	}
+	if !stop && plan[0].Field == "power" && plan[0].Wanted == "on" {
+		if err := b.wakeForActivity(ctx, name, r.kind, tv, plan); err != nil {
+			return err
+		}
+	}
 	gen := target.identity(ctx, r.snapshot.Values, keys)
 	if gen == "" {
 		return errors.New("cannot confirm the original TV or speaker; left both alone")
@@ -229,6 +234,22 @@ func (b *beam) runActivity(ctx context.Context, r *request) error {
 		return errors.Join(err, os.Remove(store.path))
 	}
 	return err
+}
+
+// wakeForActivity turns the TV on as the plain scene would, and waits for it as its wait-tv says. The
+// record leaves that out: stopping leaves the power as it is.
+func (b *beam) wakeForActivity(ctx context.Context, name, kind string, tv device.Driver, plan []activityStep) error {
+	if (&command{beam: b, drv: tv, tv: name, kind: kind}).on(ctx) != 0 {
+		return errors.New("the TV didn't turn on; nothing else ran")
+	}
+	var wait []string
+	if len(plan) > 1 && plan[1].Field == "wait-tv" {
+		wait = []string{plan[1].Wanted}
+	}
+	if b.waitTV(ctx, name, wait) != 0 {
+		return errors.New("the TV didn't answer; nothing else ran")
+	}
+	return nil
 }
 
 // localActivity works even when a speaker was unlinked, the TV is asleep,
@@ -286,7 +307,9 @@ func (b *beam) reviewActivity(name, speaker string, plan []activityStep, flag st
 			used[field] = true
 		}
 	}
-	if len(plan) == 1 && plan[0].Field == "power" && plan[0].Wanted == "on" {
+	if !slices.ContainsFunc(plan, func(st activityStep) bool {
+		return !(st.Field == "power" && st.Wanted == "on") && st.Field != "wait" && st.Field != "wait-tv"
+	}) {
 		return errors.New("a lone wake cannot be undone; use on directly")
 	}
 	if flag == "--plan" {
@@ -305,7 +328,7 @@ func (b *beam) reviewActivity(name, speaker string, plan []activityStep, flag st
 }
 
 func (j activityLog) print(out io.Writer) {
-	fmt.Fprintf(out, "%s on %s (ID %s, plan %.12s)\n", j.Scene, j.TV, j.ID, j.Revision)
+	fmt.Fprintf(out, "%s on %s (ID %s)\n", j.Scene, j.TV, j.ID)
 	for _, step := range j.Steps {
 		fmt.Fprintf(out, "  line %d  %s %s -> %s: %s\n", step.Line, step.Field, step.Before, step.Wanted, step.Outcome)
 	}

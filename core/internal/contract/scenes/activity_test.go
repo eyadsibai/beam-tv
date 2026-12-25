@@ -375,3 +375,46 @@ func TestActivityTenPipeKeys(t *testing.T) {
 	}
 	t.Logf("ten pipe keys including process start and connection: %s", time.Since(start))
 }
+
+// The guide's movie scene works as an activity too, with the TV off: it's woken as the plain scene wakes
+// it, which the record leaves out, as stopping never turns a TV off.
+func TestActivityWakesTheTVForTheGuidesScene(t *testing.T) {
+	h := contract.New(t)
+	tv := contract.NewSim(t, func() (contract.Simulator, error) {
+		return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...)})
+	})
+	h.ConfigTOML("default='den'\n[tv.den]\nkind='lg'\nhost='" + tv.Host() + "'\nmac='" + lg.DefaultMAC + "'\n")
+	if r := h.Beam("tv", "vol"); r.Code != 0 {
+		t.Fatal(r.Err)
+	}
+	scene(t, h, "movie", "tv on\nwait-tv\nvol 28\ntv app netflix\n")
+	var state lg.State
+	for _, off := range []bool{true, false} {
+		if off {
+			tv.Set(map[string]any{"power": "off"})
+		}
+		if r := h.Beam("activity", "movie", "--plan"); r.Code != 0 || !strings.Contains(r.Out, "wait-tv") {
+			t.Fatalf("off %t, the plan: %d %s %s", off, r.Code, r.Out, r.Err)
+		}
+		if tv.State(&state); off != (state.Power == "off") {
+			t.Fatal("the plan touched the power:", state.Power)
+		}
+		run := h.Start("activity", "movie")
+		if off {
+			h.Until("the activity to wait for the TV", func() bool { return run.Ended() || strings.Contains(run.Out(), "waiting for the TV") })
+			tv.Set(map[string]any{"power": "on"})
+		}
+		if r := run.Wait(); r.Code != 0 {
+			t.Fatalf("off %t: %d %s %s", off, r.Code, r.Out, r.Err)
+		}
+		if tv.State(&state); state.App != "netflix" || state.Volume != 28 {
+			t.Fatalf("off %t: the TV has %s at %d", off, state.App, state.Volume)
+		}
+		if r := h.Beam("activity", "stop"); r.Code != 0 {
+			t.Fatal(r.Out, r.Err)
+		}
+		if tv.State(&state); state.App == "netflix" || state.Volume != 12 || state.Power != "Active" {
+			t.Fatalf("off %t: stopping left %s at %d, %s", off, state.App, state.Volume, state.Power)
+		}
+	}
+}

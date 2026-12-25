@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/eyadsibai/rimokon/core/internal/device"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/eyadsibai/rimokon/core/internal/device"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 )
 
@@ -223,6 +223,10 @@ func (s journalFile) start(ctx context.Context, j *activityLog, a activityIO) er
 		step := &j.Steps[i]
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if step.Field == "wait-tv" { // before the first step
+			step.Outcome = "waited"
+			continue
 		}
 		if step.Field == "wait" {
 			d, err := time.ParseDuration(step.Wanted)

@@ -473,13 +473,14 @@ The timer keeps running after you close the terminal. On Linux it's a systemd us
 ### Activities
 
 An activity runs a saved scene and keeps track of what it changed on one
-paired, awake LG TV and its linked speaker. For example, save these lines in
+paired LG TV and its linked speaker. For example, save these lines in
 `scenes/movie` inside the settings folder.
 
 ```text
-app Netflix
-wait 1
+tv on
+wait-tv
 vol 20
+tv app netflix
 ```
 
 ```sh
@@ -492,7 +493,8 @@ rimokon -t =den activity stop
 Preview checks the words and named outputs. Startup also checks installed apps,
 available inputs, readable state, limits and startup rules before changing anything.
 Use `app NAME`, `input ID`, absolute `vol N`, `mute`, `unmute`, `wait SECONDS`
-(up to one minute total), `on` first with a reachable TV and `off` last.
+(up to one minute total) and `off` last. With `tv on` first, the TV is woken
+as the scene itself would wake it, and `wait-tv` right after says how long to wait.
 Audio goes to the named linked speaker by default. Use `tv vol N` or `tv mute`
 for the TV itself. Choose one app or input. Set each property once.
 Nested scenes, text, links, keys and launching arbitrary programs are refused.

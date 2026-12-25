@@ -37,7 +37,11 @@ func (b *beam) selectedActivity(name string) ([]activityStep, error) {
 			return nil, fmt.Errorf("activity line %d: %w; nothing ran", line.n, err)
 		}
 		step.Line = line.n
-		if step.Field == "wait" {
+		if step.Field == "wait-tv" {
+			if i != 1 || steps[0].Field != "power" {
+				return nil, fmt.Errorf("activity line %d: wait-tv goes right after on; nothing ran", line.n)
+			}
+		} else if step.Field == "wait" {
 			d, _ := time.ParseDuration(step.Wanted)
 			delay += d
 			if delay > time.Minute {
@@ -68,7 +72,7 @@ func isActivityName(name string) bool {
 }
 
 func activityAction(words []string) (activityStep, error) {
-	bad := errors.New("use just on, off, app NAME, input ID, vol N, mute, unmute or wait SECONDS")
+	bad := errors.New("use just on, wait-tv, off, app NAME, input ID, vol N, mute, unmute or wait SECONDS")
 	if len(words) == 0 {
 		return activityStep{}, bad
 	}
@@ -102,6 +106,14 @@ func activityAction(words []string) (activityStep, error) {
 		if verb == "input" {
 			property = "input"
 		}
+	case len(words) <= 2 && verb == "wait-tv" && !tv:
+		property, value = "wait-tv", "40"
+		if len(words) == 2 {
+			if secs, err := strconv.Atoi(words[1]); err != nil || secs < 1 || secs > 60 || strconv.Itoa(secs) != words[1] {
+				return activityStep{}, errors.New("wait-tv takes 1 to 60 seconds")
+			}
+			value = words[1]
+		}
 	case len(words) == 2 && verb == "wait" && !tv:
 		d, err := time.ParseDuration(words[1] + "s")
 		if err != nil || d <= 0 || d > time.Minute || strings.ContainsAny(words[1], "+-hmsu") {
@@ -109,9 +121,6 @@ func activityAction(words []string) (activityStep, error) {
 		}
 		property, value = "wait", d.String()
 	default:
-		return activityStep{}, bad
-	}
-	if tv && property != "mute" && property != "volume" {
 		return activityStep{}, bad
 	}
 	if tv && (property == "mute" || property == "volume") {

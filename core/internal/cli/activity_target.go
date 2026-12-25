@@ -67,7 +67,7 @@ func (d *activityTarget) preflight(ctx context.Context, steps []activityStep) er
 			if !found {
 				return fmt.Errorf("line %d: use an input listed by this TV", p.Line)
 			}
-		case "wait":
+		case "wait", "wait-tv":
 			continue
 		}
 		if err := d.check(p.Field, p.Wanted); err != nil {
