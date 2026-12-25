@@ -107,18 +107,18 @@ func TestEachTVKeepsItsOwnAddress(t *testing.T) {
 // A TV that's removed or renamed while it asks "allow?" gets nothing saved, and neither does another
 // that its name also fits: the last LG, for the one that was called lg.
 func TestATVRemovedWhileItPairsLeavesTheOthersAlone(t *testing.T) {
-	for kind, start := range map[string]func() (contract.Simulator, error){
-		"lg": func() (contract.Simulator, error) {
+	for kind, start := range map[string]func(*testing.T) (contract.Simulator, error){
+		"lg": func(t *testing.T) (contract.Simulator, error) {
 			return lg.Start(lg.Options{Host: contract.Loopback(t, lg.Ports...), PromptTime: 3 * time.Second})
 		},
-		"samsung": func() (contract.Simulator, error) {
+		"samsung": func(t *testing.T) (contract.Simulator, error) {
 			return samsung.Start(samsung.Options{Host: contract.Loopback(t, samsung.Ports...), PromptTime: 3 * time.Second})
 		},
 	} {
 		for _, command := range []string{"tv pair", "status"} {
 			t.Run(kind+" "+command, func(t *testing.T) {
 				h := contract.New(t)
-				sim := contract.NewSim(t, start)
+				sim := contract.NewSim(t, func() (contract.Simulator, error) { return start(t) })
 				den := "default = 'den'\n\n[tv.den]\nkind = '" + kind + "'\nhost = '127.0.0.9'\n"
 				h.ConfigTOML(den + "\n[tv." + kind + "]\nkind = '" + kind + "'\nhost = '" + sim.Host() + "'\n")
 				p := h.Start(append([]string{"-t", kind}, strings.Fields(command)...)...)
