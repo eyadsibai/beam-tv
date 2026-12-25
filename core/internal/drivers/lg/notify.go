@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/ws"
@@ -59,7 +60,9 @@ func (d *Driver) atMessageHost(ctx context.Context, direct bool, use func(host s
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !direct {
+	if !direct || demomode.Active() != nil {
+		// In a demo withHost checks only the owned endpoint. Even a
+		// direct message must pass that check before reading a saved key.
 		return d.conf.withHost(ctx, use)
 	}
 	host := d.conf.host
@@ -75,6 +78,9 @@ func (d *Driver) atMessageHost(ctx context.Context, direct bool, use func(host s
 // CheckMessage uses the same saved-key and power check as a toast, without
 // sending a toast. DLNA can also work without a webOS pairing.
 func (d *Driver) CheckMessage(ctx context.Context, host string) error {
+	if demo := demomode.Active(); demo != nil && host != demo.Endpoints().LGTLS.Addr().String() {
+		return demomode.ErrOutside
+	}
 	keyFile := d.conf.keyFile
 	if host == d.conf.host && d.conf.elsewhere() {
 		// CAST_HOST selected the configured TV even though LGTV_HOST
@@ -196,6 +202,10 @@ var messageSettle = 3 * time.Second
 // WakeForMessage turns the TV on, or only its picture, and waits until it can show a message
 // (device.MessageWaker). A TV that isn't paired is never turned on.
 func (d *Driver) WakeForMessage(ctx context.Context, direct bool, say func(string)) error {
+	if demomode.Active() != nil {
+		// The wake path probes the standard port and may send a wake packet.
+		return demomode.ErrOutside
+	}
 	const screenOff = "Screen Off"
 	theTV := "the TV"
 	if d.conf.name != "" && !d.conf.elsewhere() {

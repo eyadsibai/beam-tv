@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
+	"github.com/eyadsibai/rimokon/core/internal/shared/demomode"
 	"github.com/eyadsibai/rimokon/core/internal/shared/discover"
 	"github.com/eyadsibai/rimokon/core/internal/shared/pair"
 	"github.com/eyadsibai/rimokon/core/internal/shared/urlopen"
@@ -59,6 +60,13 @@ var (
 )
 
 func dialURL(host, name string) string {
+	if demo := demomode.Active(); demo != nil {
+		endpoint := demo.Endpoints().LGDIAL
+		if host != endpoint.Addr().String() {
+			return ""
+		}
+		return fmt.Sprintf("http://%s/apps/%s", endpoint, name)
+	}
 	return fmt.Sprintf("http://%s/apps/%s", net.JoinHostPort(host, fmt.Sprint(dialPort)), name)
 }
 

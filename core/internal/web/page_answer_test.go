@@ -14,7 +14,8 @@ import (
 // and may jump: that costs one tap at most. No answer at all is said, and the next tap goes.
 func TestPage_AClockThatJumpsAndNoAnswer(t *testing.T) {
 	text := pageText(t)
-	code := pageSection(t, text, "async function api(", "// An error in this page goes") + pageSection(t, text, "// ---- presses", "// ---- end of presses")
+	code := `const document = {body: {dataset: {}}};` + pageSection(t, text, "const demo =", "// An error stays") +
+		pageSection(t, text, "async function api(", "// An error in this page goes") + pageSection(t, text, "// ---- presses", "// ---- end of presses")
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("needs node to run the page's queue")

@@ -76,8 +76,12 @@ var kindNames = []struct {
 		"cli/parse.go parse: sonos",
 		"cli/soco.go beam.soco: sonos sonos",
 		"web/actions.go Beam.media: sonos",
+		"demo/commands.go authorize: sonos",
 		"shared/rimokonlog/rimokonlog.go commands: sonos",
 		"shared/rimokonlog/rimokonlog.go Name: sonos",
+	}},
+	{"the demo profile names its two fixed simulators, as a saved configuration would", []string{
+		"demo/profile.go profile.writeSettings: lg sonos",
 	}},
 	{"the name of a command that's gone", []string{
 		"doctor/units.go removedTools: androidtv",

@@ -151,6 +151,12 @@ header{display:flex;align-items:center;gap:12px}
     <button id="power" class="round" type="button" aria-label="Power"><svg aria-hidden="true"><use href="#i-power"/></svg></button>
   </header>
 
+  <section class="card" id="demo-card" hidden aria-label="Demo">
+    <span class="label">Demo · simulated devices</span>
+    <p id="demo-state" role="status">Waiting for simulated devices…</p>
+    <button type="button" id="demo-sample">Play sample</button>
+  </section>
+
   <p class="sleep" id="sleep" hidden><span id="sleep-text"></span>
     <button type="button" id="sleep-cancel">Cancel</button></p>
 
@@ -229,6 +235,19 @@ header{display:flex;align-items:center;gap:12px}
 "use strict";
 const $ = (id) => document.getElementById(id);
 let state = null, busy = false, toastTimer = 0, view = 0;
+const demo = document.body.dataset.demo === "1";
+let demoEnded = false;
+if (demo) {
+  $("demo-card").hidden = false;
+  $("power").disabled = true;
+  $("do-search").hidden = true;
+  $("text").placeholder = "Type on the simulated TV";
+}
+function demoLost() {
+  demoEnded = true;
+  $("tv-state").textContent = "Demo ended";
+  document.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+}
 
 // An error stays longer, to be read (and it's in rimokon logs on the computer)
 function toast(msg, ms = 3500) {
@@ -240,18 +259,26 @@ function buzz() { if (navigator.vibrate) navigator.vibrate(8); }
 
 // limit is how long to wait for the answer, in ms (0: as long as the browser does)
 async function api(action, body = {}, limit = 0) {
+  if (demoEnded) return null;
   let r, j;
   const asked = Date.now(), stop = new AbortController(), timer = limit && setTimeout(() => stop.abort(), limit);
   try {
     r = await fetch("/api/" + action, { method: "POST", credentials: "same-origin", signal: stop.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (r.status === 403) { toast("Signed out: open the link rimokon web printed"); return null; }
     heardAt(asked, Date.now(), Number(r.headers.get("X-Rimokon-Now")));
     j = await r.json().catch((e) => { if (stop.signal.aborted) throw e; return { ok: false, error: "bad answer" }; });
   } catch (e) {
-    toast(stop.signal.aborted ? "No answer from the computer running rimokon web" : "Can't reach the computer running rimokon web");
+    if (demo) demoLost(); else toast(stop.signal.aborted ? "No answer from the computer running rimokon web" : "Can't reach the computer running rimokon web");
     return null;
   } finally { clearTimeout(timer); }
+
+  if (demoEnded) return null;
+  if (r.status === 403) {
+    if (demo && j.error === "not available in the demo") toast(j.error);
+    else if (demo) demoLost();
+    else toast("Signed out: open the link rimokon web printed");
+    return null;
+  }
   if (!j.ok) {
     toast(j.error || "That didn't work", 10000);
     if (body.source) refreshControls();
@@ -269,7 +296,7 @@ function cutAtSpace(s, n) {
   return i > 0 ? s.slice(0, i) : "";
 }
 function logError(msg) {
-  if (logged++ >= 5) return;
+  if (demo || logged++ >= 5) return;
   fetch("/api/log", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: cutAtSpace(String(msg), 1000) }) }).catch(() => {});
 }
@@ -466,7 +493,7 @@ function render(s) {
   // (from sleep_at, the deadline itself: sleep_in was sampled before the TV answered)
   const sleepAt = tv.sleep_at ? Date.parse(tv.sleep_at) : NaN;
   const sleepIn = !isNaN(sleepAt) ? (sleepAt - Date.now()) / 1000 : typeof tv.sleep_in === "number" ? tv.sleep_in : null;
-  $("sleep").hidden = sleepIn === null;
+  $("sleep").hidden = demo || sleepIn === null;
   if (sleepIn !== null) $("sleep-text").textContent = `Off in ${Math.max(1, Math.ceil(sleepIn / 60))} min`;
 
   // TVs: the name opens the list, unless the page is pinned to one (rimokon -t TV web)
@@ -524,10 +551,20 @@ function render(s) {
 
   showCast(s.cast || {});
   showAbilities(s, speaker, apps);
+  if (demo) showDemo(s);
+}
+
+// The demo stays offline: no search, and its TV takes one only while YouTube is open on it
+function showDemo(s) {
+  $("do-search").hidden = true;
+  canTvSearch = canTvSearch && strip.mode === "youtube";
+  syncTextButtons();
+  const d = s.demo_state || {};
+  $("demo-state").textContent = `TV ${d.tv_volume ?? "–"} · Speaker ${d.speaker_volume ?? "–"} · ${d.app || ""} · ${d.cast_state || "Idle"} ${clock(d.cast_position || 0)}`;
 }
 
 async function poll() {
-  if (busy || switching || document.hidden) return;
+  if (busy || demoEnded || switching || document.hidden) return;
   busy = true;
   const stamp = view;
   try {
@@ -566,7 +603,9 @@ document.addEventListener("click", (e) => {
   else if (b.dataset.vol) setVolume({ step: b.dataset.vol });
   else if (b.dataset.cast) act("cast", { cmd: b.dataset.cast });
 });
+$("demo-sample").addEventListener("click", () => act("demo-sample"));
 $("power").addEventListener("click", () => {
+  if (demo) return;
   const on = !(state && state.tv && state.tv.on);
   $("tv-state").textContent = on ? "Turning on…" : "Turning off…";
   act("power", { on });
@@ -642,9 +681,9 @@ const opensApp = (t) => linkKind(t) === "youtube" && state?.tv?.can_youtube !== 
 let canType = false, canTvSearch = false;
 function syncTextButtons() {
   const link = isLink($("text").value);
-  $("do-link").hidden = !link;
+  $("do-link").hidden = demo || !link;
   // A broadcast: two TVs or more that can take a video, on a page not pinned to one
-  $("do-link-all").hidden = !link || tvCount < 2 || !!(state && state.pinned);
+  $("do-link-all").hidden = demo || !link || tvCount < 2 || !!(state && state.pinned);
   $("do-type").hidden = !canType || link;
   $("do-tvsearch").hidden = !canTvSearch || link;
 }
@@ -668,6 +707,7 @@ async function typeText(enter) {
   if (typing) return;
   const text = $("text").value;
   if (!text.trim()) return;
+  if (demo && isLink(text)) { toast("Links aren't available in the demo"); return; }
   if (isLink(text)) { castLink(); return; }
   typing = true;
   const j = await inTurn("keys", "type", { text, enter });
@@ -679,9 +719,10 @@ $("do-type").addEventListener("click", () => typeText(true));
 $("type-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const t = $("text").value;
-  if (isLink(t)) castLink(); else if (!$("do-type").hidden) typeText(true); else search();
+  if (demo) typeText(true); else if (isLink(t)) castLink(); else if (!$("do-type").hidden) typeText(true); else search();
 });
 async function castLink() {
+  if (demo) { toast("Links aren't available in the demo"); return; }
   const url = $("text").value.trim();
   if (!url) return;
   $("results").hidden = true;
@@ -693,6 +734,7 @@ async function castLink() {
 $("do-link").addEventListener("click", castLink);
 // The link on every TV at once (`rimokon cast --all`): each TV's YouTube app, or a cast
 async function castLinkAll() {
+  if (demo) return;
   const url = $("text").value.trim();
   if (!url || linkKind(url) === "youtubeNoVideo") return castLink();
   $("results").hidden = true;
@@ -701,6 +743,7 @@ async function castLinkAll() {
 }
 $("do-link-all").addEventListener("click", castLinkAll);
 async function search() {
+  if (demo) return;
   const q = $("text").value.trim();
   if (!q) return;
   if (isLink(q)) { castLink(); return; }   // searched for, a link finds junk: it plays
@@ -725,12 +768,13 @@ async function searchOnTv() {
   const q = $("text").value.trim();
   if (!q) return;
   if (isLink(q)) { castLink(); return; }   // a pasted link plays, as from every box
-  toast("Searching on the TV…");
+  toast(demo ? "Sending to the simulated TV…" : "Searching on the TV…");
   const j = await act("tvsearch", { q }, false);
   if (j) {
     $("text").value = "";
     syncTextButtons();
     $("results").hidden = true;
+    if (demo) { toast("The simulated TV received your search. The demo stays offline."); return; }
     const outcome = (j.data && j.data.outcome) || "shown";
     toast(outcome === "left" ? "You left YouTube on the TV, so the search wasn't sent" :
       outcome === "unsure" ? "Asked YouTube on the TV to search; check the TV" :
