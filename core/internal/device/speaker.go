@@ -23,6 +23,12 @@ type SpeakerConfig struct {
 // Field is one of the k=v fields, "" when it isn't set.
 func (c SpeakerConfig) Field(k string) string { return c.Fields[k] }
 
+// ActivityEndpoint binds undo to the currently answering speaker. The
+// identity must distinguish a replacement under the same room name.
+type ActivityEndpoint interface {
+	ActivityIdentity(context.Context) (string, error)
+}
+
 // SpeakerAudioOutput resolves a speaker's actual output before a multi-step
 // operation. The returned speaker keeps that destination (e.g. HEOS PID)
 // for every subsequent write and read.
@@ -105,6 +111,8 @@ type SpeakerKind struct {
 	NativeDB bool
 	New      SpeakerFactory
 	Port     int // the one it's controlled on, unless its port field says another
+	// ActivityAudio reports absolute levels and explicit mute on a single named output.
+	ActivityAudio bool
 	// Transport: Rimokon plays, pauses and stops it itself (SonosCommander).
 	Transport bool
 }

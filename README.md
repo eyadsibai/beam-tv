@@ -95,6 +95,10 @@ tv app plex
 
 Now run `rimokon movie`. Rimokon waits for the TV to wake before it sets the volume and opens Plex. If a [linked speaker](docs/using-beam.md#several-tvs-and-speakers) plays the TV's sound, `vol` controls that speaker. Otherwise it controls the TV.
 
+On a paired LG, `rimokon activity movie` starts your movie scene.
+[Stop the activity](docs/using-beam.md#activities) to put back the settings
+you’ve left alone. Add `--keep` to leave the room as it is.
+
 ## What it does
 
 | Command | What it does |
