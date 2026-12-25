@@ -659,7 +659,7 @@ Panel {
               width: parent.width
               glyph: "󰎁"
               label: media.tvLabel(modelData.name)
-              detail: modelData.app_only ? strings.t("panel.showAppOnly").arg(modelData.service) : modelData.service
+              detail: modelData.service
               onActivated: media.openShow(modelData.name)
             }
           }

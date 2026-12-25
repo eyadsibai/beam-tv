@@ -68,3 +68,34 @@ func TestInvalidShowInTOMLCannotBecomeALink(t *testing.T) {
 		}
 	}
 }
+
+func TestShowNameRoundTripsArabicAndEnglishWithoutChangingOtherNames(t *testing.T) {
+	tomlHome(t)
+	const key = "سهرة_العائلة"
+	want := shows.Title{Service: "Netflix", ID: "movie:81411100"}
+	if IsName(key) {
+		t.Fatal("button rules leaked into TV or speaker selectors")
+	}
+	if err := AddShow(key, want); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Show(settings, key); !ok || got != want {
+		t.Fatalf("read Arabic button: %+v %v", got, ok)
+	}
+	for _, bad := range []string{".", "-h", "a\nb", "أ.ب", "a\u202eb", strings.Repeat("ق", 65)} {
+		if err := AddShow(bad, want); err == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	if err := RemoveShow(key); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = Settings()
+	if err != nil || len(ShowNames(settings)) != 0 {
+		t.Fatalf("remove did not round-trip: %v", err)
+	}
+}

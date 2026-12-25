@@ -14,6 +14,7 @@ import (
 
 	"github.com/eyadsibai/rimokon/core/internal/py"
 	"github.com/eyadsibai/rimokon/core/internal/remotecontrol"
+	"github.com/eyadsibai/rimokon/core/internal/shared/config"
 	"github.com/eyadsibai/rimokon/core/internal/shared/textfmt"
 	"github.com/eyadsibai/rimokon/core/internal/shared/youtube"
 )
@@ -242,7 +243,7 @@ func (b *Beam) show(body object) (answer, error) {
 		return word(button, "name") == name
 	})
 	b.mu.Unlock()
-	if id == "" || !nameRe.MatchString(name) || !known {
+	if id == "" || !config.ShowName(name) || !known {
 		return answer{}, badRequest("unknown show on this TV")
 	}
 	defer b.beginChange()()

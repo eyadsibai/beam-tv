@@ -333,7 +333,10 @@ func TestShowButtonsArePinnedToTheBarsDisplayedTV(t *testing.T) {
 			t.Errorf("bar needs %q for a TV-specific saved show", need)
 		}
 	}
-	for _, need := range []string{"media.shows", "modelData.app_only", "media.openShow(modelData.name)"} {
+	if strings.Contains(panel, "modelData.app_only") {
+		t.Error("the bar should say it once on opening, not mark each button")
+	}
+	for _, need := range []string{"media.shows", "detail: modelData.service", "media.openShow(modelData.name)"} {
 		if !strings.Contains(panel, need) {
 			t.Errorf("bar should display and open a saved show: missing %q", need)
 		}

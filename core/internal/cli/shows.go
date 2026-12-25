@@ -32,8 +32,8 @@ func (b *beam) shows(args []string) int {
 		}
 	case args[0] == "add":
 		name := args[1]
-		if !config.IsName(name) {
-			return b.die("use lowercase letters, digits and underscores for the button name")
+		if !config.ShowName(name) {
+			return b.die("use up to 64 lowercase or Arabic letters, digits and underscores for the button name")
 		}
 		kind := ""
 		if len(args) == 4 {

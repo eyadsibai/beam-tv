@@ -3,9 +3,30 @@ package config
 import (
 	"errors"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/eyadsibai/rimokon/core/internal/shared/shows"
 )
+
+// ShowName is a button label as well as one command word. Permit Arabic
+// names in this table only. TOML quotes them. No direction controls or
+// shell punctuation are part of a name.
+func ShowName(s string) bool {
+	if len(s) == 0 || utf8.RuneCountInString(s) > 64 {
+		return false
+	}
+	for i, r := range s {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' {
+			continue
+		}
+		if unicode.Is(unicode.Arabic, r) && (unicode.IsLetter(r) || unicode.IsDigit(r) || i > 0 && unicode.IsMark(r)) {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 const ShowPrefix = "BEAM_SHOW_"
 
@@ -14,7 +35,7 @@ func savedShow(record *Dict) shows.Title {
 }
 
 func Show(d *Dict, name string) (shows.Title, bool) {
-	if !isName(name) || !d.Has(ShowPrefix+name) {
+	if !ShowName(name) || !d.Has(ShowPrefix+name) {
 		return shows.Title{}, false
 	}
 	s := savedShow(d.Record(ShowPrefix + name))
@@ -38,14 +59,14 @@ func ShowNames(d *Dict) []string {
 }
 
 func AddShow(name string, s shows.Title) error {
-	if !isName(name) || !s.Valid() {
+	if !ShowName(name) || !s.Valid() {
 		return errors.New("invalid show name or ID")
 	}
 	return changeShow(name, &s)
 }
 
 func RemoveShow(name string) error {
-	if !isName(name) {
+	if !ShowName(name) {
 		return errors.New("invalid show name")
 	}
 	return changeShow(name, nil)

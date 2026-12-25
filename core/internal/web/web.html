@@ -578,9 +578,9 @@ function render(s) {
   const apps = s.apps || [];
   $("apps-card").hidden = !apps.length && !shows.length;
   $("shows").hidden = !shows.length;
-  rebuild("shows", shows, a => [tv.id, a.name, a.service, a.app_only], a => {
-    const label = a.name.replace(/_/g, " ") + " · " + a.service + (a.app_only ? " (app only)" : "");
-    const b = el("button", { type: "button", dir: "auto" }, label);
+  rebuild("shows", shows, a => [tv.id, a.name, a.service], a => {
+    const label = a.name.replace(/_/g, " ");
+    const b = el("button", { type: "button", dir: "auto", title: label + " · " + a.service }, label);
     b.addEventListener("click", async () => {
       const result = await act("show", { tv: tv.id, name: a.name });
       if (result && result.data) toast(result.data);

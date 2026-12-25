@@ -669,15 +669,15 @@ func TestShowActionOnlyUsesTheDisplayedNameAndExactTV(t *testing.T) {
 	if !slices.Equal(opened, []string{"beam -t =living show movie"}) {
 		t.Fatalf("sent %q", opened)
 	}
-	if !strings.Contains(string(page), `act("show",`) || !strings.Contains(string(page), `s.shows`) || !strings.Contains(string(page), `a.app_only`) {
-		t.Error("phone is missing the named show or app-only indication")
+	if !strings.Contains(string(page), `act("show",`) || !strings.Contains(string(page), `s.shows`) || strings.Contains(string(page), `a.app_only`) {
+		t.Error("phone must launch the show by name without marking every app-only button")
 	}
 }
 
 func TestShowTapDoesNotWaitForASlowTVStatus(t *testing.T) {
 	f, b := newFake(t)
 	defer b.Close()
-	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"movie","service":"Netflix","app_only":false}]}`
+	f.status = `{"tv":{"id":"living","backend":"lg"},"shows":[{"name":"فيلم_العائلة","service":"Netflix","app_only":false}]}`
 	f.apps = "[]"
 	shown(t, b)
 	b.forgetStatus()
@@ -691,13 +691,13 @@ func TestShowTapDoesNotWaitForASlowTVStatus(t *testing.T) {
 		return f.run(argv, timeout, input)
 	}
 	start := time.Now()
-	got, err := actions["show"](b, object{"tv": "living", "name": "movie"})
+	got, err := actions["show"](b, object{"tv": "living", "name": "فيلم_العائلة"})
 	if !got.ok || err != nil || waited != 0 {
 		t.Fatalf("tap to command %s, including %s of unnecessary status, response %+v, %v", time.Since(start), waited, got, err)
 	}
 	t.Logf("tap to command on fake with a one-second status: %s", time.Since(start))
 	b.forgetTV()
-	if _, err := actions["show"](b, object{"tv": "living", "name": "movie"}); err == nil {
+	if _, err := actions["show"](b, object{"tv": "living", "name": "فيلم_العائلة"}); err == nil {
 		t.Error("used the old button after switching TV")
 	}
 }

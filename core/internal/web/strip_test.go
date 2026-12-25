@@ -178,13 +178,13 @@ assert.equal(calls.length,0);
 show("speaker",["volume_up"],5);assert(row.hidden);
 show("basic",[],6);assert(!row.hidden);assert.equal(row.children.length,4);
 // Reuse the name in two rooms. The button must follow the TV even if
-// its label and "app only" tag did not change.
+// both its name and service are the same. Explain an app-only result after the tap.
 const family={name:"family",service:"Netflix",app_only:true};
 for (const id of ["living","den"]){
  render({tv:{id,backend:"samsung"},shows:[family,{...family,name:"quiet_evening"}]});
  assert.deepEqual($("shows").children.map(b=>b.textContent.split(" · ")[0]),["family","quiet evening"]);
  const btn=$("shows").children[0];
- assert(btn.textContent.includes("family") && btn.textContent.includes("app only"));
+ assert.equal(btn.textContent, "family", "app-only explanations belong to the reply, not every button");
  btn.click();
  assert.deepEqual(calls.pop(),["show",{tv:id,name:"family"}]);
 }

@@ -78,6 +78,13 @@ func fieldKind(table, key string) string {
 	return ""
 }
 
+func validRecordName(table, name string) bool {
+	if table == "show" {
+		return ShowName(name)
+	}
+	return isName(name)
+}
+
 func tablePrefix(table string) string {
 	switch table {
 	case "tv":
@@ -332,7 +339,7 @@ func parseTOML(path, text string) (*Dict, error) {
 			}
 			for _, name := range orderedKeys(m, order, key) {
 				fields, ok := m[name].(map[string]any)
-				if !isName(name) || !ok {
+				if !validRecordName(key, name) || !ok {
 					return bad(key, name)
 				}
 				record, field := parseRecord(key, name, fields, order)
