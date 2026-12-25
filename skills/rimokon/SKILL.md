@@ -1,6 +1,6 @@
 ---
 name: rimokon
-description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Chromecast, DLNA, or one plugged into the computer over HDMI-CEC) and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) with Rimokon's `rimokon` command (formerly `beam`), on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
+description: Control the user's TVs (LG webOS, Samsung Tizen, Android TV / Google TV, Roku, Chromecast, DLNA, or one plugged into the computer over HDMI-CEC) and speakers (Sonos, Denon/Marantz HEOS, Yamaha MusicCast) with Rimokon's `rimokon` command (formerly `beam`), on Linux or macOS. Use when the user asks to turn a TV on or off, change its volume, input or app, play YouTube or a video file or link on the TV, run a scene, check what the TV is doing, or use the TV as a wireless screen.
 ---
 
 # Rimokon: drive the user's TVs
@@ -20,8 +20,8 @@ When the user asks how to set up another AI assistant, `rimokon agents` shows in
 | Command | What it gives |
 |---|---|
 | `rimokon tvs --json` | The TVs set up: `[{"name", "kind", "host", "mac", "speaker" or "sonos", "current"}]` |
-| Present a local PNG/JPEG photo folder | `rimokon present EXACT-TV-NAME FOLDER` with the TV awake and idle. Finish any cast and run `rimokon cast quit` first. The interactive terminal takes `next`, `prev`, `stop` and Ctrl-C. It uses a private clipped page, an independent session and the exact saved host. Actual hardware display still needs verification. |
-| `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos or musiccast |
+| `rimokon speakers --json` | The speakers: `[{"name", "kind", "host"}]`; kind is sonos, heos, musiccast or denon-avr |
+| `rimokon present TV FOLDER` | Shows a folder of local PNG and JPEG photos on that TV, one at a time. TV is its full saved name. It must be on, with nothing playing; end a cast first with `rimokon cast quit`. It runs in a terminal and takes `next`, `prev` and `stop` |
 | `rimokon scenes` | The user's scenes, one name per line |
 | `rimokon status` | Power, the app on screen, volume (and the linked speaker's) |
 | Every room at a glance | `rimokon status --all` (or `--all --json`). Omit TV and speaker selectors. Three seconds per device. `-` means unreported, `no answer` means unreachable or busy. LG power and app need a key accepted within the last 7 days |
@@ -39,11 +39,14 @@ Use `rimokon version` to identify the installed build when reporting a bug. When
 - Commands go to the TV marked `"current": true`. In `rimokon status --json`, each of `tvs` also has `"default"`: the saved default (`rimokon use`), which `-t` and `RIMOKON_TV` don't change. To aim one command at another TV, put its name first (`rimokon NAME off`) or `-t NAME` before the command (`rimokon -t bedroom off`); a unique prefix of the name works. A command word always wins over a TV named like it; reach such a TV with `-t`. `-s NAME` picks a speaker the same way. A TV's linked speaker is its `speaker` (or, written the older way, `sonos`) field.
 - If the user names a TV or speaker that isn't in the list, ask; don't guess.
 - With an LG Remote connected on macOS, changes from the TV's own remote update the Remote and the menu panel showing that same TV. Linked or independently selected speakers keep their own audio controls.
+- For a `denon-avr`, report `volume_db` or `volume_minimum`. Use `rimokon -s NAME vol up|down` or a level such as `-35.5dB`, never a percentage. Above 0 dB require an explicit plus sign (`vol +5dB`). If given `5dB`, ask whether the user meant `-5dB` or `+5dB`. Ask before raising the level, changing the input or powering the receiver.
 - A speaker-only setup is complete: use `rimokon -s NAME vol N`, `rimokon -s NAME mute` and `rimokon -s NAME unmute` without a TV. `rimokon status --json` reports the selected speaker, all configured speakers and `speaker.can_play_pause` for native transport support. When neither a TV nor LGTV_HOST is set, unqualified volume and mute control the first configured speaker. The Omarchy panel disables TV controls when `tvs` is empty and `tv.reachable` is false. Use `-s =NAME` and `-t =NAME` when retaining an exact configured selection between commands, and `rimokon use =NAME` to make that exact TV the default.
 - Address overrides beat `-t`: if `CAST_HOST`, `LGTV_HOST`, `SAMSUNGTV_HOST`, `ANDROIDTV_HOST` or `CECTV_ADAPTER` is set (in the environment or under `[environment]` in `~/.config/rimokon/config.toml`), commands for that kind of TV, and casting for `CAST_HOST`, go to that address, whichever TV is current and whatever `-t` says. Check for them once before you act, and if one points away from the TV the user means, tell them rather than reach the wrong TV.
 - If Rimokon reports that it no longer reads the former config (exit 78), tell the user to run `rimokon settings migrate` or `rimokon settings migrate --print` for managed settings. Do not edit their configuration without their direction. The converter will be removed in a later release.
 - If the user wants to control a TV and none is set up, the user has to run `rimokon setup` themselves: pairing needs someone at the TV to accept a prompt or read a code.
 - A saved LG or Samsung TV can move to a new address automatically when its MAC matches, and an Android TV when its certificate's key does. If Rimokon says another (on Android TV: a different) device answers at the TV's address, ask the user to check the TV's network settings and run `rimokon setup`. Don't bypass a mismatch with an address override.
+- On Roku, use `rimokon tv --help` for ECP controls. Use `vol up` or `vol down` for volume and `app` for installed channels. Choose a different TV for casting. If control is blocked, ask the user to check **Control by mobile apps**. Tested on the simulator only.
+
 - If a Samsung TV has forgotten this computer, ask the user to turn it on, verify its address and run `rimokon -t NAME pair`. They can accept the new prompt. Use `rimokon setup` if its address changed.
 
 ## Common requests

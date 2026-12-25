@@ -103,6 +103,8 @@ function __beam_tv_tool
             echo __beam_samsung
         case androidtv
             echo __beam_androidtv
+        case roku
+            echo __beam_roku
         case dlna
             echo beam_dlna
         case chromecast
@@ -248,6 +250,16 @@ complete -c __beam_cec -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIG
 complete -c __beam_cec -n '__fish_seen_subcommand_from vol' -a 'up down'
 complete -c __beam_cec -n '__fish_seen_subcommand_from find' -l json -d 'As JSON'
 
+# Roku ECP, selected through beam tv (there is no separate executable).
+complete -c __beam_roku -f
+complete -c __beam_roku -n __fish_use_subcommand -a 'find status host on off vol mute unmute play pause ff rew input apps app youtube key type remote pipe'
+complete -c __beam_roku -n '__fish_seen_subcommand_from key' -a 'UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4'
+complete -c __beam_roku -n '__fish_seen_subcommand_from vol' -a 'up down'
+complete -c __beam_roku -n '__fish_seen_subcommand_from input' -a '1 2 3 4 tuner av'
+complete -c __beam_roku -n '__fish_seen_subcommand_from find apps' -l json -d 'JSON output'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type' -l enter -d 'Press Enter after typing'
+complete -c __beam_roku -n '__fish_seen_subcommand_from type youtube' -l stdin -d 'Read it from stdin'
+
 # An Android TV's, the same way
 complete -c __beam_androidtv -f
 complete -c __beam_androidtv -n __fish_use_subcommand -a pair -d 'Pair; type the code the TV shows'
@@ -340,6 +352,8 @@ complete -c beam -n __beam_needs_command -a off -d 'Turn the TV off'
 complete -c beam -n __beam_needs_command -a tv -d 'Control the TV'
 complete -c beam -n __beam_needs_command -a apps -d 'Your favourite apps and which this TV can open'
 complete -c beam -n __beam_needs_command -a sonos -d 'Control the Sonos speaker'
+complete -c beam -n __beam_needs_command -a speaker -d 'Denon/Marantz IP Control receiver'
+complete -c beam -n '__beam_at speaker 0' -a 'power input mode'
 complete -c beam -n __beam_needs_command -a volume -d 'Alias for vol'
 complete -c beam -n __beam_needs_command -a vol -d 'Volume: the TV, or its speaker'
 complete -c beam -n __beam_needs_command -a mute -d Mute

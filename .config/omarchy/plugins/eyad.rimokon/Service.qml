@@ -66,7 +66,7 @@ Item {
   readonly property int volume: _volume >= 0 ? _volume : (_reportedVolume === undefined || _reportedVolume === null ? 0 : _reportedVolume)
   // A TV over HDMI-CEC reports a level only through an audio system (a soundbar or receiver);
   // without one, the volume can only step up and down.
-  readonly property bool volumeLevel: hasSonos || tv.backend !== "cec" || (tv.volume !== undefined && tv.volume !== null)
+  readonly property bool volumeLevel: hasSonos || (tv.backend !== "cec" && !tv.volume_steps_only) || (tv.volume !== undefined && tv.volume !== null)
   readonly property bool screenActive: _screenActive === -1 ? screen.active === true : _screenActive === 1
   readonly property string screenMode: String(screen.mode || "")
   readonly property string screenOutput: String(screen.output || "")
@@ -414,7 +414,7 @@ Item {
     if (!canControlAudio) return
     // From a level nobody said, 0 would be the start: a step then
     if (volumeLevel && (_volume >= 0 || _reportedVolume !== undefined && _reportedVolume !== null)) setVolume(volume + delta)
-    // No level to set (HDMI-CEC): a step for every press, one at a time. A wheel's don't wait for each
+    // No level to set (HDMI-CEC or Roku): a step for every press, one at a time. A wheel's don't wait for each
     // other: they'd go on after it stopped
     else if (volumeProcess.running) { if (!going) _steps.push({ up: delta > 0, at: Date.now() }) }
     else runVolume(["vol", delta > 0 ? "up" : "down"])
@@ -488,7 +488,7 @@ Item {
     "on", "open", "pair", "pause", "peek", "pipe", "play", "playback", "playing", "present", "prev",
     "quit", "recent", "relative_volume", "remote", "remove", "renew", "restart", "resume",
     "resync", "rew", "scenes", "schedule", "screen", "search", "seek", "set", "setup", "settings", "shot", "sonos",
-    "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
+    "speaker", "speakers", "status", "stop", "test-screen", "thumbs", "toggle", "tv", "tvs", "type", "unmute", "use",
     "version", "videos", "vol", "volume", "wait-tv", "watch", "web", "youtube", "ytsearch", "browse"
   ]
   function commandWords(command) {

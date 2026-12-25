@@ -168,7 +168,7 @@ FloatingWindow {
   // The TVs picked to play on at once (a broadcast: `cast play --to`/`--all`); none: the current TV.
   // A broadcast plays one video, from this computer or a link: no queue, folder or library.
   property var castTo: []
-  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" }) : []
+  readonly property var castableTvs: svc ? svc.tvs.filter(function(t) { return t.kind !== "cec" && !t.control_only }) : []
   readonly property bool broadcasting: castTo.length > 0 && !fromLibrary
   function castArgs() {
     if (!broadcasting) return []

@@ -27,6 +27,7 @@ struct TVEntry: Identifiable, Hashable {
     let kind: String
     let host: String
     let current: Bool
+    var controlOnly = false
     var title: String { id.replacingOccurrences(of: "_", with: " ").capitalized }
 }
 
@@ -45,6 +46,8 @@ final class Store: ObservableObject {
     @Published var configured = true
     @Published var tvID = ""
     @Published var tvKind = ""
+    @Published var controlOnly = false
+    @Published private var volumeSteps = false
     @Published var reachable = false
     @Published var tvOn = false
     @Published var power = ""
@@ -249,7 +252,8 @@ final class Store: ObservableObject {
         configured = s.obj("setup")["configured"] as? Bool ?? true
         tvs = s.list("tvs").map {
             TVEntry(id: $0.str("id").isEmpty ? $0.str("name") : $0.str("id"),
-                    kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current"))
+                    kind: $0.str("kind"), host: $0.str("host"), current: $0.bool("current"),
+                    controlOnly: $0.bool("control_only"))
         }
         speakers = s.list("speakers").map(SpeakerEntry.init).filter { !$0.id.isEmpty }
     }
@@ -272,6 +276,8 @@ final class Store: ObservableObject {
         let tv = s.obj("tv")
         tvID = tv.str("id")
         tvKind = tv.str("backend")
+        controlOnly = tv.bool("control_only")
+        volumeSteps = tv.bool("volume_steps_only")
         pipeTargetSupported = tv.keys.contains("endpoint") && tv.keys.contains("wake_target")
         tvEndpoint = tv.str("endpoint")
         wakeTarget = tv.str("wake_target")
@@ -321,7 +327,10 @@ final class Store: ObservableObject {
             if hasSonos, sonos.bool("reachable") {
                 volume = sonos.num("volume"); muted = sonos.bool("muted"); volumeReachable = true
             } else if audioIsCurrent {
-                if reachable, tv["volume"] != nil {
+                if reachable && stepVolumeOnly {
+                    volumeReachable = true
+                    muted = false // ECP does not report the mute state.
+                } else if reachable, tv["volume"] != nil {
                     volume = tv.num("volume")
                     if !tvMuteInFlight { muted = tv.bool("muted") }
                     volumeReachable = true
@@ -456,10 +465,24 @@ final class Store: ObservableObject {
         }
     }
 
-    func nudgeVolume(_ delta: Double) { setVolume(min(100, max(0, volume + delta))) }
+    // ECP has volume keys but no level. A linked speaker keeps its own slider.
+    var stepVolumeOnly: Bool { !speakerMode && !hasSonos && volumeSteps }
+
+    func nudgeVolume(_ delta: Double) {
+        if stepVolumeOnly {
+            guard volumeReachable, delta != 0 else { return }
+            beam(tvArgs(["vol", delta > 0 ? "up" : "down"]), saying: "Volume…")
+        } else {
+            setVolume(min(100, max(0, volume + delta)))
+        }
+    }
 
     func toggleMute() {
         guard !speakerMode || (speakerOutput?.reachable == true && volumeReachable) else { return }
+        if stepVolumeOnly {
+            if volumeReachable { beam(tvArgs(["mute"]), saying: "Toggling mute…") }
+            return
+        }
         newAction()
         muted.toggle()
         let words = [muted ? "mute" : "unmute"]

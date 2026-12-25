@@ -24,6 +24,7 @@ import (
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/chromecast"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/dlnatv"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/lg"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/roku"
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/shared/castv2"
 	"github.com/eyadsibai/rimokon/core/internal/shared/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/sim/cecclient"
 	"github.com/eyadsibai/rimokon/core/internal/sim/dlna"
 	"github.com/eyadsibai/rimokon/core/internal/sim/lg"
+	"github.com/eyadsibai/rimokon/core/internal/sim/roku"
 	"github.com/eyadsibai/rimokon/core/internal/sim/samsung"
 	"github.com/eyadsibai/rimokon/core/internal/sim/simkit"
 	"github.com/eyadsibai/rimokon/core/internal/testguard"
@@ -95,6 +97,14 @@ func samsungTV(t *testing.T, state string) aTV {
 			s.Close()
 		}
 	}, func() string { return level(s.State().Volume, s.State().Muted) }}
+}
+
+func rokuTV(t *testing.T, _ string) aTV {
+	t.Helper()
+	s, err := roku.Start(roku.Options{Host: "127.0.0.1", Port: roku.FreePort, SSDPPort: roku.FreePort})
+	must(t, err)
+	t.Cleanup(func() { s.Close() })
+	return aTV{Config: device.Config{Kind: "roku", Host: s.Host(), Fields: map[string]string{"api_port": fmt.Sprint(s.Port())}}}
 }
 
 func androidTV(t *testing.T, state string) aTV {

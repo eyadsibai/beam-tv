@@ -15,13 +15,14 @@ import (
 	"github.com/eyadsibai/rimokon/core/internal/py"
 )
 
-// What's asked for by SSDP (UPnP discovery): anything that plays video, and three makers' own.
-// Denon's "HEOS CLI Protocol Specification" (2, Connection) gives the last.
+// What's asked for by SSDP (UPnP discovery): anything that plays video, and four makers' own.
+// Denon's "HEOS CLI Protocol Specification" (2, Connection) and Roku ECP give the last two.
 var searchTargets = []string{
 	"urn:schemas-upnp-org:device:MediaRenderer:1",
 	"urn:lge-com:service:webos-second-screen:1",
 	"urn:samsung.com:device:RemoteControlReceiver:1",
 	"urn:schemas-denon-com:device:ACT-Denon:1",
+	"roku:ecp",
 }
 
 // ssdpSweep asks as often, and listens as long, as mdnsSweep. A device may take a second to
@@ -41,6 +42,8 @@ type heard struct {
 	id                  string // the device id (USN's uuid) of the answer location is from
 	server              string // in lower case
 	webOS, samsung, act bool   // it answered to LG's, Samsung's or Denon's search
+	roku                bool
+	rokuLocation        string // LOCATION from its own Roku advertisement
 }
 
 var (
@@ -64,8 +67,15 @@ func (h *heard) add(data []byte) {
 	h.webOS = h.webOS || strings.Contains(low, "webos-second-screen")
 	h.samsung = h.samsung || strings.Contains(low, "samsung.com")
 	h.act = h.act || strings.Contains(low, "urn:schemas-denon-com:device:act-denon:1")
-	if s := first(serverRe); s != "" {
-		h.server = py.Lower(s)
+	server := py.Lower(first(serverRe))
+	if server != "" {
+		h.server = server
+	}
+	if low == "roku:ecp" || strings.HasPrefix(server, "roku/") {
+		h.roku = true
+		if location := first(locationRe); location != "" {
+			h.rokuLocation = location
+		}
 	}
 	// The renderer's description is the one to read: it lists AVTransport
 	if l := first(locationRe); l != "" && (h.location == "" || strings.Contains(st, "MediaRenderer")) {

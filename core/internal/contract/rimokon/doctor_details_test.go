@@ -174,10 +174,10 @@ kind = 'sonos'
 		{Group: "config", Title: "droid2", Status: doctor.Fail, Detail: "pair_port = ² isn't a port number, so rimokon won't connect", Fix: "set tv.droid2.pair_port" + ports},
 		{Group: "config", Title: "living", Status: doctor.Warn, Detail: "the cast field is ignored on a lg TV (only androidtv takes it)", Fix: `remove cast from [tv.living] or set cast = "no" there`},
 		{Group: "config", Title: "living", Status: doctor.Fail, Detail: "linked to a speaker that isn't set up: gone", Fix: "rimokon -t living link <speaker|none>"},
-		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, chromecast, dlna or cec"},
+		{Group: "config", Title: "odd", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use lg, samsung, androidtv, roku, chromecast, dlna or cec"},
 		{Group: "config", Title: "bare", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 		{Group: "config", Title: "speaker a", Status: doctor.Fail, Detail: "port = 0 isn't a port (1-65535)", Fix: "set kind, host and a port from 1 to 65535 in [speaker.a] in " + h.Path("config/beam/config.toml")},
-		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos or musiccast"},
+		{Group: "config", Title: "speaker b", Status: doctor.Fail, Detail: "unknown kind 'bose'", Fix: "use sonos, heos, musiccast or denon-avr"},
 		{Group: "config", Title: "speaker c", Status: doctor.Fail, Detail: "no address", Fix: "rimokon setup"},
 	}
 	cfg := doctorGroup(rows, "config")

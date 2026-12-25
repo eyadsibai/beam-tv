@@ -136,6 +136,9 @@ func statusLines(st device.Status, v voice) string {
 	if st.Answered.App {
 		fmt.Fprintln(&b, "app:    ", or(st.App, "?"))
 	}
+	if st.Input != "" {
+		fmt.Fprintln(&b, "input:  ", st.Input)
+	}
 	if st.Answered.Volume {
 		fmt.Fprintln(&b, v.volumeLine(st.Volume))
 	} else if v.volumeAlways && st.Answered.Power {
@@ -218,7 +221,10 @@ func (c *command) tvStatusResult(ctx context.Context, out, stderr io.Writer) (de
 // ordinary TV and speaker failures remain informational.
 func (c *command) status(ctx context.Context) int {
 	said, _, _ := c.askSpeaker(ctx)
-	_, err := c.tvStatusResult(ctx, c.stdout, c.stderr)
+	var err error
+	if c.spk == nil || !device.AboutSpeaker(c.spk.Value("kind")).NativeDB || c.tv != "" || config.OtherAddress(config.DefaultKind) != "" {
+		_, err = c.tvStatusResult(ctx, c.stdout, c.stderr)
+	}
 	for _, s := range c.timers(ctx) {
 		if s.TV == c.tv {
 			fmt.Fprintf(c.stdout, "sleep:   off in %s\n", sleeptimer.Human(s.In))

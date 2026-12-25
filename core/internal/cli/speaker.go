@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eyadsibai/rimokon/core/internal/device"
+	_ "github.com/eyadsibai/rimokon/core/internal/drivers/denonavr"  // registers the denonavr speaker driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/heos"      // registers the heos speaker driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/musiccast" // registers the musiccast speaker driver
 	_ "github.com/eyadsibai/rimokon/core/internal/drivers/sonos"     // registers the sonos speaker driver
@@ -44,6 +45,7 @@ func speakerOf(spk *config.Dict) (device.SpeakerConfig, bool) {
 
 // speakerCommand is one command for one speaker.
 type speakerCommand struct {
+	nativeDB bool
 	*beam
 	sp    device.Speaker
 	voice speakerVoice
@@ -55,14 +57,22 @@ func (b *beam) speakerSetupError(c device.SpeakerConfig) int {
 	return b.die(fmt.Sprintf("speaker %s has an unknown kind '%s' (%s)", or(c.Name, c.Host), c.Kind, config.OneOf(config.OwnSpeakerKinds)))
 }
 
+func voiceForSpeaker(kind string) (speakerVoice, bool) {
+	if device.AboutSpeaker(kind).NativeDB {
+		return speakerVoice{tool: "speaker", name: "AV receiver", badVolume: dbUsage, badCode: 2}, true
+	}
+	v, ok := speakerVoices[kind]
+	return v, ok
+}
+
 // openSpeaker is the configured speaker with its kind's voice.
 func (b *beam) openSpeaker(c device.SpeakerConfig) (*speakerCommand, bool) {
-	v, ok := speakerVoices[c.Kind]
+	v, ok := voiceForSpeaker(c.Kind)
 	if !ok || !device.HasSpeaker(c.Kind) {
 		return nil, false
 	}
 	sp, err := device.OpenSpeaker(c)
-	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err}, true
+	return &speakerCommand{beam: b, sp: sp, voice: v, setup: err, nativeDB: device.AboutSpeaker(c.Kind).NativeDB}, true
 }
 
 // fail says err in the speaker's voice: exit 1.
@@ -98,6 +108,12 @@ func (c *speakerCommand) usage(msg string, code int) int {
 // vol is beam vol through the speaker: the volume, a new one (N), or up or down 5.
 // Only the first argument counts, as in the bash beam.
 func (c *speakerCommand) vol(ctx context.Context, args []string) int {
+	if c.nativeDB {
+		if c.setup != nil {
+			return c.usage(c.setup.Error(), c.voice.badCode)
+		}
+		return c.receiverVolume(ctx, c.sp.(device.ReceiverSpeaker), args)
+	}
 	arg := ""
 	if len(args) > 0 {
 		arg = args[0]
@@ -171,6 +187,9 @@ func speakerCanPlayPause(kind string, sp device.Speaker) bool {
 // speakerLine is the speaker's line in beam status. A Sonos's always has its two parts;
 // the others' playback only when they say it, as the bash beam printed them.
 func speakerLine(kind string, st device.SpeakerStatus) string {
+	if device.AboutSpeaker(kind).NativeDB {
+		return receiverLine(kind, st)
+	}
 	level, muted, playback := "?", "", st.Playback
 	if st.Answered.Volume {
 		level = strconv.Itoa(st.Volume.Level)

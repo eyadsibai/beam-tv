@@ -303,6 +303,7 @@ func TestRealBeamListsTVsSetsVolumeAndCastsAFile(t *testing.T) {
 		want[tv.Name] = tv.Current
 	}
 	same(t, want, map[string]bool{"living": true, "bedroom": false})
+	same(t, c.call("volume", object{"action": "set", "level": "5dB", "tv": "living"})["isError"], true)
 	c.ok("volume", object{"action": "set", "level": 23, "tv": "living"})
 	var state lg.State
 	sim.State(&state)

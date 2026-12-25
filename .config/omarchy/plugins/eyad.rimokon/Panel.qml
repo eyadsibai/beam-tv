@@ -593,7 +593,7 @@ Panel {
 
           ActionRow {
             // The wireless screen streams over the network; a TV over HDMI-CEC is on the cable already
-            visible: media.canControlTV && !media.speakerMode && (media.tv.backend !== "cec" || media.screenActive)
+            visible: media.canControlTV && !media.speakerMode && (media.tv.backend !== "cec" && !media.tv.control_only || media.screenActive)
             width: parent.width
             glyph: "󰍹"
             label: !media.screenActive ? strings.t("panel.screen.extend")

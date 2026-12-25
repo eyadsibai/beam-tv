@@ -12,6 +12,9 @@ _beam_samsungtv_cmds="find pair status on off vol mute unmute play pause stop ff
 _beam_androidtv_cmds="pair status on off vol mute unmute play pause stop ff rew next prev input apps
   app foreground open youtube ytsearch key type remote pipe cast host adb shot peek playing seek close
   moonlight"
+_beam_rokutv_cmds="find status host on off vol mute unmute play pause ff rew input apps app youtube key type remote pipe"
+_beam_rokutv_keys="UP DOWN LEFT RIGHT OK ENTER SELECT BACK HOME INFO SEARCH BACKSPACE InstantReplay
+  VOLUMEUP VOLUMEDOWN MUTE PLAY FF REW POWERON POWEROFF CHANNELUP CHANNELDOWN InputTuner InputAV1 InputHDMI1 InputHDMI2 InputHDMI3 InputHDMI4"
 _beam_cectv_cmds="find status on off input vol mute unmute play pause stop ff rew next prev key remote
   pipe host"
 _beam_lgtv_keys="UP DOWN LEFT RIGHT ENTER BACK HOME EXIT MENU INFO VOLUMEUP VOLUMEDOWN MUTE CHANNELUP
@@ -32,7 +35,7 @@ _beam_screen_opts="--extend --mirror --audio --no-audio --mode --pos --scale"
 _beam_dlna_cmds="cast seek state volume mute"
 _beam_beam_dlna_cmds="status host vol volume mute unmute cast"  # beam tv, on a casting-only TV
 _beam_beam_chromecast_cmds="status host on vol volume mute unmute play pause stop youtube cast"  # beam tv, on a Chromecast
-_beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos vol volume mute unmute
+_beam_cmds="help version setup settings tvs speakers use link forget discover adapters doctor logs log status explain on off tv apps app close input key notify alert sonos speaker vol volume mute unmute
   open type gridtype shot peek play pause stop ff rew pair remote pipe cast seek
   videos gui library screen headless devmode wait-tv firewall scenes schedule mpris menu web agents mcp youtube test-screen message present"
 
@@ -74,6 +77,7 @@ _beam_tv_tool() {
     lg|'') echo lgtv ;;
     samsung) echo samsungtv ;;
     androidtv) echo androidtv ;;
+    roku) echo rokutv ;;
     dlna) echo beam_dlna ;;
     chromecast) echo beam_chromecast ;;
     cec) echo cectv ;;
@@ -107,12 +111,13 @@ _beam_tool() {
   fi
   sub=${COMP_WORDS[i]}
   case $tool in
-    lgtv|samsungtv|androidtv|cectv)
+    lgtv|samsungtv|androidtv|cectv|rokutv)
       case $sub in
         key) var="_beam_${tool}_keys"; _beam_reply "${!var}" ;;
         vol) ((n == 1)) && _beam_reply "up down" ;;
         screen) ((n == 1)) && _beam_reply "off on" ;;
-        find) [[ $tool == cectv ]] && ((n == 1)) && _beam_reply "--json" ;;
+        input) [[ $tool == rokutv ]] && ((n == 1)) && _beam_reply "1 2 3 4 tuner av" ;;
+        find) [[ $tool == cectv || $tool == rokutv ]] && ((n == 1)) && _beam_reply "--json" ;;
         type) if [[ $tool == androidtv ]]; then _beam_reply "--enter --adb"; else _beam_reply "--enter"; fi ;;
         alert) [[ $tool == lgtv && $_beam_cur == -* ]] && _beam_reply "--stdin --for" ;;
         notify) [[ $tool == lgtv ]] && ((n == 1)) && [[ $_beam_cur == -* ]] && _beam_reply "--stdin" ;;
@@ -120,7 +125,7 @@ _beam_tool() {
         ytsearch) [[ $tool != cectv && $_beam_cur == -* ]] && ((n <= 2)) &&
                     if [[ $tool == lgtv ]]; then _beam_reply "--stdin --on-tv"; else _beam_reply "--stdin"; fi ;;
         adb) [[ $tool == androidtv ]] && ((n == 1)) && _beam_reply "status setup pair connect off" ;;
-        apps|playing) [[ $tool == androidtv ]] && _beam_reply "--json" ;;
+        apps|playing) [[ $tool == androidtv || $tool == rokutv && $sub == apps ]] && _beam_reply "--json" ;;
         gridtype) ((n == 1)) && _beam_reply "--replace" ;;
         devmode) if ((n == 1)); then _beam_reply "renew status fetch set gui install"; elif ((n == 2)) && [[ ${COMP_WORDS[COMP_CWORD-1]} == install ]]; then _beam_reply "moonlight"; fi ;;
       esac ;;
@@ -229,6 +234,7 @@ _beam() {
         *) [[ $_beam_cur == -* ]] && _beam_reply "--save --size --font --color --background --stdin --for --clear --over" ;;
       esac ;;
     vol) ((n == 1)) && _beam_reply "up down" ;;
+    speaker) ((n == 1)) && _beam_reply "power input mode" ;;
     app|close|input|key|notify|alert|open|type|gridtype) _beam_tool "$(_beam_tv_tool "$tv")" "$i" ;; # as beam tv <command>
     headless) _beam_tool tv-screen "$i" ;; # beam headless ... is tv-screen headless ...
     devmode) if ((n == 1)); then _beam_reply "renew status fetch set gui install"; elif ((n == 2)) && [[ ${COMP_WORDS[COMP_CWORD-1]} == install ]]; then _beam_reply "moonlight"; fi ;;

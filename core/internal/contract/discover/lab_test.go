@@ -33,7 +33,7 @@ func TestNobody_EveryAddressOfANetworkWhereNobodyAnswers(t *testing.T) {
 	r := lab.Beam(h.on(), nil, "discover", "--json")
 	r.Want(0, "[]\n", searching)
 	// Three times, every address but this computer's own, and the multicast: four SSDP searches and four mDNS questions
-	if w := 3 * (4 + 4) * (125 + 1); r.UDPSent != w {
+	if w := 3 * (5 + 4) * (125 + 1); r.UDPSent != w {
 		t.Errorf("sent %d UDP packets, want %d", r.UDPSent, w)
 	}
 }

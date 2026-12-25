@@ -2,6 +2,17 @@
 
 Setting up, several TVs and speakers, scenes, media keys, your phone as a remote, AI agents, and every command.
 
+## Roku TVs and players
+
+Run `rimokon setup` and choose the Roku, or use `rimokon setup <host>` if discovery misses it. There's no pairing code. If control is blocked, check **Settings → System → Advanced system settings → Control by mobile apps**. Use it only on a trusted network. ECP uses unencrypted requests. Rimokon checks the receiver's reported identity before each action, but those reports aren't authenticated.
+
+- `rimokon remote` opens the terminal remote. Try `rimokon key home`, `rimokon key --hold 1s right` or `rimokon type 'The big race'` with a search box focused.
+- `rimokon apps --all` lists installed channels. Use `rimokon app netflix` or `rimokon youtube VIDEO_ID`. The YouTube app must be installed.
+- On a Roku TV, `rimokon tv input` lists inputs, `rimokon input 2` selects HDMI 2 and `rimokon off` puts the TV in standby. A streaming player stays on. To wake a TV, enable Fast TV Start where available.
+- `rimokon vol up` and `rimokon vol down` send steps. Mute toggles, and unmute uses an up/down step. Roku doesn't report an absolute level. The terminal, bar and Mac remotes use the same TV selection. Select a different TV to cast files.
+
+Tested with Rimokon's simulator only. A real TV and player still need checks for blocked control, wake from standby, app IDs, held keys and focused text.
+
 ## First run
 
 If you are upgrading from a previous plain settings file, [convert it first](configuration.md#upgrading-to-v0110) using `rimokon settings migrate`.
@@ -54,6 +65,45 @@ Command explanation reads the settings and uses the current environment. It neve
 The JSON has schema version `1`, a `command` and `verb`, `complete`, and a list of `targets`. Each target gives its role, configured name (if known), kind, selection reason, address source and capability. An address override that points elsewhere also reports the originally selected name. Incomplete and refused plans have a false `complete`. The `notes` explain unknowns, and `error` describes a refusal. A media target also gives `mode`, `reason` and, when known, the TV names in `forced_by`. Known HDR or DASH sources have `hdr` or `dash` set to true. Keep the plan and execution separate when using it in automation.
 
 ## Using Rimokon
+
+### Denon and Marantz AV receivers
+
+This driver has been tested only with a simulator. An IP Control receiver listens on TCP port 23. On the same network, discovery checks a Denon or Marantz description and confirms the protocol. For a receiver without a description, give its address to `rimokon setup`. A HEOS device keeps its HEOS controls.
+
+For a Denon/Marantz receiver with IP Control, including models without HEOS, enable Network/IP Control (Always On) in its settings. Run `rimokon setup <ip>` or set `kind = "denon-avr"` and `host` in the speaker table in [config.toml](configuration.md#speakers-and-library-servers). Rimokon uses TCP port 23 and requires no pairing or extra program. HEOS receivers can keep their existing `heos` kind.
+
+```sh
+rimokon -s avr vol
+rimokon -s avr vol -35.5dB
+rimokon -s avr vol up
+rimokon -s avr mute
+rimokon -s avr speaker power on
+rimokon -s avr speaker input TV
+rimokon -s avr speaker mode DIRECT
+```
+
+Volume reads show the receiver's real dB level. Absolute writes require the `dB` suffix and half-decibel steps from -79.5dB to +18dB, or `min`. Above 0 dB, type the plus sign explicitly. For example, `vol 5dB` is refused because a missing minus sign could cause a sudden jump in volume. Check whether you mean `vol -5dB` or `vol +5dB`. Both `0dB` and `-0dB` set the reference level.
+
+Choose a suitable level for your speakers. The receiver's own upper limit may be lower. Up and down move half a dB. A reported minimum is printed as `minimum`. Percentage commands and desktop percentage sliders cannot set the receiver's level. JSON status includes `volume: null`, native `volume_db` (numeric dB or null), `volume_minimum`, `power`, `input` and `sound_mode`.
+
+To opt in to linked wake and input selection, use a literal IP address for the receiver. For the TV, use a literal IP address or an explicit CEC adapter and logical address. Ordinary receiver commands also support a hostname, which Rimokon resolves once before selecting its connection. Use the TV's speaker fields and the receiver's own table.
+
+```toml
+[tv.living]
+kind = "lg"
+host = "<tv-ip>"
+speaker = "avr"
+speaker_power = true
+speaker_input = "TV"
+
+[speaker.avr]
+kind = "denon-avr"
+host = "<receiver-ip>"
+```
+
+After a successful TV on, Rimokon turns the receiver on if it was in standby and selects the configured input. TV off leaves the receiver's power unchanged. Use `rimokon -s avr speaker power off` to put it in standby explicitly. IP Control uses independent connections and asynchronous events, so Rimokon cannot establish that the same receiver and wake session remain in effect. Changing the TV's identity fields or linked speaker, including its receiver input, or replacing the receiver saved under that speaker name disables the previous wake opt-in. Rimokon clears older learned permissions too. Enable a new link explicitly in config.toml after the change. If a managed configuration would keep its old opt-in, Rimokon refuses the replacement until you update the managed settings. If input selection fails after a wake, Rimokon reports the error and leaves the receiver on.
+
+Some receivers accept only one IP Control client at a time. Close other control apps if Rimokon cannot connect. Rimokon closes its connection after every operation.
 
 ### Several TVs and speakers
 

@@ -464,7 +464,7 @@ BEAM_TV_c="lg 9.9.9.3 speaker=s"
 	}
 	write(t, ConfigFile(), "")
 	write(t, LearnedFile(), "")
-	for _, err := range []error{AddTV("living", "lg", "10.0.0.2"), AddSpeaker("arc", "sonos", "10.0.0.9"), AddSpeaker("den", "heos", "10.0.0.11"), LinkSpeaker("living", "arc")} {
+	for _, err := range []error{testSetup.AddTV("living", "lg", "10.0.0.2"), AddSpeaker("arc", "sonos", "10.0.0.9"), AddSpeaker("den", "heos", "10.0.0.11"), LinkSpeaker("living", "arc")} {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -476,7 +476,7 @@ BEAM_TV_c="lg 9.9.9.3 speaker=s"
 	if err := LinkSpeaker("living", "den"); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddTV("living", "lg", "10.0.0.5"); err != nil {
+	if err := testSetup.AddTV("living", "lg", "10.0.0.5"); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := Settings(); err != nil || s.Value("BEAM_TV_living") != "lg 10.0.0.5 speaker=den" {

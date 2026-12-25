@@ -134,7 +134,7 @@ struct CastView: View {
     // MARK: where it plays
 
     /// The TVs a video can go to: not one over HDMI-CEC
-    private var castable: [TVEntry] { store.tvs.filter { $0.kind != "cec" } }
+    private var castable: [TVEntry] { store.tvs.filter { $0.kind != "cec" && !$0.controlOnly } }
 
     private var castToLabel: String {
         if caster.castTo.isEmpty { return "This TV" }
